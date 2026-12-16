@@ -4785,6 +4785,42 @@
           ]
         }
       },
+      "lantern_verify_data_column_sidecar": {
+        "contract": "Lantern.Reference.VerifyDataColumnSidecar",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_verify_data_column_sidecar.equal",
+          "step_bound": "Lantern.X86_64.lantern_verify_data_column_sidecar.stepBound",
+          "machine": "Lantern.X86_64.lantern_verify_data_column_sidecar.machine",
+          "public_trace": "Lantern.X86_64.lantern_verify_data_column_sidecar.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_verify_data_column_sidecar.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_verify_data_column_sidecar.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_verify_data_column_sidecar.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_verify_data_column_sidecar.equal",
+          "step_bound": "Lantern.ARM64.lantern_verify_data_column_sidecar.stepBound",
+          "machine": "Lantern.ARM64.lantern_verify_data_column_sidecar.machine",
+          "public_trace": "Lantern.ARM64.lantern_verify_data_column_sidecar.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_verify_data_column_sidecar.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_verify_data_column_sidecar.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_verify_data_column_sidecar.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_verify_data_column_sidecar.equal",
+          "step_bound": "Lantern.RISCV64.lantern_verify_data_column_sidecar.stepBound",
+          "machine": "Lantern.RISCV64.lantern_verify_data_column_sidecar.machine",
+          "public_trace": "Lantern.RISCV64.lantern_verify_data_column_sidecar.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_verify_data_column_sidecar.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_verify_data_column_sidecar.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_verify_data_column_sidecar.Equal"
+          ]
+        }
+      },
       "lantern_db_find": {
         "contract": "Lantern.Reference.DbFind",
         "x86_64": {

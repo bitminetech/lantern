@@ -30,29 +30,29 @@ abbrev argsList := Lantern.Reference.GetBlobParameters.argsList
 /-- Worst-case instruction count: 2 entry + 32 * 8 loop iterations + 2 final test/je + 6 fallback = 266. -/
 def stepBound (_ : Lantern.Reference.Memory) (_ : Args) : Nat := 266
 
-private def i0  : Instr := ⟨.mov .q (.reg .rax) (.mem { base := some .rdi }), 3⟩
-private def i3  : Instr := ⟨.mov .q (.reg .rcx) (.mem { base := some .rsi, disp := 0x190#64 }), 7⟩
-private def i10 : Instr := ⟨.bin .test .q (.reg .rcx) (.reg .rcx), 3⟩
-private def i13 : Instr := ⟨.jcc .e 0x29#64, 2⟩
-private def i15 : Instr := ⟨.un .dec .q (.reg .rcx), 3⟩
-private def i18 : Instr := ⟨.mov .q (.reg .r8) (.reg .rcx), 3⟩
-private def i21 : Instr := ⟨.shift .shl .q (.reg .r8) (.imm8 4#8), 4⟩
-private def i25 : Instr :=
+def i0  : Instr := ⟨.mov .q (.reg .rax) (.mem { base := some .rdi }), 3⟩
+def i3  : Instr := ⟨.mov .q (.reg .rcx) (.mem { base := some .rsi, disp := 0x190#64 }), 7⟩
+def i10 : Instr := ⟨.bin .test .q (.reg .rcx) (.reg .rcx), 3⟩
+def i13 : Instr := ⟨.jcc .e 0x29#64, 2⟩
+def i15 : Instr := ⟨.un .dec .q (.reg .rcx), 3⟩
+def i18 : Instr := ⟨.mov .q (.reg .r8) (.reg .rcx), 3⟩
+def i21 : Instr := ⟨.shift .shl .q (.reg .r8) (.imm8 4#8), 4⟩
+def i25 : Instr :=
   ⟨.mov .q (.reg .r9) (.mem { base := some .rsi, index := some .r8, scale := .s1, disp := 0x198#64 }), 8⟩
-private def i33 : Instr := ⟨.bin .cmp .q (.reg .rax) (.reg .r9), 3⟩
-private def i36 : Instr := ⟨.jcc .b 0xffffffffffffffe4#64, 2⟩
-private def i38 : Instr :=
+def i33 : Instr := ⟨.bin .cmp .q (.reg .rax) (.reg .r9), 3⟩
+def i36 : Instr := ⟨.jcc .b 0xffffffffffffffe4#64, 2⟩
+def i38 : Instr :=
   ⟨.mov .q (.reg .r8) (.mem { base := some .rsi, index := some .r8, scale := .s1, disp := 0x1a0#64 }), 8⟩
-private def i46 : Instr := ⟨.mov .q (.mem { base := some .rdx }) (.reg .r9), 3⟩
-private def i49 : Instr := ⟨.mov .q (.mem { base := some .rdx, disp := 8#64 }) (.reg .r8), 4⟩
-private def i53 : Instr := ⟨.bin .xor .d (.reg .rax) (.reg .rax), 2⟩
-private def i55 : Instr := ⟨.ret, 1⟩
-private def i56 : Instr := ⟨.mov .q (.reg .r9) (.mem { base := some .rsi, disp := 0x50#64 }), 4⟩
-private def i60 : Instr := ⟨.mov .q (.reg .r8) (.mem { base := some .rsi, disp := 0xd0#64 }), 7⟩
-private def i67 : Instr := ⟨.mov .q (.mem { base := some .rdx }) (.reg .r9), 3⟩
-private def i70 : Instr := ⟨.mov .q (.mem { base := some .rdx, disp := 8#64 }) (.reg .r8), 4⟩
-private def i74 : Instr := ⟨.bin .xor .d (.reg .rax) (.reg .rax), 2⟩
-private def i76 : Instr := ⟨.ret, 1⟩
+def i46 : Instr := ⟨.mov .q (.mem { base := some .rdx }) (.reg .r9), 3⟩
+def i49 : Instr := ⟨.mov .q (.mem { base := some .rdx, disp := 8#64 }) (.reg .r8), 4⟩
+def i53 : Instr := ⟨.bin .xor .d (.reg .rax) (.reg .rax), 2⟩
+def i55 : Instr := ⟨.ret, 1⟩
+def i56 : Instr := ⟨.mov .q (.reg .r9) (.mem { base := some .rsi, disp := 0x50#64 }), 4⟩
+def i60 : Instr := ⟨.mov .q (.reg .r8) (.mem { base := some .rsi, disp := 0xd0#64 }), 7⟩
+def i67 : Instr := ⟨.mov .q (.mem { base := some .rdx }) (.reg .r9), 3⟩
+def i70 : Instr := ⟨.mov .q (.mem { base := some .rdx, disp := 8#64 }) (.reg .r8), 4⟩
+def i74 : Instr := ⟨.bin .xor .d (.reg .rax) (.reg .rax), 2⟩
+def i76 : Instr := ⟨.ret, 1⟩
 
 def instrAt : Nat → Option Instr
   | 0  => some i0
@@ -473,7 +473,7 @@ private theorem loopTrace_length (m : Lantern.Reference.Memory) (a : Args) (e : 
     · simp [epilogueTrace]; omega
     · have ih := loopTrace_length m a e k; simp; omega
 
-private theorem runTrace_length (m : Lantern.Reference.Memory) (a : Args) (e : Contract.Env)
+theorem runTrace_length (m : Lantern.Reference.Memory) (a : Args) (e : Contract.Env)
     (hcnt : blobScheduleCount m a.config ≤ blobScheduleMax) :
     (runTrace m a e).length ≤ stepBound m a := by
   have hl := loopTrace_length m a e (blobScheduleCount m a.config)
@@ -497,14 +497,13 @@ noncomputable def loopReads (m : Lantern.Reference.Memory) (a : Args) (e : Contr
       filtAddr e ⟨false, addr (a.config + blobScheduleOffset + 16 * k), 8⟩ ++
       loopReads m a e k
 
-private theorem loopReads_readable (m : Lantern.Reference.Memory) (a : Args) (e : Contract.Env)
+theorem loopReads_readable (m : Lantern.Reference.Memory) (a : Args) (e : Contract.Env)
     (hfit_c : Fits a.config configSize) :
-    ∀ k, k ≤ blobScheduleMax → ∀ p ∈ loopReads m a e k, spec.readable m a p
+    ∀ k, k ≤ blobScheduleMax → ∀ p ∈ loopReads m a e k, Within a.config configSize p
   | 0, _, p, hp => by
     unfold loopReads filtAddr electraForkEpochOffset maxBlobsPerBlockElectraOffset at hp
     simp only [List.mem_append, List.mem_filter, DataAccess.addresses, List.mem_map, List.mem_range] at hp
     unfold Fits configSize at hfit_c
-    right
     rcases hp with ⟨⟨j, hj, rfl⟩, _⟩ | ⟨⟨j, hj, rfl⟩, _⟩
     · rw [addr_add_nat (a.config + 80) j (by omega)]
       dsimp only [Within, addr, Lantern.Reference.addr]
@@ -521,7 +520,6 @@ private theorem loopReads_readable (m : Lantern.Reference.Memory) (a : Args) (e 
     split at hp
     · simp only [List.mem_append, filtAddr, List.mem_filter, DataAccess.addresses,
         List.mem_map, List.mem_range] at hp
-      right
       rcases hp with ⟨⟨j, hj, rfl⟩, _⟩ | ⟨⟨j, hj, rfl⟩, _⟩
       · rw [addr_add_nat _ j (by omega)]
         dsimp only [Within, addr, Lantern.Reference.addr]
@@ -536,7 +534,6 @@ private theorem loopReads_readable (m : Lantern.Reference.Memory) (a : Args) (e 
       · unfold filtAddr at h
         simp only [List.mem_filter, DataAccess.addresses, List.mem_map, List.mem_range] at h
         rcases h.1 with ⟨j, hj, rfl⟩
-        right
         rw [addr_add_nat _ j (by omega)]
         dsimp only [Within, addr, Lantern.Reference.addr]
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
@@ -580,7 +577,7 @@ private theorem epilogue_eval (e viewer : Contract.Env) (incl : ∀ p, Contract.
         filtAddr viewer ⟨true, addr a.out, 8⟩ ++ filtAddr viewer ⟨true, addr (a.out + 8), 8⟩ ∧
       calls e (observe s ((epilogueTrace e off).map Prod.snd)) = [] ∧
       (∀ x ∈ observe s ((epilogueTrace e off).map Prod.snd), x.1.regs.get .rsp = e.cpu.regs.get .rsp) ∧
-      Returned e f := by
+      Returned e f ∧ f.ms = none := by
   have ⟨hts, _, hfetch, _, _⟩ := himg
   have hfit_o0 : Fits a.out 8 := by unfold Fits at *; omega
   have hfit_o8 : Fits (a.out + 8) 8 := by unfold Fits at *; omega
@@ -736,7 +733,7 @@ private theorem epilogue_eval (e viewer : Contract.Env) (incl : ∀ p, Contract.
     · rw [hreg1 .rsp, hrsp]
     · rw [hreg2 .rsp, hreg1 .rsp, hrsp]
     · exact hrsp3
-  · refine ⟨?_, ?_, ?_, ?_⟩
+  · refine ⟨⟨?_, ?_, ?_, ?_⟩, hl4⟩
     · rw [hr4, hm3_read_rsp]
     · rw [hrsp4, hrsp3]; rfl
     · intro g hg
@@ -783,7 +780,7 @@ private theorem loop_eval (e viewer : Contract.Env) (incl : ∀ p, Contract.stac
           filtAddr viewer ⟨true, addr a.out, 8⟩ ++ filtAddr viewer ⟨true, addr (a.out + 8), 8⟩ ∧
         calls e (observe s ((loopTrace m a e k).map Prod.snd)) = [] ∧
         (∀ x ∈ observe s ((loopTrace m a e k).map Prod.snd), x.1.regs.get .rsp = e.cpu.regs.get .rsp) ∧
-        Returned e f
+        Returned e f ∧ f.ms = none
   | 0, _, s, hlive, hrip, hmem_eq, hdf, hrax, hrsi, hrdx, hrcx, hrsp, hsaved, hload, hm => by
     have ⟨_hts, _, hfetch, _, _⟩ := himg
     have hf10 : e.fetch s = some i10 := by
@@ -1149,7 +1146,7 @@ theorem evalIn (e viewer : Contract.Env) (incl : ∀ p, Contract.stack e p → C
         HoldsU64 f.mem.read (a.out + 8) (scanSchedule m a.config (u64At m a.epoch) (blobScheduleCount m a.config)).2 ∧
         (∀ p, ¬Within a.out 16 p → f.mem.read p = m p) ∧
       (∀ x ∈ observe e.cpu ((runTrace m a e).map Prod.snd), x.1.regs.get .rsp = e.cpu.regs.get .rsp) ∧
-      Returned e f ∧
+      (Returned e f ∧ f.ms = none) ∧
       dataBytes viewer false (observe e.cpu ((runTrace m a e).map Prod.snd)) =
         filtAddr viewer ⟨false, addr a.epoch, 8⟩ ++
         filtAddr viewer ⟨false, addr (a.config + blobScheduleCountOffset), 8⟩ ++
@@ -1258,7 +1255,7 @@ theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
   have ⟨_,hfit_e,_,hfit_c,_,hfit_o,_,_,hcnt,hasc⟩ := hent
   obtain ⟨f,run,cl,hrax_f,ho0_f,ho8_f,hunc_f,stk,ret,hdr_tot,hdw_tot,hca_tot⟩ :=
     evalIn e e (fun _ h => h) m a hent himg hadm hbound
-  refine ⟨f,run,cl,?_,ret,hdr_tot,hdw_tot,hca_tot⟩
+  refine ⟨f,run,cl,?_,ret.1,hdr_tot,hdw_tot,hca_tot⟩
   · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · dsimp only [project]
       change GetBlobParameters.result m a (f.regs.get .rax).toNat f.mem.read
@@ -1302,7 +1299,7 @@ theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
           dsimp only [Within, addr, Lantern.Reference.addr]
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Fits configSize blobScheduleCountOffset at *; omega)]
           unfold configSize blobScheduleCountOffset; omega
-      · left; exact loopReads_readable m a e hfit_c (blobScheduleCount m a.config) hcnt p hp_lp
+      · left; right; exact loopReads_readable m a e hfit_c (blobScheduleCount m a.config) hcnt p hp_lp
     · intro p hnw _ _
       exact hunc_f p hnw
     · intro hne

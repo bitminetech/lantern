@@ -276,6 +276,7 @@ import LanternReference.SeenSize
 import LanternReference.SeenSuperset
 import LanternReference.Sha256At
 import LanternReference.Sha256Short
+import LanternReference.SidecarCall
 import LanternReference.SrClean
 import LanternReference.StoreSize
 import LanternReference.TrieHp
@@ -293,6 +294,7 @@ import LanternReference.UpgradeDepositCount
 import LanternReference.UpgradeEmptyHeader
 import LanternReference.ValidatorRoom
 import LanternReference.VerifyAttestationPayloadStatus
+import LanternReference.VerifyDataColumnSidecar
 import LanternReference.WithdrawalAppend
 import LanternReference.WithdrawalQueue
 import LanternReference.Xor

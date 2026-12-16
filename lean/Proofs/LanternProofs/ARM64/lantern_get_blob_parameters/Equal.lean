@@ -29,7 +29,11 @@ abbrev argsList := Lantern.Reference.GetBlobParameters.argsList
 /-- Worst-case instruction count: 3 entry + 32 * 6 loop + 1 final cbz + 5 fallback = 201. -/
 def stepBound (_ : Lantern.Reference.Memory) (_ : Args) : Nat := 201
 
-def callTarget (_i : Arm64.Instr) (_s : Arm64.State) : Option (BitVec 64) := none
+def callTarget (i : Arm64.Instr) (s : Arm64.State) : Option (BitVec 64) :=
+  match i with
+  | .bl offset => some (s.pc + offset)
+  | .blr rn => some (s.readReg64 rn)
+  | _ => none
 
 def mkEv (i : Arm64.Instr) (s : Arm64.State) : Event :=
   ⟨s.pc, s.sp, dataAccesses i s, callTarget i s⟩
@@ -418,6 +422,59 @@ def pcs (b : BitVec 64) (m : Lantern.Reference.Memory) (a : Args) :=
 def Writes (e : Env) (a : Args) (f : Arm64.State) : Prop :=
   ∃ x y, f.mem = (e.state.mem.write64 (addr a.out) x).write64 (addr (a.out + 8)) y
 
+def floatingState (s : Arm64.State) := (s.vregs, s.fpsr)
+
+private def scalarInstruction : Arm64.Instr → Bool
+  | .ldr .. | .str .. | .moveWide .. | .addSubImm .. | .addSubShift ..
+  | .stp .. | .b .. | .bCond .. | .cbz .. | .ret .. => true
+  | _ => false
+
+private theorem floatingState_writeReg64 (s : Arm64.State) (reg : Arm64.Reg) (v : BitVec 64) :
+    floatingState (s.writeReg64 reg v) = floatingState s := rfl
+
+private theorem floatingState_writeReg (s : Arm64.State) (width : Width) (reg : Arm64.Reg)
+    (v : BitVec 64) : floatingState (s.writeReg width reg v) = floatingState s := rfl
+
+private theorem floatingState_advancePC (s : Arm64.State) :
+    floatingState s.advancePC = floatingState s := rfl
+
+private theorem floatingState_setPState (s : Arm64.State) (ps : PState) :
+    floatingState (s.setPState ps) = floatingState s := rfl
+
+private theorem floatingState_setMem (s : Arm64.State) (mem : Arm64.Memory) :
+    floatingState (s.setMem mem) = floatingState s := rfl
+
+private theorem exec_preserves_floating (prog : Arm64.Program) (i : Arm64.Instr)
+    (s : Arm64.State) (h : scalarInstruction i = true) :
+    floatingState (prog.evalInst i s) = floatingState s := by
+  cases i <;> simp only [scalarInstruction] at h <;> try contradiction
+  all_goals simp only [Arm64.Program.evalInst, execInstWithSvc, execLdr, execStr, execStp,
+    execAddSubImm, execAddSubShift, execMoveWide, floatingState_advancePC,
+    floatingState_writeReg]
+  all_goals repeat' first | rfl | split
+private def PreservingWalk (prog : Arm64.Program) (mkEvent : Arm64.Instr → Arm64.State → Event)
+    (depth : Nat) (s f : Arm64.State) (evs : List Event) : Prop :=
+  DWalk prog mkEvent depth s f evs ∧ floatingState f = floatingState s
+
+private theorem PreservingWalk.last {prog : Arm64.Program} {mkEvent : Arm64.Instr → Arm64.State → Event}
+    {s : Arm64.State} {i : Arm64.Instr}
+    (running : s.status = .Running) (fetched : prog.fetchMem s.mem s.pc = some i)
+    (ret : isReturn i = true) (alive : (prog.evalInst i s).status = .Running)
+    (scalar : scalarInstruction i = true) :
+    PreservingWalk prog mkEvent 0 s (prog.evalInst i s) [mkEvent i s] :=
+  ⟨DWalk.last running fetched ret alive, exec_preserves_floating prog i s scalar⟩
+
+private theorem dwalk_step_nc {prog : Arm64.Program} {mkEv : Arm64.Instr → Arm64.State → Event}
+    {s f : Arm64.State} {i : Arm64.Instr} {evs : List Event}
+    (hrun : s.status = .Running) (hf : prog.fetchMem s.mem s.pc = some i)
+    (hnc : isCall i = false) (hnr : isReturn i = false)
+    (rest : PreservingWalk prog mkEv 0 (prog.evalInst i s) f evs)
+    (scalar : scalarInstruction i = true) :
+    PreservingWalk prog mkEv 0 s f (mkEv i s :: evs) := by
+  have hd : depthAfter i 0 = 0 := by simp [depthAfter, hnc, hnr]
+  refine ⟨.step hrun hf (fun h => by simp [hnr] at h) (by rw [hd]; exact rest.1), ?_⟩
+  exact rest.2.trans (exec_preserves_floating prog i s scalar)
+
 private theorem eval_epilogue (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
     (s : Arm64.State) (widx : Nat) (hwidx : widx = 10 ∨ widx = 15)
     (v0 v1 : Nat) (hv0 : v0 < 2 ^ 64) (hv1 : v1 < 2 ^ 64)
@@ -438,7 +495,7 @@ private theorem eval_epilogue (e : Contract.Env) (m : Lantern.Reference.Memory) 
     (hent : spec.entry m a)
     (hadm : Admissible (argsList a) (spec.stackBound .arm64 m a)
       (spec.readable m a) (spec.writable m a) e m) :
-    ∃ f evs, DWalk e.prog e.mkEvent 0 s f evs ∧
+    ∃ f evs, PreservingWalk e.prog e.mkEvent 0 s f evs ∧
       evs.length = 3 ∧ Writes e a f ∧
       evs.map Event.pc = [widx,widx+1,widx+2].map (atWord e.base) ∧
       f.status = .Running ∧
@@ -547,14 +604,14 @@ private theorem eval_epilogue (e : Contract.Env) (m : Lantern.Reference.Memory) 
     · dsimp only [argReg]
       rw [hs3_regs 18#5]; exact hs2_kept 18#5 (by decide) (by decide)
 
-  have hwalk : DWalk e.prog e.mkEvent 0 s s3
+  have hwalk : PreservingWalk e.prog e.mkEvent 0 s s3
       [e.mkEvent i10 s, e.mkEvent i11 s1, e.mkEvent i12 s2] := by
-    refine dwalk_flat_step hrun hfetch_stp rfl rfl ?_
+    refine dwalk_step_nc hrun hfetch_stp rfl rfl ?_ rfl
     rw [← hs1_eq]
-    refine dwalk_flat_step hs1_run hfetch_mov rfl rfl ?_
+    refine dwalk_step_nc hs1_run hfetch_mov rfl rfl ?_ rfl
     rw [← hs2_eq]
     rw [hs3_eq]
-    exact DWalk.last hs2_run hfetch_ret rfl (by rw [← hs3_eq]; exact hs3_run)
+    exact PreservingWalk.last hs2_run hfetch_ret rfl (by rw [← hs3_eq]; exact hs3_run) rfl
 
   have hmem_s3 : s3.mem = (s.mem.write64 (addr a.out) (BitVec.ofNat 64 v0)).write64
       (addr (a.out + 8)) (BitVec.ofNat 64 v1) := by
@@ -608,7 +665,7 @@ private theorem eval_loop (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
       s.sp = e.state.sp →
       (∀ g : BitVec 5, 18 ≤ g.toNat → g.toNat ≤ 30 →
         s.readReg64 (.gpr g) = e.state.readReg64 (.gpr g)) →
-      ∃ f evs, DWalk e.prog e.mkEvent 0 s f evs ∧
+      ∃ f evs, PreservingWalk e.prog e.mkEvent 0 s f evs ∧
         evs.length = loopSteps m a k ∧ Writes e a f ∧
         evs.map Event.pc = loopPCs e.base m a k ∧
         f.status = .Running ∧
@@ -717,13 +774,13 @@ private theorem eval_loop (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
         (hs3_mem ▸ hload) hprog htb hmkEv hs3_run hs3_pc hs3_x2 hs3_x7 hs3_x8 hs3_sp hs3_kept
         (by rw [hs3_mem]; exact hmem_eq) hs3_mem hent hadm
 
-    have hwalk : DWalk e.prog e.mkEvent 0 s f
+    have hwalk : PreservingWalk e.prog e.mkEvent 0 s f
         (e.mkEvent i3 s :: e.mkEvent i13 s1 :: e.mkEvent i14 s2 :: evs_ep) := by
-      refine dwalk_flat_step hrun hfetch3 rfl rfl ?_
+      refine dwalk_step_nc hrun hfetch3 rfl rfl ?_ rfl
       rw [← hs1_eq]
-      refine dwalk_flat_step hs1_run hfetch13 rfl rfl ?_
+      refine dwalk_step_nc hs1_run hfetch13 rfl rfl ?_ rfl
       rw [← hs2_eq]
-      refine dwalk_flat_step hs2_run hfetch14 rfl rfl ?_
+      refine dwalk_step_nc hs2_run hfetch14 rfl rfl ?_ rfl
       rw [← hs3_eq]; exact hwalk_ep
 
     refine ⟨f, _, hwalk, by simp [hlen_ep, loopSteps], wr,
@@ -950,16 +1007,16 @@ private theorem eval_loop (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
           (hs7_mem ▸ hload) hprog htb hmkEv hs7_run hs7_pc hs7_x2 hs7_x7 hs7_x8 hs7_sp hs7_kept
           (by rw [hs7_mem]; exact hmem_eq) hs7_mem hent hadm
 
-      have hwalk : DWalk e.prog e.mkEvent 0 s f
+      have hwalk : PreservingWalk e.prog e.mkEvent 0 s f
           (e.mkEvent i3 s :: e.mkEvent i4 s1 :: e.mkEvent i5 s2 :: e.mkEvent i6 s3 ::
            e.mkEvent i7 s4 :: e.mkEvent i8 s5 :: e.mkEvent i9 s6 :: evs_ep) := by
-        refine dwalk_flat_step hrun hfetch3 rfl rfl ?_; rw [← hs1_eq]
-        refine dwalk_flat_step hs1_run hfetch4 rfl rfl ?_; rw [← hs2_eq]
-        refine dwalk_flat_step hs2_run hfetch5 rfl rfl ?_; rw [← hs3_eq]
-        refine dwalk_flat_step hs3_run hfetch6 rfl rfl ?_; rw [← hs4_eq]
-        refine dwalk_flat_step hs4_run hfetch7 rfl rfl ?_; rw [← hs5_eq]
-        refine dwalk_flat_step hs5_run hfetch8 rfl rfl ?_; rw [← hs6_eq]
-        refine dwalk_flat_step hs6_run hfetch9 rfl rfl ?_; rw [← hs7_eq]
+        refine dwalk_step_nc hrun hfetch3 rfl rfl ?_ rfl; rw [← hs1_eq]
+        refine dwalk_step_nc hs1_run hfetch4 rfl rfl ?_ rfl; rw [← hs2_eq]
+        refine dwalk_step_nc hs2_run hfetch5 rfl rfl ?_ rfl; rw [← hs3_eq]
+        refine dwalk_step_nc hs3_run hfetch6 rfl rfl ?_ rfl; rw [← hs4_eq]
+        refine dwalk_step_nc hs4_run hfetch7 rfl rfl ?_ rfl; rw [← hs5_eq]
+        refine dwalk_step_nc hs5_run hfetch8 rfl rfl ?_ rfl; rw [← hs6_eq]
+        refine dwalk_step_nc hs6_run hfetch9 rfl rfl ?_ rfl; rw [← hs7_eq]
         exact hwalk_ep
 
       have hscan : scanSchedule m a.config (u64At m a.epoch) (k + 1) =
@@ -1003,15 +1060,15 @@ private theorem eval_loop (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
           hacc_rec, hcalls_rec, hlow_rec⟩ :=
         eval_loop e m a hload hprog htb hmkEv hmem_eq hent hadm k (by omega) s6 hs6_run hs6_pc hs6_mem
           hs6_x1 hs6_x2 hs6_x3 hs6_x4 hs6_x5 hs6_sp hs6_kept
-      have hwalk : DWalk e.prog e.mkEvent 0 s f
+      have hwalk : PreservingWalk e.prog e.mkEvent 0 s f
           (e.mkEvent i3 s :: e.mkEvent i4 s1 :: e.mkEvent i5 s2 :: e.mkEvent i6 s3 ::
            e.mkEvent i7 s4 :: e.mkEvent i8 s5 :: evs_rec) := by
-        refine dwalk_flat_step hrun hfetch3 rfl rfl ?_; rw [← hs1_eq]
-        refine dwalk_flat_step hs1_run hfetch4 rfl rfl ?_; rw [← hs2_eq]
-        refine dwalk_flat_step hs2_run hfetch5 rfl rfl ?_; rw [← hs3_eq]
-        refine dwalk_flat_step hs3_run hfetch6 rfl rfl ?_; rw [← hs4_eq]
-        refine dwalk_flat_step hs4_run hfetch7 rfl rfl ?_; rw [← hs5_eq]
-        refine dwalk_flat_step hs5_run hfetch8 rfl rfl ?_; rw [← hs6_eq]
+        refine dwalk_step_nc hrun hfetch3 rfl rfl ?_ rfl; rw [← hs1_eq]
+        refine dwalk_step_nc hs1_run hfetch4 rfl rfl ?_ rfl; rw [← hs2_eq]
+        refine dwalk_step_nc hs2_run hfetch5 rfl rfl ?_ rfl; rw [← hs3_eq]
+        refine dwalk_step_nc hs3_run hfetch6 rfl rfl ?_ rfl; rw [← hs4_eq]
+        refine dwalk_step_nc hs4_run hfetch7 rfl rfl ?_ rfl; rw [← hs5_eq]
+        refine dwalk_step_nc hs5_run hfetch8 rfl rfl ?_ rfl; rw [← hs6_eq]
         exact hwalk_rec
       have hscan : scanSchedule m a.config (u64At m a.epoch) (k + 1) =
           scanSchedule m a.config (u64At m a.epoch) k := by
@@ -1055,7 +1112,7 @@ theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
         loopAccesses m a (blobScheduleCount m a.config) ∧
       evs.length = 3 + loopSteps m a (blobScheduleCount m a.config) ∧
       (∀ ev ∈ evs, ev.target = none) ∧
-      evs.map Event.pc = pcs e.base m a ∧ Writes e a f ∧
+      evs.map Event.pc = pcs e.base m a ∧ Writes e a f ∧ floatingState f = floatingState e.state ∧
       (∀ ev ∈ evs, ev.low = e.state.sp) := by
   have ⟨_, hfit_e, _, hfit_c, _, hfit_o, _, _, hcnt, hasc⟩ := hent
   obtain ⟨hprog, htb, hmkEv, hoff⟩ := himg
@@ -1157,10 +1214,10 @@ theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
       hs3_run hs3_pc hs3_mem hs3_x1 hs3_x2 hs3_x3 hs3_x4 hs3_x5 hs3_sp hs3_kept
 
   let evs := e.mkEvent i0 e.state :: e.mkEvent i1 s1 :: e.mkEvent i2 s2 :: evs_lp
-  have hwalk : DWalk e.prog e.mkEvent 0 e.state f evs := by
-    refine dwalk_flat_step hadm.running hfetch0 rfl rfl ?_; rw [← hs1_eq]
-    refine dwalk_flat_step hs1_run hfetch1 rfl rfl ?_; rw [← hs2_eq]
-    refine dwalk_flat_step hs2_run hfetch2 rfl rfl ?_; rw [← hs3_eq]
+  have hwalk : PreservingWalk e.prog e.mkEvent 0 e.state f evs := by
+    refine dwalk_step_nc hadm.running hfetch0 rfl rfl ?_ rfl; rw [← hs1_eq]
+    refine dwalk_step_nc hs1_run hfetch1 rfl rfl ?_ rfl; rw [← hs2_eq]
+    refine dwalk_step_nc hs2_run hfetch2 rfl rfl ?_ rfl; rw [← hs3_eq]
     exact hwalk_lp
 
   have hacc_tot : evs.flatMap Event.accesses =
@@ -1187,9 +1244,9 @@ theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
     · rw [hmkEv]; exact hs2_sp
     · exact hlow_lp ev hev
 
-  refine ⟨f, evs, hwalk, ?_, hf_ret, hacc_tot, by simp [evs, hlen_lp]; omega, hcalls_nil,
+  refine ⟨f, evs, hwalk.1, ?_, hf_ret, hacc_tot, by simp [evs, hlen_lp]; omega, hcalls_nil,
     by simp only [evs,pcs,List.map_cons,List.map_nil,List.cons_append,List.nil_append,hmkEv,mkEv,hpc0,
-      hs1_pc,hs2_pc,atWord,pc_lp],wr,hlow_eq⟩
+      hs1_pc,hs2_pc,atWord,pc_lp],wr,hwalk.2,hlow_eq⟩
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · dsimp only [spec, GetBlobParameters.spec, Contract.project]
     rw [result_iff_scan hasc]

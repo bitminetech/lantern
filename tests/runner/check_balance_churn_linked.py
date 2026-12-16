@@ -62,6 +62,9 @@ def check_target(directory, target, nm, bodies, function):
     if reward:
         forks = ("altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
         chain = (function, "lantern_integer_squareroot") + tuple(CHAIN)
+    sidecar = function == "lantern_verify_data_column_sidecar"
+    if sidecar:
+        forks = ("fulu", "gloas")
     reports = []
     for preset in ac.PRESETS:
         path = directory / f"lantern-{preset}{extension}"
@@ -85,13 +88,17 @@ def check_target(directory, target, nm, bodies, function):
                     # Electra and Fulu subtract the cap locally. Gloas divides the active balance directly.
                     previous = ("lantern_get_balance_churn_limit",) if fork != "gloas" else ()
                     chain = (function,) + previous + tuple(CHAIN)
+                if sidecar:
+                    chain = (function, "lantern_get_blob_parameters") if fork == "fulu" else (function,)
                 names = [prefix + symbol.removeprefix("lantern_") for symbol in chain]
                 bases = [address(name) for name in names]
                 entries.append(bases[0])
                 spans, calls = [], []
                 for i, (symbol, base) in enumerate(zip(chain, bases, strict=True)):
                     raw, relocs = expected_variant(isa, symbol, os_name, preset, fork)
-                    if reward and i == 0:
+                    if sidecar and i + 1 == len(chain):
+                        expected, transfers = relocated(isa, raw, relocs, base, None, None)
+                    elif reward and i == 0:
                         destinations = {CHAIN[0]: bases[2], "lantern_integer_squareroot": bases[1]}
                         expected, transfers = reward_image(isa, raw, relocs, read, base, destinations)
                     elif reward and i == 1:
