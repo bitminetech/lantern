@@ -238,6 +238,7 @@ import LanternModels.ARM64.lantern_seen_indexImage
 import LanternModels.ARM64.lantern_seen_key_roomImage
 import LanternModels.ARM64.lantern_seen_root_roomImage
 import LanternModels.ARM64.lantern_seen_sizeImage
+import LanternModels.ARM64.lantern_seen_supersetImage
 import LanternModels.ARM64.lantern_sha256_atImage
 import LanternModels.ARM64.lantern_sha256_shortImage
 import LanternModels.ARM64.lantern_sr_cleanImage
@@ -467,6 +468,21 @@ import LanternProofs.ARM64.SeenIndex.Steps
 import LanternProofs.ARM64.SeenIndex.Store
 import LanternProofs.ARM64.SeenIndex.Tests
 import LanternProofs.ARM64.SeenIndex.Wipe
+import LanternProofs.ARM64.SeenSuperset
+import LanternProofs.ARM64.SeenSuperset.Access
+import LanternProofs.ARM64.SeenSuperset.Advance
+import LanternProofs.ARM64.SeenSuperset.Agreement
+import LanternProofs.ARM64.SeenSuperset.Bits
+import LanternProofs.ARM64.SeenSuperset.Bounds
+import LanternProofs.ARM64.SeenSuperset.Byte
+import LanternProofs.ARM64.SeenSuperset.Compare
+import LanternProofs.ARM64.SeenSuperset.Exit
+import LanternProofs.ARM64.SeenSuperset.Loop
+import LanternProofs.ARM64.SeenSuperset.Prepare
+import LanternProofs.ARM64.SeenSuperset.Program
+import LanternProofs.ARM64.SeenSuperset.Safety
+import LanternProofs.ARM64.SeenSuperset.Steps
+import LanternProofs.ARM64.SeenSuperset.Words
 import LanternProofs.ARM64.SrClean
 import LanternProofs.ARM64.SszCall
 import LanternProofs.ARM64.UpgradeBuilderCount
@@ -1030,6 +1046,7 @@ import LanternProofs.ARM64.lantern_seen_size.Replay
 import LanternProofs.ARM64.lantern_seen_size.Suffix
 import LanternProofs.ARM64.lantern_seen_size.TailOps
 import LanternProofs.ARM64.lantern_seen_size.Traversal
+import LanternProofs.ARM64.lantern_seen_superset.Equal
 import LanternProofs.ARM64.lantern_sha256_at.Equal
 import LanternProofs.ARM64.lantern_sha256_at.Guards
 import LanternProofs.ARM64.lantern_sha256_at.Linked

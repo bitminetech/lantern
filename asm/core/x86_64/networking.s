@@ -143,50 +143,72 @@ LOCAL_FUNCTION lantern_seen_bits_room
 END_FUNCTION lantern_seen_bits_room
 
 /*
- * is_non_strict_superset of the SeenBits of key (rsi kind, root at rdx, rcx a, r8 b) in seen rdi,
- * for the rax bits at r9: rax = 1 when one of them has every bit of r9 set. Uses rdi, r10, r11, xmm0-xmm2.
- * Locals: rsp+0 the length, rsp+8 its bytes, rsp+16 the entries left.
+ * Seen, selector (kind, a, b, bit length), root, packed bits, output flag.
+ * Compare only rows with the same selector and root. Return status zero.
  */
 LOCAL_FUNCTION lantern_seen_superset
-    FRAME 32
-    mov     %rax, 0(%rsp)
-    add     $7, %rax
-    shr     $3, %rax
-    mov     %rax, 8(%rsp)                   # bytes of the bits
-    PART    %r10, %r11, %rdi, Seen_bits
-    mov     %r10, %rdi
-    mov     %r11, 16(%rsp)
-1:  cmpq    $0, 16(%rsp)
+    UNWIND_END_PROLOGUE
+    PART    %r9, %r10, %rdi, Seen_bits
+1:  test    %r10, %r10
     je      8f
-    cmp     %rsi, SeenBits_kind(%rdi)
+    mov     0(%rsi), %rax
+    cmp     %rax, SeenBits_kind(%r9)
     jne     5f
-    cmp     %rcx, SeenBits_a(%rdi)
+    mov     8(%rsi), %rax
+    cmp     %rax, SeenBits_a(%r9)
     jne     5f
-    cmp     %r8, SeenBits_b(%rdi)
+    mov     16(%rsi), %rax
+    cmp     %rax, SeenBits_b(%r9)
     jne     5f
-    mov     0(%rsp), %rax                   # a bitfield of another length: skipped
-    cmp     %rax, SeenBits_length(%rdi)
+    mov     24(%rsi), %rax
+    cmp     %rax, SeenBits_length(%r9)
     jne     5f
-    lea     SeenBits_root(%rdi), %rax
-    NE32    %rax, %rdx, 5f
-    xor     %eax, %eax
-2:  cmp     8(%rsp), %rax
+    mov     0(%rdx), %rax
+    cmp     %rax, SeenBits_root(%r9)
+    jne     5f
+    mov     8(%rdx), %rax
+    cmp     %rax, (SeenBits_root + 8)(%r9)
+    jne     5f
+    mov     16(%rdx), %rax
+    cmp     %rax, (SeenBits_root + 16)(%r9)
+    jne     5f
+    mov     24(%rdx), %rax
+    cmp     %rax, (SeenBits_root + 24)(%r9)
+    jne     5f
+    mov     24(%rsi), %rdi
+    add     $7, %rdi
+    shr     $3, %rdi
+    xor     %r11d, %r11d
+2:  cmp     %rdi, %r11
     jae     9f
-    movzbl  SeenBits_bits(%rdi,%rax), %r10d
-    movzbl  (%r9,%rax), %r11d
-    not     %r10d                           # a bit of the new bits outside the prior
-    and     %r11d, %r10d
-    jnz     5f
-    inc     %rax
+    movzbl  SeenBits_bits(%r9,%r11), %eax
+    not     %eax
+    testb   %al, (%rcx,%r11)
+    jne     5f
+    inc     %r11
     jmp     2b
-5:  add     $SeenBits__mem, %rdi
-    decq    16(%rsp)
+5:  add     $SeenBits__mem, %r9
+    dec     %r10
     jmp     1b
-8:  xor     %eax, %eax
-    UNFRAME 32
-9:  mov     $1, %eax
-    UNFRAME 32
+8:  movq    $0, (%r8)
+    xor     %eax, %eax
+    ret
+9:  movq    $1, (%r8)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_seen_superset
+
+.macro SEEN_SUPERSET off
+    mov     %rsi, (L + \off)(%rsp)
+    mov     %rcx, (L + \off + 8)(%rsp)
+    mov     %r8, (L + \off + 16)(%rsp)
+    mov     %rax, (L + \off + 24)(%rsp)
+    lea     (L + \off)(%rsp), %rsi
+    mov     %r9, %rcx
+    lea     32(%rsi), %r8
+    call    lantern_seen_superset
+    mov     (L + \off + 32)(%rsp), %rax
+.endm
 
 /*
  * Append the SeenBits of key (rsi kind, root at rdx, rcx a, r8 b) and the rax bits at r9 to seen rdi,
@@ -1456,7 +1478,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     xor     %ecx, %ecx                      # the key: the data root
 .endif
     mov     (L + 136)(%rsp), %r8            # b: the target epoch, for lantern_seen_prune
-    call    lantern_seen_superset
+    SEEN_SUPERSET 160
     test    %rax, %rax
     jnz     4f
     mov     %rbx, %rdi                      # [IGNORE] the first valid aggregate for (target epoch, aggregator)
@@ -1833,7 +1855,7 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     mov     SyncCommitteeContribution_subcommittee_index(%r13), %r8
     lea     SyncCommitteeContribution_aggregation_bits(%r13), %r9
     mov     $SYNC_SUBCOMMITTEE_SIZE, %eax
-    call    lantern_seen_superset
+    SEEN_SUPERSET 208
     test    %rax, %rax
     jnz     4f
     mov     %rbx, %rdi                      # [IGNORE] the first valid contribution of (slot, aggregator, subcommittee)

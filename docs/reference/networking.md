@@ -4462,7 +4462,7 @@ is_non_strict_superset of the SeenBits of a key, for some bits.
 ### Signature
 
 ```
-lantern_seen_superset(seen, kind, root, a, b, bits, length) -> flag
+lantern_seen_superset(seen, selector, root, bits, out) -> status
 ```
 
 ### Arguments
@@ -4470,17 +4470,22 @@ lantern_seen_superset(seen, kind, root, a, b, bits, length) -> flag
 | Name | Role | Type |
 |---|---|---|
 | `seen` | input | [`Seen`](#type-seen) |
-| `kind` | input | u64 in a register |
+| `selector` | input | Four consecutive u64 words holding kind, a, b and bit length |
 | `root` | input | Bytes32 |
-| `a` | input | u64 in a register |
-| `b` | input | u64 in a register |
-| `bits` | input | `length` bits |
-| `length` | input | u64 in a register |
+| `bits` | input | Packed SSZ bits, excluding the delimiter |
+| `out` | output | u64 inclusion flag |
+
+### Caller must
+
+- Supply a valid Seen with each stored bit length at most 2048.
+- Provide the query bits in little-endian bit order, rounding the byte length up and clearing unused high bits in the last byte. A longer query is allowed.
+- Align every pointer to 8 bytes and keep the output disjoint from all inputs.
 
 ### Function does
 
-- Returns 1 when one of the key's SeenBits entries has every bit of `bits` set, else 0.
-- Skips an entry whose bits have another length, where the spec's `zip(strict=True)` raises.
+- Tests the prior bit lists for the same kind, root, a and b using ETHLIB's `isNonStrictSuperset` rule.
+- Writes 1 when an equal-length prior list includes every set query bit, or 0 otherwise. Rows of another length are skipped.
+- Returns `LANTERN_OK`.
 
 ### Function never
 
@@ -4490,16 +4495,14 @@ lantern_seen_superset(seen, kind, root, a, b, bits, length) -> flag
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_seen_superset`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- On x86-64, `bits` is in r9 and `length` in rax.
-- Registers it changes, on ARM64 and x86-64: x0, x7 to x13; rax, rdi, r10, r11, xmm0 to xmm2.
-- Argument order: `seen`, `kind`, `root`, `a`, `b`, `bits`, `length`.
+- Argument order: `seen`, `selector`, `root`, `bits`, `out`.
 
 ## Function `lantern_seen_find_root`
 

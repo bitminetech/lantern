@@ -154,40 +154,47 @@ LOCAL_FUNCTION lantern_seen_bits_room
 END_FUNCTION lantern_seen_bits_room
 
 /*
- * is_non_strict_superset of the SeenBits of key (a1 kind, root at a2, a3 a, a4 b) in seen a0,
- * for the a6 bits at a5: a0 = 1 when one of them has every bit of a5 set. A leaf; uses a7, t0-t6.
+ * Seen, selector (kind, a, b, bit length), root, packed bits, output flag.
+ * Compare only rows with the same selector and root. Return status zero.
  */
 LOCAL_FUNCTION lantern_seen_superset
     UNWIND_END_PROLOGUE
     PART    t0, t1, a0, Seen_bits
-    addi    t2, a6, 7
-    srli    t2, t2, 3                       # bytes of the bits
 1:  beqz    t1, 8f
     ld      t3, SeenBits_kind(t0)
-    bne     t3, a1, 5f
+    ld      t4, 0(a1)
+    bne     t3, t4, 5f
     ld      t3, SeenBits_a(t0)
-    bne     t3, a3, 5f
+    ld      t4, 8(a1)
+    bne     t3, t4, 5f
     ld      t3, SeenBits_b(t0)
-    bne     t3, a4, 5f
-    ld      t3, SeenBits_length(t0)         # a bitfield of another length: skipped
-    bne     t3, a6, 5f
-    li      t3, 0                           # the root, 4 bytes at a time
-11: li      t4, 32
-    bgeu    t3, t4, 12f
-    add     t4, t0, t3
-    lwu     t4, SeenBits_root(t4)
-    add     t5, a2, t3
-    lwu     t5, 0(t5)
-    bne     t4, t5, 5f
-    addi    t3, t3, 4
-    j       11b
-12: li      t3, 0
+    ld      t4, 16(a1)
+    bne     t3, t4, 5f
+    ld      t3, SeenBits_length(t0)
+    ld      t4, 24(a1)
+    bne     t3, t4, 5f
+    ld      t3, SeenBits_root(t0)
+    ld      t4, 0(a2)
+    bne     t3, t4, 5f
+    ld      t3, (SeenBits_root + 8)(t0)
+    ld      t4, 8(a2)
+    bne     t3, t4, 5f
+    ld      t3, (SeenBits_root + 16)(t0)
+    ld      t4, 16(a2)
+    bne     t3, t4, 5f
+    ld      t3, (SeenBits_root + 24)(t0)
+    ld      t4, 24(a2)
+    bne     t3, t4, 5f
+    ld      t2, 24(a1)
+    addi    t2, t2, 7
+    srli    t2, t2, 3
+    li      t3, 0
 2:  bgeu    t3, t2, 9f
     add     t4, t0, t3
     lbu     t4, SeenBits_bits(t4)
-    add     t5, a5, t3
+    add     t5, a3, t3
     lbu     t5, 0(t5)
-    not     t6, t4                          # a bit of the new bits outside the prior
+    not     t6, t4
     and     t6, t6, t5
     bnez    t6, 5f
     addi    t3, t3, 1
@@ -195,11 +202,26 @@ LOCAL_FUNCTION lantern_seen_superset
 5:  addi    t0, t0, SeenBits__mem
     addi    t1, t1, -1
     j       1b
-8:  li      a0, 0
+8:  sd      zero, 0(a4)
+    li      a0, 0
     ret
-9:  li      a0, 1
+9:  li      t3, 1
+    sd      t3, 0(a4)
+    li      a0, 0
     ret
 END_FUNCTION lantern_seen_superset
+
+.macro SEEN_SUPERSET off
+    sd      a1, (L + \off)(sp)
+    sd      a3, (L + \off + 8)(sp)
+    sd      a4, (L + \off + 16)(sp)
+    sd      a6, (L + \off + 24)(sp)
+    addi    a1, sp, (L + \off)
+    mv      a3, a5
+    addi    a4, a1, 32
+    call    lantern_seen_superset
+    ld      a0, (L + \off + 32)(sp)
+.endm
 
 /*
  * Append the SeenBits of key (a1 kind, root at a2, a3 a, a4 b) and the a6 bits at a5 to seen a0,
@@ -1463,7 +1485,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     li      a3, 0                           # the key: the data root
 .endif
     ld      a4, (L + 136)(sp)               # b: the target epoch, for lantern_seen_prune
-    call    lantern_seen_superset
+    SEEN_SUPERSET 144
     bnez    a0, 4f
     mv      a0, s1                          # [IGNORE] the first valid aggregate for (target epoch, aggregator)
     li      a1, SEEN_AGGREGATOR_EPOCH
@@ -1806,7 +1828,7 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     ld      a4, SyncCommitteeContribution_subcommittee_index(s8)
     addi    a5, s8, SyncCommitteeContribution_aggregation_bits
     li      a6, SYNC_SUBCOMMITTEE_SIZE
-    call    lantern_seen_superset
+    SEEN_SUPERSET 176
     bnez    a0, 4f
     mv      a0, s1                          # [IGNORE] the first valid contribution of (slot, aggregator, subcommittee)
     li      a1, SEEN_SYNC_CONTRIBUTION

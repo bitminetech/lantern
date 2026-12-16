@@ -258,6 +258,8 @@ import Registered.RISCV64.lantern_seen_add_key.Statement
 import Registered.RISCV64.lantern_seen_add_key.Axioms
 import Registered.RISCV64.lantern_seen_index.Statement
 import Registered.RISCV64.lantern_seen_index.Axioms
+import Registered.RISCV64.lantern_seen_superset.Statement
+import Registered.RISCV64.lantern_seen_superset.Axioms
 import Registered.RISCV64.lantern_db_find.Statement
 import Registered.RISCV64.lantern_db_find.Axioms
 import Registered.RISCV64.lantern_node_custody.Statement

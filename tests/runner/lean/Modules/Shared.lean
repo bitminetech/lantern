@@ -267,6 +267,7 @@ import LanternReference.SeenKeyRoom
 import LanternReference.SeenProbe
 import LanternReference.SeenRootRoom
 import LanternReference.SeenSize
+import LanternReference.SeenSuperset
 import LanternReference.Sha256At
 import LanternReference.Sha256Short
 import LanternReference.SrClean
