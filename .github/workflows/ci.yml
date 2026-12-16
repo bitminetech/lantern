@@ -1158,6 +1158,9 @@ jobs:
             build/linux-${{ matrix.isa }}/node-next-peer-*.bin
             build/linux-${{ matrix.isa }}/node-serving-*.bin
             build/linux-${{ matrix.isa }}/node-entry-serving-*.bin
+            build/linux-${{ matrix.isa }}/node-db-append-*.bin
+            build/linux-${{ matrix.isa }}/db-find-root-*.bin
+            build/linux-${{ matrix.isa }}/seen-add-block-*.bin
             build/linux-${{ matrix.isa }}/node-blobs-held-*.bin
             build/linux-${{ matrix.isa }}/node-eth1-period-*.bin
             build/linux-${{ matrix.isa }}/node-window-*.bin
@@ -1639,6 +1642,9 @@ jobs:
             build/windows-${{ matrix.isa }}/node-next-peer-*.bin
             build/windows-${{ matrix.isa }}/node-serving-*.bin
             build/windows-${{ matrix.isa }}/node-entry-serving-*.bin
+            build/windows-${{ matrix.isa }}/node-db-append-*.bin
+            build/windows-${{ matrix.isa }}/db-find-root-*.bin
+            build/windows-${{ matrix.isa }}/seen-add-block-*.bin
             build/windows-${{ matrix.isa }}/node-blobs-held-*.bin
             build/windows-${{ matrix.isa }}/node-eth1-period-*.bin
             build/windows-${{ matrix.isa }}/node-window-*.bin
