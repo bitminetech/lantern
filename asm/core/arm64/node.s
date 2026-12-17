@@ -4907,54 +4907,83 @@ END_FUNCTION lantern_node_peer_serves
 .if NODE_COLUMN_PEERS - 2
 .error "node_short_columns counts to 2 with two masks"
 .endif
-/*
- * x0, x1 = the short columns (node.md, the peer room), below 64 and from 64: from fulu, the
- * columns of the node that fewer than NODE_COLUMN_PEERS peers with NODE_PEER_METADATA that serve
- * the store's slot hold in their custody; none before fulu. x21 a peer, x22 the peers left, x25
- * and x26 the columns of one peer or more, x27 and x28 of two or more. Locals: L the store's slot.
- */
+/* Fold one peer's custody into a 64-column half. A second serving
+ * peer removes the bit from short. A third cannot put it back. */
 LOCAL_FUNCTION lantern_node_short_columns
-    ENTER (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    ldr     x11, [x0, #16]
+    orr     x12, x9, x10
+    and     x9, x9, x10
+    and     x9, x9, x11
+    eor     x10, x11, x9
+    str     x12, [x1]
+    str     x10, [x1, #8]
+    mov     x0, #0
+    ret
+END_FUNCTION lantern_node_short_columns
+
+/* From Fulu, fold both halves for peers with metadata serving the current
+ * slot. Reuse the clock and fork scratch for saved registers and masks. */
+.macro SHORT_COLUMNS area
     mov     x0, x20
-    NODE_CURRENT_SLOT (L + 16)
-    str     x0, [sp, #L]
+    NODE_CURRENT_SLOT ((L + \area) + 16)
+    str     x0, [sp, #(L + \area)]
     add     x1, x19, #Node_config
-    NODE_FORK (L + (16 + NODE_CURRENT_SLOT_BYTES))
+    NODE_FORK ((L + \area) + (16 + NODE_CURRENT_SLOT_BYTES))
     cmp     x0, #FORK_FULU
-    b.lo    8f
+    b.lo    985f
+    stp     x21, x22, [sp, #((L + \area) + 16)]
+    str     x25, [sp, #((L + \area) + 32)]
     mov     x25, #0
     mov     x26, #0
-    mov     x27, #0
-    mov     x28, #0
+    ldp     x27, x28, [x19, #Node_columns]
     PART    x21, x22, x19, Node_peers
-1:  cbz     x22, 2f
+981:  cbz     x22, 982f
     ldr     x9, [x21, #NodePeer_flags]
     tst     x9, #NODE_PEER_METADATA
-    b.eq    3f
+    b.eq    983f
     mov     x0, x21
-    add     x1, sp, #L
-    add     x2, sp, #(L + 8)
+    add     x1, sp, #(L + \area)
+    add     x2, sp, #((L + \area) + 8)
     bl      lantern_node_peer_serves
-    ldr     x0, [sp, #(L + 8)]
-    cbz     x0, 3f
-    ldp     x9, x10, [x21, #NodePeer_custody]   /* two or more |= one or more & custody; one or more |= custody */
-    and     x11, x9, x25
-    orr     x27, x27, x11
-    orr     x25, x25, x9
-    and     x11, x10, x26
-    orr     x28, x28, x11
-    orr     x26, x26, x10
-3:  add     x21, x21, #NodePeer__mem
+    cbnz    x0, 987f
+    ldr     x0, [sp, #((L + \area) + 8)]
+    cbz     x0, 983f
+    ldr     x9, [x21, #(NodePeer_custody + 0)]
+    stp     x25, x9, [sp, #((L + \area) + 40)]
+    str     x27, [sp, #((L + \area) + 56)]
+    add     x0, sp, #((L + \area) + 40)
+    add     x1, sp, #((L + \area) + 64)
+    bl      lantern_node_short_columns
+    cbnz    x0, 987f
+    ldp     x25, x27, [sp, #((L + \area) + 64)]
+    ldr     x9, [x21, #(NodePeer_custody + 8)]
+    stp     x26, x9, [sp, #((L + \area) + 40)]
+    str     x28, [sp, #((L + \area) + 56)]
+    add     x0, sp, #((L + \area) + 40)
+    add     x1, sp, #((L + \area) + 64)
+    bl      lantern_node_short_columns
+    cbnz    x0, 987f
+    ldp     x26, x28, [sp, #((L + \area) + 64)]
+983:  add     x21, x21, #NodePeer__mem
     sub     x22, x22, #1
-    b       1b
-2:  ldp     x9, x10, [x19, #Node_columns]   /* the node's columns of fewer than two */
-    bic     x0, x9, x27
-    bic     x1, x10, x28
-    LEAVE (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
-8:  mov     x0, #0
+    b       981b
+982:  mov     x0, x27
+    mov     x1, x28
+    b       986f
+987:
+    mov     x0, #0
     mov     x1, #0
-    LEAVE (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
-END_FUNCTION lantern_node_short_columns
+986:  ldp     x21, x22, [sp, #((L + \area) + 16)]
+    ldr     x25, [sp, #((L + \area) + 32)]
+    b       984f
+985:
+    mov     x0, #0
+    mov     x1, #0
+984:
+.endm
 
 /* x0 = 1 when the block entry x0 needs blobs or columns it does not hold (node.md), else 0. x22 the entry, x25 its blob count. */
 LOCAL_FUNCTION lantern_node_lacks_sidecars
@@ -8633,7 +8662,7 @@ END_FUNCTION lantern_node_enr_pair
  * node's Status (96), whose first 4 bytes are that digest.
  */
 LOCAL_FUNCTION lantern_node_enr
-    ENTER 192
+    ENTER (NODE_FORK_LOCALS + 208 + NODE_CURRENT_SLOT_BYTES)
     add     x21, x0, #NodeEvent_bytes
     ldr     x25, [x23]
     MOVQ    x9, DISCV5_ENR_SIZE + DISCV5_ENR_SCRATCH    /* the Enr and its scratch at the end of scratch */
@@ -8743,7 +8772,10 @@ LOCAL_FUNCTION lantern_node_enr
     b.lo    41f
     cmp     x2, x0
     b.hs    9f
-    bl      lantern_node_short_columns
+    /* Preserve the dial port across the peer fold. */
+    str     x26, [sp, #(L + 120)]
+    SHORT_COLUMNS 192
+    ldr     x26, [sp, #(L + 120)]
     stp     x0, x1, [sp, #(L + 96)]
     orr     x9, x0, x1
     cbz     x9, 9f
@@ -8820,7 +8852,7 @@ LOCAL_FUNCTION lantern_node_enr
     add     x9, x9, #1
     str     x9, [x19, #Node_dialing]
 9:  str     x25, [x23]
-    LEAVE 192
+    LEAVE (NODE_FORK_LOCALS + 208 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_enr
 
 /*
@@ -8832,7 +8864,7 @@ END_FUNCTION lantern_node_enr
  * short columns.
  */
 LOCAL_FUNCTION lantern_node_lookup
-    ENTER 32
+    ENTER (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
     mov     x21, x0
     ldr     x9, [x19, #Node_flags]
     tbz     x9, #6, 9f
@@ -8843,7 +8875,7 @@ LOCAL_FUNCTION lantern_node_lookup
     add     x9, x9, x11
     cmp     x10, x9
     b.lo    9f
-1:  bl      lantern_node_short_columns
+1:  SHORT_COLUMNS 0
     mov     x25, x0
     mov     x26, x1
     mov     x0, x19
@@ -8910,7 +8942,7 @@ LOCAL_FUNCTION lantern_node_lookup
 5:  mov     x0, #LIBP2P_EVENT_DISCONNECT
     ldr     x1, [x21, #NodePeer_handle]
     bl      lantern_node_out_handle
-9:  LEAVE 32
+9:  LEAVE (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_lookup
 
 /*

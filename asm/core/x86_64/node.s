@@ -5410,62 +5410,108 @@ END_FUNCTION lantern_node_peer_serves
 .if NODE_COLUMN_PEERS - 2
 .error "node_short_columns counts to 2 with two masks"
 .endif
-/*
- * rax, rdx = the short columns (node.md, the peer room), below 64 and from 64: from fulu, the
- * columns of the node that fewer than NODE_COLUMN_PEERS peers with NODE_PEER_METADATA that serve
- * the store's slot hold in their custody; none before fulu. r12 a peer, r13 the peers left, S7 and
- * S8 the columns of one peer or more, S9 and S10 of two or more. Locals: L the store's slot.
- */
+/* Fold one peer's custody into a 64-column half. A second serving
+ * peer removes the bit from short. A third cannot put it back. */
 LOCAL_FUNCTION lantern_node_short_columns
-    ENTER (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    mov     16(%rdi), %r9
+    mov     %rax, %r8
+    or      %rcx, %r8
+    and     %rcx, %rax
+    and     %r9, %rax
+    xor     %rax, %r9
+    mov     %r8, (%rsi)
+    mov     %r9, 8(%rsi)
+    xor     %eax, %eax
+    ret
+END_FUNCTION lantern_node_short_columns
+
+/* From Fulu, fold both halves for peers with metadata serving the current
+ * slot. Reuse the clock and fork scratch for saved registers and masks. */
+.macro SHORT_COLUMNS area
     mov     %rbp, %rdi
-    NODE_CURRENT_SLOT (L + 16)
-    mov     %rax, L(%rsp)
+    NODE_CURRENT_SLOT ((L + \area) + 16)
+    mov     %rax, (L + \area)(%rsp)
     mov     %rax, %rdi
     lea     Node_config(%rbx), %rsi
-    NODE_FORK (L + (16 + NODE_CURRENT_SLOT_BYTES))
+    NODE_FORK ((L + \area) + (16 + NODE_CURRENT_SLOT_BYTES))
     cmp     $FORK_FULU, %rax
-    jb      8f
+    jb      985f
+    mov     %r12, ((L + \area) + 16)(%rsp)
+    mov     %r13, ((L + \area) + 24)(%rsp)
+    mov     S7(%rsp), %rcx
+    mov     %rcx, ((L + \area) + 32)(%rsp)
     movq    $0, S7(%rsp)
     movq    $0, S8(%rsp)
-    movq    $0, S9(%rsp)
-    movq    $0, S10(%rsp)
+    mov     Node_columns(%rbx), %rax
+    mov     %rax, S9(%rsp)
+    mov     (Node_columns + 8)(%rbx), %rax
+    mov     %rax, S10(%rsp)
     PART    %r12, %r13, %rbx, Node_peers
-1:  test    %r13, %r13
-    jz      2f
+981:  test    %r13, %r13
+    jz      982f
     testq   $NODE_PEER_METADATA, NodePeer_flags(%r12)
-    jz      3f
+    jz      983f
     mov     %r12, %rdi
-    lea     L(%rsp), %rsi
-    lea     (L + 8)(%rsp), %rdx
+    lea     (L + \area)(%rsp), %rsi
+    lea     ((L + \area) + 8)(%rsp), %rdx
     call    lantern_node_peer_serves
-    mov     (L + 8)(%rsp), %rax
     test    %rax, %rax
-    jz      3f
-    mov     NodePeer_custody(%r12), %rax    # two or more |= one or more & custody; one or more |= custody
-    mov     %rax, %rcx
-    and     S7(%rsp), %rcx
-    or      %rcx, S9(%rsp)
-    or      %rax, S7(%rsp)
-    mov     (NodePeer_custody + 8)(%r12), %rax
-    mov     %rax, %rcx
-    and     S8(%rsp), %rcx
-    or      %rcx, S10(%rsp)
-    or      %rax, S8(%rsp)
-3:  add     $NodePeer__mem, %r12
+    jnz     987f
+    mov     ((L + \area) + 8)(%rsp), %rax
+    test    %rax, %rax
+    jz      983f
+    mov     S7(%rsp), %rax
+    mov     %rax, ((L + \area) + 40)(%rsp)
+    mov     (NodePeer_custody + 0)(%r12), %rcx
+    mov     %rcx, ((L + \area) + 48)(%rsp)
+    mov     S9(%rsp), %rax
+    mov     %rax, ((L + \area) + 56)(%rsp)
+    lea     ((L + \area) + 40)(%rsp), %rdi
+    lea     ((L + \area) + 64)(%rsp), %rsi
+    call    lantern_node_short_columns
+    test    %rax, %rax
+    jnz     987f
+    mov     ((L + \area) + 64)(%rsp), %rax
+    mov     %rax, S7(%rsp)
+    mov     ((L + \area) + 72)(%rsp), %rax
+    mov     %rax, S9(%rsp)
+    mov     S8(%rsp), %rax
+    mov     %rax, ((L + \area) + 40)(%rsp)
+    mov     (NodePeer_custody + 8)(%r12), %rcx
+    mov     %rcx, ((L + \area) + 48)(%rsp)
+    mov     S10(%rsp), %rax
+    mov     %rax, ((L + \area) + 56)(%rsp)
+    lea     ((L + \area) + 40)(%rsp), %rdi
+    lea     ((L + \area) + 64)(%rsp), %rsi
+    call    lantern_node_short_columns
+    test    %rax, %rax
+    jnz     987f
+    mov     ((L + \area) + 64)(%rsp), %rax
+    mov     %rax, S8(%rsp)
+    mov     ((L + \area) + 72)(%rsp), %rax
+    mov     %rax, S10(%rsp)
+983:  add     $NodePeer__mem, %r12
     dec     %r13
-    jmp     1b
-2:  mov     S9(%rsp), %rax                  # the node's columns of fewer than two
-    not     %rax
-    and     Node_columns(%rbx), %rax
+    jmp     981b
+982:  mov     S9(%rsp), %rax
     mov     S10(%rsp), %rdx
-    not     %rdx
-    and     (Node_columns + 8)(%rbx), %rdx
-    LEAVE (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
-8:  xor     %eax, %eax
+    jmp     986f
+987:
+    xor     %eax, %eax
     xor     %edx, %edx
-    LEAVE (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
-END_FUNCTION lantern_node_short_columns
+986:  mov     ((L + \area) + 16)(%rsp), %r12
+    mov     ((L + \area) + 24)(%rsp), %r13
+    mov     ((L + \area) + 32)(%rsp), %rcx
+    mov     %rcx, S7(%rsp)
+    jmp     984f
+985:
+    xor     %eax, %eax
+    xor     %edx, %edx
+984:
+.endm
 
 /* rax = 1 when the block entry rdi needs blobs or columns it does not hold (node.md), else 0. r13 the entry, S7 its blob count, S8 a window. */
 LOCAL_FUNCTION lantern_node_lacks_sidecars
@@ -8775,7 +8821,7 @@ END_FUNCTION lantern_node_enr_pair
  * (96), whose first 4 bytes are that digest.
  */
 LOCAL_FUNCTION lantern_node_enr
-    ENTER 192
+    ENTER (NODE_FORK_LOCALS + 208 + NODE_CURRENT_SLOT_BYTES)
     lea     NodeEvent_bytes(%rdi), %r12
     mov     (%r14), %rax
     mov     %rax, S7(%rsp)
@@ -8883,7 +8929,12 @@ LOCAL_FUNCTION lantern_node_enr
     jb      41f
     cmp     %rax, %rcx
     jae     9f
-    call    lantern_node_short_columns
+    /* Preserve the dial port across the peer fold. */
+    mov     S8(%rsp), %rax
+    mov     %rax, (L + 120)(%rsp)
+    SHORT_COLUMNS 192
+    mov     (L + 120)(%rsp), %rcx
+    mov     %rcx, S8(%rsp)
     mov     %rax, (L + 96)(%rsp)
     mov     %rdx, (L + 104)(%rsp)
     or      %rdx, %rax
@@ -8974,7 +9025,7 @@ LOCAL_FUNCTION lantern_node_enr
     incq    Node_dialing(%rbx)
 9:  mov     S7(%rsp), %rax
     mov     %rax, (%r14)
-    LEAVE 192
+    LEAVE (NODE_FORK_LOCALS + 208 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_enr
 
 /*
@@ -8986,7 +9037,7 @@ END_FUNCTION lantern_node_enr
  * short columns.
  */
 LOCAL_FUNCTION lantern_node_lookup
-    ENTER 32
+    ENTER (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
     mov     %rdi, %r12
     testq   $NODE_FLAG_DISCV5, Node_flags(%rbx)
     jz      9f
@@ -8997,7 +9048,7 @@ LOCAL_FUNCTION lantern_node_lookup
     add     %rcx, %rax
     cmp     %rax, Node_time_ms(%rbx)
     jb      9f
-1:  call    lantern_node_short_columns
+1:  SHORT_COLUMNS 0
     mov     %rax, S7(%rsp)
     mov     %rdx, S8(%rsp)
     mov     %rbx, %rdi
@@ -9065,7 +9116,7 @@ LOCAL_FUNCTION lantern_node_lookup
 5:  mov     $LIBP2P_EVENT_DISCONNECT, %edi
     mov     NodePeer_handle(%r12), %rsi
     call    lantern_node_out_handle
-9:  LEAVE 32
+9:  LEAVE (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_lookup
 
 /*

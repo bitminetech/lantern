@@ -5611,58 +5611,93 @@ END_FUNCTION lantern_node_peer_serves
 .if NODE_COLUMN_PEERS - 2
 .error "node_short_columns counts to 2 with two masks"
 .endif
-/*
- * a0, a1 = the short columns (node.md, the peer room), below 64 and from 64: from fulu, the
- * columns of the node that fewer than NODE_COLUMN_PEERS peers with NODE_PEER_METADATA that serve
- * the store's slot hold in their custody; none before fulu. s3 a peer, s4 the peers left, s7 and
- * s8 the columns of one peer or more, s9 and s10 of two or more. Locals: L the store's slot.
- */
+/* Fold one peer's custody into a 64-column half. A second serving
+ * peer removes the bit from short. A third cannot put it back. */
 LOCAL_FUNCTION lantern_node_short_columns
-    ENTER (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    ld      t2, 16(a0)
+    or      t3, t0, t1
+    and     t0, t0, t1
+    and     t0, t0, t2
+    xor     t1, t2, t0
+    sd      t3, 0(a1)
+    sd      t1, 8(a1)
+    li      a0, 0
+    ret
+    .option pop
+END_FUNCTION lantern_node_short_columns
+
+/* From Fulu, fold both halves for peers with metadata serving the current
+ * slot. Reuse the clock and fork scratch for saved registers and masks. */
+.macro SHORT_COLUMNS area
     mv      a0, s2
-    NODE_CURRENT_SLOT (L + 16)
-    sd      a0, L(sp)
+    NODE_CURRENT_SLOT ((L + \area) + 16)
+    sd      a0, (L + \area)(sp)
     addi    a1, s1, Node_config
-    NODE_FORK (L + (16 + NODE_CURRENT_SLOT_BYTES))
+    NODE_FORK ((L + \area) + (16 + NODE_CURRENT_SLOT_BYTES))
     li      t0, FORK_FULU
-    bltu    a0, t0, 8f
+    bltu    a0, t0, 985f
+    sd      s3, ((L + \area) + 16)(sp)
+    sd      s4, ((L + \area) + 24)(sp)
+    sd      s7, ((L + \area) + 32)(sp)
     li      s7, 0
     li      s8, 0
-    li      s9, 0
-    li      s10, 0
+    ld      s9, Node_columns(s1)
+    ld      s10, (Node_columns + 8)(s1)
     PART    s3, s4, s1, Node_peers
-1:  beqz    s4, 2f
+981:  beqz    s4, 982f
     ld      t0, NodePeer_flags(s3)
     andi    t0, t0, NODE_PEER_METADATA
-    beqz    t0, 3f
+    beqz    t0, 983f
     mv      a0, s3
-    addi    a1, sp, L
-    addi    a2, sp, (L + 8)
+    addi    a1, sp, (L + \area)
+    addi    a2, sp, ((L + \area) + 8)
     call    lantern_node_peer_serves
-    ld      a0, (L + 8)(sp)
-    beqz    a0, 3f
-    ld      t0, NodePeer_custody(s3)        # two or more |= one or more & custody; one or more |= custody
-    and     t1, t0, s7
-    or      s9, s9, t1
-    or      s7, s7, t0
+    bnez    a0, 987f
+    ld      a0, ((L + \area) + 8)(sp)
+    beqz    a0, 983f
+    ld      t0, (NodePeer_custody + 0)(s3)
+    sd      s7, ((L + \area) + 40)(sp)
+    sd      t0, ((L + \area) + 48)(sp)
+    sd      s9, ((L + \area) + 56)(sp)
+    addi    a0, sp, ((L + \area) + 40)
+    addi    a1, sp, ((L + \area) + 64)
+    call    lantern_node_short_columns
+    bnez    a0, 987f
+    ld      s7, ((L + \area) + 64)(sp)
+    ld      s9, ((L + \area) + 72)(sp)
     ld      t0, (NodePeer_custody + 8)(s3)
-    and     t1, t0, s8
-    or      s10, s10, t1
-    or      s8, s8, t0
-3:  addi    s3, s3, NodePeer__mem
+    sd      s8, ((L + \area) + 40)(sp)
+    sd      t0, ((L + \area) + 48)(sp)
+    sd      s10, ((L + \area) + 56)(sp)
+    addi    a0, sp, ((L + \area) + 40)
+    addi    a1, sp, ((L + \area) + 64)
+    call    lantern_node_short_columns
+    bnez    a0, 987f
+    ld      s8, ((L + \area) + 64)(sp)
+    ld      s10, ((L + \area) + 72)(sp)
+983:  addi    s3, s3, NodePeer__mem
     addi    s4, s4, -1
-    j       1b
-2:  ld      t0, Node_columns(s1)            # the node's columns of fewer than two
-    not     t1, s9
-    and     a0, t0, t1
-    ld      t0, (Node_columns + 8)(s1)
-    not     t1, s10
-    and     a1, t0, t1
-    LEAVE (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
-8:  li      a0, 0
+    j       981b
+982:  mv      a0, s9
+    mv      a1, s10
+    j       986f
+987:
+    li      a0, 0
     li      a1, 0
-    LEAVE (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
-END_FUNCTION lantern_node_short_columns
+986:  ld      s3, ((L + \area) + 16)(sp)
+    ld      s4, ((L + \area) + 24)(sp)
+    ld      s7, ((L + \area) + 32)(sp)
+    j       984f
+985:
+    li      a0, 0
+    li      a1, 0
+984:
+.endm
 
 /* a0 = 1 when the block entry a0 needs blobs or columns it does not hold (node.md), else 0. s4 the entry, s7 its blob count. */
 LOCAL_FUNCTION lantern_node_lacks_sidecars
@@ -8938,7 +8973,7 @@ END_FUNCTION lantern_node_enr_pair
  * (96), whose first 4 bytes are that digest.
  */
 LOCAL_FUNCTION lantern_node_enr
-    ENTER 192
+    ENTER (NODE_FORK_LOCALS + 208 + NODE_CURRENT_SLOT_BYTES)
     addi    s3, a0, NodeEvent_bytes
     ld      s7, 0(s5)
     li      t0, DISCV5_ENR_SIZE + DISCV5_ENR_SCRATCH    # the Enr and its scratch at the end of scratch
@@ -9051,7 +9086,10 @@ LOCAL_FUNCTION lantern_node_enr
     ld      a2, (L + 96 + 16)(sp)
     bltu    a2, a1, 41f
     bgeu    a2, a0, 9f
-    call    lantern_node_short_columns
+    /* Preserve the dial port across the peer fold. */
+    sd      s8, (L + 120)(sp)
+    SHORT_COLUMNS 192
+    ld      s8, (L + 120)(sp)
     sd      a0, (L + 96)(sp)
     sd      a1, (L + 104)(sp)
     or      t0, a0, a1
@@ -9140,7 +9178,7 @@ LOCAL_FUNCTION lantern_node_enr
     addi    t0, t0, 1
     sd      t0, Node_dialing(s1)
 9:  sd      s7, 0(s5)
-    LEAVE 192
+    LEAVE (NODE_FORK_LOCALS + 208 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_enr
 
 /*
@@ -9152,7 +9190,7 @@ END_FUNCTION lantern_node_enr
  * short columns.
  */
 LOCAL_FUNCTION lantern_node_lookup
-    ENTER 32
+    ENTER (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
     mv      s3, a0
     ld      t0, Node_flags(s1)
     andi    t0, t0, NODE_FLAG_DISCV5
@@ -9163,7 +9201,7 @@ LOCAL_FUNCTION lantern_node_lookup
     li      t2, NODE_LOOKUP_MS
     add     t0, t0, t2
     bltu    t1, t0, 9f
-1:  call    lantern_node_short_columns
+1:  SHORT_COLUMNS 0
     mv      s7, a0
     mv      s8, a1
     mv      a0, s1
@@ -9233,7 +9271,7 @@ LOCAL_FUNCTION lantern_node_lookup
 5:  li      a0, LIBP2P_EVENT_DISCONNECT
     ld      a1, NodePeer_handle(s3)
     call    lantern_node_out_handle
-9:  LEAVE 32
+9:  LEAVE (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_lookup
 
 /*

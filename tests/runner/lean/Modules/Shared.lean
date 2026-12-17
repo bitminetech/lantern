@@ -292,6 +292,7 @@ import LanternReference.NodeSegmentEnd
 import LanternReference.NodeServe
 import LanternReference.NodeServeSlot
 import LanternReference.NodeServing
+import LanternReference.NodeShortColumns
 import LanternReference.NodeSideEnd
 import LanternReference.NodeSize
 import LanternReference.NodeStateCheckpoints

@@ -232,7 +232,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_serve_slot`](#function-lantern_node_serve_slot): the first slot a node must serve blocks of.
 - [`lantern_node_serving`](#function-lantern_node_serving): whether a stream that serves still lists a BufferId.
 - [`lantern_node_shed`](#function-lantern_node_shed): frees the post-states the node can rebuild.
-- [`lantern_node_short_columns`](#function-lantern_node_short_columns): the node's short columns.
+- [`lantern_node_short_columns`](#function-lantern_node_short_columns): updates the short columns for one serving peer.
 - [`lantern_node_side_end`](#function-lantern_node_side_end): the end of a sidecar segment.
 - [`lantern_node_sidecar_ask`](#function-lantern_node_sidecar_ask): sends the sidecar requests of a range.
 - [`lantern_node_sidecar_retry`](#function-lantern_node_sidecar_retry): asks again for the sidecars blocks wait for.
@@ -6502,6 +6502,8 @@ lantern_node_enr(event)
 
 ### Function does
 
+- For the short-column query use two zero masks before Fulu. From Fulu start with the sampled columns short and no columns seen. For each peer with metadata that [serves the store slot](#function-lantern_node_peer_serves), pass both halves separately to [lantern_node_short_columns](#function-lantern_node_short_columns). Check status before consuming each result. Preserve the dial port in the local word at offset 120 during this scan.
+
 - Passes the three short keys `tcp`, `eth2` and `cgc` in an aligned query buffer and reconstructs the payload address from the returned record offset.
 - Passes the node header and an aligned local result to `lantern_node_peer_room`. Reads capacity, open room and usage from that result.
 - Queues a DIAL of its TCP address when the record has an ip, a tcp pair of 1 or 2 bytes, an eth2 pair of compute_fork_digest at the store's epoch, a peer ID no NodePeer has, and there is room for a peer.
@@ -6513,7 +6515,7 @@ lantern_node_enr(event)
 
 ### Limits
 
-- Stack of its own: 288 bytes on each ISA (return address included on x86-64).
+- Stack use is 368 bytes on x86-64 including the return address and 384 bytes on ARM64 and RISC-V.
 
 ### ABI
 
@@ -8879,6 +8881,8 @@ lantern_node_lookup(tick)
 
 ### Function does
 
+- For the short-column query use two zero masks before Fulu. From Fulu start with the sampled columns short and no columns seen. For each peer with metadata that [serves the store slot](#function-lantern_node_peer_serves), pass both halves separately to [lantern_node_short_columns](#function-lantern_node_short_columns). Check status before consuming each result.
+
 - Passes the node header and an aligned local result to `lantern_node_peer_room`. Reads capacity, open room and usage from that result.
 - With `NODE_FLAG_DISCV5`, below the open room or with short columns (node.md, the peer room), when `lookup_ms` is 0 or `NODE_LOOKUP_MS` before `time_ms`: a NODE_ACT_DISCV5 of a LOOKUP whose target is the 32 entropy bytes of the tick.
 - Then, with short columns and dialing + the peers at the capacity: a DISCONNECT of the last peer with `NODE_PEER_METADATA` whose custody holds none of the node's columns.
@@ -8889,7 +8893,7 @@ lantern_node_lookup(tick)
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack use is 176 bytes on x86-64 including the return address and 192 bytes on ARM64 and RISC-V.
 
 ### ABI
 
@@ -10506,7 +10510,7 @@ lantern_node_peer_serves(peer, slot, out) -> status
 - The control trace depends on the public peer fields and slot. The caller establishes the
   memory and lifetime requirements. The loader preserves the linked code and ISA profile.
 - The [linked checks](../../tests/runner/check_node_peer_serves_linked.py) cover
-  both callers and their argument setup. The [vectors](../../tests/runner/node_peer_serves.c)
+  all three callers and their argument setup. The [vectors](../../tests/runner/node_peer_serves.c)
   exercise status bits, inclusive endpoints and the carry boundary for both presets.
 
 ## Function `lantern_node_peer_status`
@@ -12133,34 +12137,54 @@ lantern_node_shed()
 
 ## Function `lantern_node_short_columns`
 
-The node's short columns.
+Update one half of the short-column mask for one serving peer.
 
 ### Signature
 
 ```
-lantern_node_short_columns() -> (low, high)
+lantern_node_short_columns(view, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `view` | input | Three little-endian u64 masks for columns seen at least once, this peer's custody and the currently short columns |
+| `out` | output | Two little-endian u64 masks for the next seen and short sets |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) on every call.
+
+### Caller must
+
+- Lend a public 24-byte readable view and a disjoint exclusively writable 16-byte result, both 8-byte aligned, for the duration of the call.
+- Use one half consistently, starting with nothing seen and the node's sampled mask as short. Process each eligible peer once.
 
 ### Function does
 
-- Returns the short columns, below 64 and from 64 (node.md, the peer room): from fulu, the node's columns that fewer than `NODE_COLUMN_PEERS` peers with `NODE_PEER_METADATA` that serve the store's slot hold in their custody; none before fulu.
+- Add this peer's custody to the seen set. Remove from short every column held by this peer that was already seen. Write both masks even when nothing changes.
 
 ### Function never
 
-- Makes an OS call.
+- Reads prior output, modifies the view, retains pointers, calls another function or accesses the OS.
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
+- Executes 12 instructions on x86-64 and 11 on ARM64 and RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_short_columns`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- L0, local to the core object. The section 6 argument order is `view`, `out`.
+
+### Reference
+
+- [ETHLIB word decoding and mask recurrence](../../lean/Reference/LanternReference/NodeShortColumns.lean). The theorem `coverage` proves that after any list of eligible peers, a column is short exactly when sampled and covered by fewer than two peers.
+
+### Proofs
+
+- The `equal` statements cover the update on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_short_columns/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_short_columns/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_short_columns/Statement.lean). The [linked checks](../../tests/runner/check_node_short_columns_linked.py) cover both calls in each loop and their eligibility guards.
 
 ## Function `lantern_node_side_end`
 

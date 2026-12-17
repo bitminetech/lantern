@@ -19,16 +19,20 @@ from check_sha256_short_linked import symbol_addresses
 
 
 SERVES = "lantern_node_peer_serves"
-SHORT = "lantern_node_short_columns"
+ENR = "lantern_node_enr"
+LOOKUP = "lantern_node_lookup"
 ASK = "lantern_node_sidecar_ask"
-CALLS = {SHORT: (SERVES,), ASK: (SERVES,)}
+CALLS = {ENR: (SERVES,), LOOKUP: (SERVES,), ASK: (SERVES,)}
 # Peer pointer, slot pointer, aligned output slot, then the flag reload.
 SETUP = {
-    ("x86_64", SHORT): (40, "4c89e7488d742420488d542428", "488b442428"),
+    ("x86_64", ENR): (232, "4c89e7488db424e0000000488d9424e8000000", "4885c00f85ea000000488b8424e8000000"),
+    ("x86_64", LOOKUP): (40, "4c89e7488d742420488d542428", "4885c00f85b9000000488b442428"),
     ("x86_64", ASK): (136, "4c89e7488d742438488d942488000000", "488b842488000000"),
-    ("arm64", SHORT): (104, "e00315aae1830191e2a30191", "e03740f9"),
+    ("arm64", ENR): (296, "e00315aae1830491e2a30491", "200300b5e09740f9"),
+    ("arm64", LOOKUP): (104, "e00315aae1830191e2a30191", "200300b5e03740f9"),
     ("arm64", ASK): (200, "e00315aae1e30191e2230391", "e06740f9"),
-    ("riscv64", SHORT): (8, "4e858a853000", "2265"),
+    ("riscv64", ENR): (200, "4e858c01b001", "31e52e65"),
+    ("riscv64", LOOKUP): (8, "4e858a853000", "31e52265"),
     ("riscv64", ASK): (104, "4e852c08b010", "2675"),
 }
 

@@ -268,6 +268,7 @@ import LanternModels.RISCV64.lantern_node_seg_endImage
 import LanternModels.RISCV64.lantern_node_serveImage
 import LanternModels.RISCV64.lantern_node_serve_slotImage
 import LanternModels.RISCV64.lantern_node_servingImage
+import LanternModels.RISCV64.lantern_node_short_columnsImage
 import LanternModels.RISCV64.lantern_node_side_endImage
 import LanternModels.RISCV64.lantern_node_sizeImage
 import LanternModels.RISCV64.lantern_node_state_checkpointsImage
@@ -1856,6 +1857,9 @@ import LanternProofs.RISCV64.lantern_node_seg_end.Equal
 import LanternProofs.RISCV64.lantern_node_serve.Equal
 import LanternProofs.RISCV64.lantern_node_serve_slot.Equal
 import LanternProofs.RISCV64.lantern_node_serving.Equal
+import LanternProofs.RISCV64.lantern_node_short_columns.Equal
+import LanternProofs.RISCV64.lantern_node_short_columns.Program
+import LanternProofs.RISCV64.lantern_node_short_columns.Replay
 import LanternProofs.RISCV64.lantern_node_side_end.Equal
 import LanternProofs.RISCV64.lantern_node_size.Accumulate
 import LanternProofs.RISCV64.lantern_node_size.Complete

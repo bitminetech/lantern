@@ -268,6 +268,7 @@ import LanternModels.ARM64.lantern_node_seg_endImage
 import LanternModels.ARM64.lantern_node_serveImage
 import LanternModels.ARM64.lantern_node_serve_slotImage
 import LanternModels.ARM64.lantern_node_servingImage
+import LanternModels.ARM64.lantern_node_short_columnsImage
 import LanternModels.ARM64.lantern_node_side_endImage
 import LanternModels.ARM64.lantern_node_sizeImage
 import LanternModels.ARM64.lantern_node_state_checkpointsImage
@@ -1284,6 +1285,7 @@ import LanternProofs.ARM64.lantern_node_seg_end.Equal
 import LanternProofs.ARM64.lantern_node_serve.Equal
 import LanternProofs.ARM64.lantern_node_serve_slot.Equal
 import LanternProofs.ARM64.lantern_node_serving.Equal
+import LanternProofs.ARM64.lantern_node_short_columns.Equal
 import LanternProofs.ARM64.lantern_node_side_end.Equal
 import LanternProofs.ARM64.lantern_node_size.Advance
 import LanternProofs.ARM64.lantern_node_size.Complete
