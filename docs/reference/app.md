@@ -405,6 +405,7 @@ lantern_app_api_action(action)
 - After the bytes with last 1, starts the slot's next request.
 - Drops an action of a connection that is no longer open.
 - Pass the view at slot offset 32 to [lantern_app_api_due](#function-lantern_app_api_due). On success with a nonzero flag, queue NODE_EV_API_SENT for that connection.
+- Encode the connection notification with [lantern_app_api_note](#function-lantern_app_api_note) and submit the 24-byte event to [lantern_app_event_put](#function-lantern_app_event_put) on success.
 
 ### Function never
 
@@ -412,7 +413,7 @@ lantern_app_api_action(action)
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
 
 ### ABI
 
@@ -541,40 +542,54 @@ lantern_app_api_flush()
 
 ## Function `lantern_app_api_note`
 
-Queues a NODE_EV_API_SENT or NODE_EV_API_CLOSED for the next step.
+Encode a connection notification for the next node step.
 
 ### Signature
 
 ```
-lantern_app_api_note(kind, connection)
+lantern_app_api_note(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `kind` | input | u64 in a register: `NODE_EV_API_SENT` or `NODE_EV_API_CLOSED` |
-| `connection` | input | u64 in a register |
+| `view` | input | pointer to the event kind and connection identifier as two u64 words |
+| `out` | output | pointer to 24 bytes for the encoded node event |
+
+### Returns
+
+- `LANTERN_OK` on every admitted call.
+
+### Caller must
+
+- Provide disjoint, 8-byte aligned extents of 16 and 24 bytes without address wrap. Hold the input stable for reading and reserve the output exclusively for writing, clear of code and the return address. Both fields are public.
+- Use `NODE_EV_API_SENT` or `NODE_EV_API_CLOSED` for node notifications. On success pass the 24-byte result to [lantern_app_event_put](#function-lantern_app_event_put).
 
 ### Function does
 
-- Puts the event among the events of the next step.
+- Write the byte length 24, the event kind and the full connection identifier as consecutive little-endian u64 words. Preserve every byte outside the output. The encoding is defined for all bit patterns of both fields.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the old output, retains pointers, queues events, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 7 instructions on x86-64, 8 on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_api_note`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `kind`, `connection`.
+- Argument order: `view`, `out`.
+
+### Reference
+
+- [ETHLIB decoding and notification format](../../lean/Reference/LanternReference/AppApiNote.lean), [guarded vectors](../../tests/generator/app_api_note.py) and [linked caller checks](../../tests/runner/check_app_api_note_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_api_note/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_api_note/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_api_note/Statement.lean).
 
 ## Function `lantern_app_api_poll`
 
@@ -594,6 +609,7 @@ lantern_app_api_poll()
 - A slot that waits for no answer with no bytes for `APP_API_IDLE_MS` closes, as does a draining one.
 - Then the shell actions go out.
 - Pass the view at slot offset 32 to [lantern_app_api_due](#function-lantern_app_api_due). On success with a nonzero flag, queue NODE_EV_API_SENT for that connection.
+- Encode the connection notification with [lantern_app_api_note](#function-lantern_app_api_note) and submit the 24-byte event to [lantern_app_event_put](#function-lantern_app_event_put) on success.
 
 ### Function never
 

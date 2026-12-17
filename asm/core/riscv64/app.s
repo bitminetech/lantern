@@ -6302,7 +6302,7 @@ END_FUNCTION lantern_app_api_read
  * connection no longer open goes. s2 the action, s4 the slot, s5 the shell action.
  */
 LOCAL_FUNCTION lantern_app_api_action
-    ENTER 32
+    ENTER 48
     mv      s2, a0
     ld      a0, 16(s2)
     APP_LOOKUP_SLOT lantern_app_api_slot, 1, (L + 0), 99f
@@ -6371,7 +6371,15 @@ LOCAL_FUNCTION lantern_app_api_action
     beqz    t0, 99f
     li      a0, NODE_EV_API_SENT
     ld      a1, 16(s2)
+    sd      a0, L(sp)
+    sd      a1, (L + 8)(sp)
+    addi    a0, sp, L
+    addi    a1, sp, (L + 16)
     call    lantern_app_api_note
+    bnez    a0, 99f
+    addi    a0, sp, (L + 16)
+    li      a1, 24
+    call    lantern_app_event_put
     j       99f
 97:
     li      t0, APP_API_READING
@@ -6385,20 +6393,23 @@ LOCAL_FUNCTION lantern_app_api_action
     j       99f
 98: ld      a0, 16(s2)                      # bytes that never fit: the connection closes
     call    lantern_app_api_close
-99: LEAVE 32
+99: LEAVE 48
 END_FUNCTION lantern_app_api_action
 
-/* A NODE_EV_API_SENT or NODE_EV_API_CLOSED (a0) of the connection a1 for the next step. Locals: the event. */
+/* Encode (kind, connection) as a 24-byte node event in caller storage. */
 LOCAL_FUNCTION lantern_app_api_note
-    FRAME 32
-    li      t0, 24
-    sd      t0, 0(sp)
-    sd      a0, 8(sp)
-    sd      a1, 16(sp)
-    mv      a0, sp
-    li      a1, 24
-    call    lantern_app_event_put
-    UNFRAME 32
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    li      t2, 24
+    sd      t2, 0(a1)
+    sd      t0, 8(a1)
+    sd      t1, 16(a1)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_app_api_note
 
 /* The public in-flight count and pending word are adjacent at slot + 32.
@@ -6580,7 +6591,15 @@ LOCAL_FUNCTION lantern_app_api_poll
     beqz    t0, 79f
     li      a0, NODE_EV_API_SENT
     mv      a1, s6
+    sd      a0, L(sp)
+    sd      a1, (L + 8)(sp)
+    addi    a0, sp, L
+    addi    a1, sp, (L + 16)
     call    lantern_app_api_note
+    bnez    a0, 79f
+    addi    a0, sp, (L + 16)
+    li      a1, 24
+    call    lantern_app_event_put
     j       79f
 30: li      t1, LIBP2P_EVENT_RECEIVED
     beq     t0, t1, 31f
@@ -6595,7 +6614,15 @@ LOCAL_FUNCTION lantern_app_api_poll
     bne     t0, t1, 4f
     li      a0, NODE_EV_API_CLOSED          # CLOSED: the node's stream ends, and the slot is free
     mv      a1, s6
+    sd      a0, L(sp)
+    sd      a1, (L + 8)(sp)
+    addi    a0, sp, L
+    addi    a1, sp, (L + 16)
     call    lantern_app_api_note
+    bnez    a0, 79f
+    addi    a0, sp, (L + 16)
+    li      a1, 24
+    call    lantern_app_event_put
     sd      zero, 8(s4)
     sd      zero, 16(s4)
     j       79f

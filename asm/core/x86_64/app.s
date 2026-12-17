@@ -6155,7 +6155,7 @@ END_FUNCTION lantern_app_api_read
  * connection no longer open goes. rbp the action, r12 the slot, r13 the shell action.
  */
 LOCAL_FUNCTION lantern_app_api_action
-    ENTER 32
+    ENTER 48
     mov     %rdi, %rbp
     mov     16(%rbp), %rdi
     APP_LOOKUP_SLOT lantern_app_api_slot, 1, (L + 0), 99f
@@ -6219,7 +6219,16 @@ LOCAL_FUNCTION lantern_app_api_action
     je      99f
     mov     $NODE_EV_API_SENT, %edi
     mov     16(%rbp), %rsi
+    mov     %rdi, L(%rsp)
+    mov     %rsi, (L + 8)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 16)(%rsp), %rsi
     call    lantern_app_api_note
+    test    %rax, %rax
+    jnz     99f
+    lea     (L + 16)(%rsp), %rdi
+    mov     $24, %esi
+    call    lantern_app_event_put
     jmp     99f
 97:
     movq    $APP_API_READING, 8(%r12)
@@ -6230,19 +6239,19 @@ LOCAL_FUNCTION lantern_app_api_action
     jmp     99f
 98: mov     16(%rbp), %rdi                  # bytes that never fit: the connection closes
     call    lantern_app_api_close
-99: LEAVE 32
+99: LEAVE 48
 END_FUNCTION lantern_app_api_action
 
-/* A NODE_EV_API_SENT or NODE_EV_API_CLOSED (rdi) of the connection rsi for the next step. Locals: the event. */
+/* Encode (kind, connection) as a 24-byte node event in caller storage. */
 LOCAL_FUNCTION lantern_app_api_note
-    FRAME 32
-    movq    $24, (%rsp)
-    mov     %rdi, 8(%rsp)
-    mov     %rsi, 16(%rsp)
-    mov     %rsp, %rdi
-    mov     $24, %esi
-    call    lantern_app_event_put
-    UNFRAME 32
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    movq    $24, (%rsi)
+    mov     %rax, 8(%rsi)
+    mov     %rcx, 16(%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_api_note
 
 /* The public in-flight count and pending word are adjacent at slot + 32.
@@ -6421,7 +6430,16 @@ LOCAL_FUNCTION lantern_app_api_poll
     je      79f
     mov     $NODE_EV_API_SENT, %edi
     mov     %r15, %rsi
+    mov     %rdi, L(%rsp)
+    mov     %rsi, (L + 8)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 16)(%rsp), %rsi
     call    lantern_app_api_note
+    test    %rax, %rax
+    jnz     79f
+    lea     (L + 16)(%rsp), %rdi
+    mov     $24, %esi
+    call    lantern_app_event_put
     jmp     79f
 30: cmp     $LIBP2P_EVENT_RECEIVED, %rax
     je      31f
@@ -6435,7 +6453,16 @@ LOCAL_FUNCTION lantern_app_api_poll
     jne     4f
     mov     $NODE_EV_API_CLOSED, %edi       # CLOSED: the node's stream ends, and the slot is free
     mov     %r15, %rsi
+    mov     %rdi, L(%rsp)
+    mov     %rsi, (L + 8)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 16)(%rsp), %rsi
     call    lantern_app_api_note
+    test    %rax, %rax
+    jnz     79f
+    lea     (L + 16)(%rsp), %rdi
+    mov     $24, %esi
+    call    lantern_app_event_put
     movq    $0, 8(%r13)
     movq    $0, 16(%r13)
     jmp     79f

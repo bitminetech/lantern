@@ -8643,6 +8643,42 @@
           ]
         }
       },
+      "lantern_app_api_note": {
+        "contract": "Lantern.Reference.AppApiNote",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_app_api_note.equal",
+          "step_bound": "Lantern.X86_64.lantern_app_api_note.stepBound",
+          "machine": "Lantern.X86_64.lantern_app_api_note.machine",
+          "public_trace": "Lantern.X86_64.lantern_app_api_note.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_app_api_note.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_app_api_note.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_app_api_note.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_app_api_note.equal",
+          "step_bound": "Lantern.ARM64.lantern_app_api_note.stepBound",
+          "machine": "Lantern.ARM64.lantern_app_api_note.machine",
+          "public_trace": "Lantern.ARM64.lantern_app_api_note.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_app_api_note.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_app_api_note.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_app_api_note.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_app_api_note.equal",
+          "step_bound": "Lantern.RISCV64.lantern_app_api_note.stepBound",
+          "machine": "Lantern.RISCV64.lantern_app_api_note.machine",
+          "public_trace": "Lantern.RISCV64.lantern_app_api_note.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_app_api_note.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_app_api_note.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_app_api_note.Equal"
+          ]
+        }
+      },
       "lantern_seen_init": {
         "contract": "Lantern.Reference.SeenInit",
         "x86_64": {

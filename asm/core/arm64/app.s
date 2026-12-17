@@ -6064,7 +6064,7 @@ END_FUNCTION lantern_app_api_read
  * connection no longer open goes. x20 the action, x22 the slot, x23 the shell action.
  */
 LOCAL_FUNCTION lantern_app_api_action
-    ENTER 32
+    ENTER 48
     mov     x20, x0
     ldr     x0, [x20, #16]
     APP_LOOKUP_SLOT lantern_app_api_slot, 1, (L + 0), 99f
@@ -6131,7 +6131,14 @@ LOCAL_FUNCTION lantern_app_api_action
     cbz     x9, 99f
     mov     x0, #NODE_EV_API_SENT
     ldr     x1, [x20, #16]
+    stp     x0, x1, [sp, #L]
+    add     x0, sp, #L
+    add     x1, sp, #(L + 16)
     bl      lantern_app_api_note
+    cbnz    x0, 99f
+    add     x0, sp, #(L + 16)
+    mov     x1, #24
+    bl      lantern_app_event_put
     b       99f
 97:
     mov     x9, #APP_API_READING
@@ -6144,19 +6151,20 @@ LOCAL_FUNCTION lantern_app_api_action
     b       99f
 98: ldr     x0, [x20, #16]                  /* bytes that never fit: the connection closes */
     bl      lantern_app_api_close
-99: LEAVE 32
+99: LEAVE 48
 END_FUNCTION lantern_app_api_action
 
-/* A NODE_EV_API_SENT or NODE_EV_API_CLOSED (x0) of the connection x1 for the next step. Locals: the event. */
+/* Encode (kind, connection) as a 24-byte node event in caller storage. */
 LOCAL_FUNCTION lantern_app_api_note
-    FRAME 32
-    mov     x9, #24
-    stp     x9, x0, [sp, #16]
-    str     x1, [sp, #32]
-    add     x0, sp, #16
-    mov     x1, #24
-    bl      lantern_app_event_put
-    UNFRAME 32
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    mov     x11, #24
+    str     x11, [x1]
+    str     x9, [x1, #8]
+    str     x10, [x1, #16]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_app_api_note
 
 /* The public in-flight count and pending word are adjacent at slot + 32.
@@ -6326,7 +6334,14 @@ LOCAL_FUNCTION lantern_app_api_poll
     cbz     x9, 79f
     mov     x0, #NODE_EV_API_SENT
     mov     x1, x24
+    stp     x0, x1, [sp, #L]
+    add     x0, sp, #L
+    add     x1, sp, #(L + 16)
     bl      lantern_app_api_note
+    cbnz    x0, 79f
+    add     x0, sp, #(L + 16)
+    mov     x1, #24
+    bl      lantern_app_event_put
     b       79f
 31: cmp     x9, #LIBP2P_EVENT_RECEIVED
     ccmp    x9, #LIBP2P_EVENT_CLOSED, #4, ne
@@ -6340,7 +6355,14 @@ LOCAL_FUNCTION lantern_app_api_poll
     b.ne    4f
     mov     x0, #NODE_EV_API_CLOSED         /* CLOSED: the node's stream ends, and the slot is free */
     mov     x1, x24
+    stp     x0, x1, [sp, #L]
+    add     x0, sp, #L
+    add     x1, sp, #(L + 16)
     bl      lantern_app_api_note
+    cbnz    x0, 79f
+    add     x0, sp, #(L + 16)
+    mov     x1, #24
+    bl      lantern_app_event_put
     stp     xzr, xzr, [x22, #8]
     b       79f
 4:  ldr     x11, [x22, #8]                  /* RECEIVED, unless closing or draining: the bytes join the buffer */
