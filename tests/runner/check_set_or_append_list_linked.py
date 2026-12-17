@@ -82,13 +82,13 @@ def check_adapter(isa, caller, start, off, fork, name, seq, constants, path, pre
             setup = ("10e39ad23005a0f2696a70f8" if mainnet else "699256f9") + (
                 "e93b00f9e2c30191e3e30191090740f9690000f9090b40f9690400f9090f40f9690800f9091340f9690c00f9091740f9691000f9",
                 "e93700f9e2a30191e3c30191")[idx]
-            resume = (("a00200b5", "e00d00b5") if mainnet else
-                      ("400200b5", "a00d00b5"))[idx]
+            resume = (("a00200b5", "401500b5") if mainnet else
+                      ("400200b5", "001500b5"))[idx]
         else:
             setup = ("b7d8290093888871a69883b20800" if mainnet else "8d68938808d2a69883b20800") + (
                 "16e81008340883328b0023b0560083320b0123b4560083328b0123b8560083320b0223bc560083328b0223b05602",
                 "16e430001408")[idx]
-            resume = (("31e5", "63110518") if mainnet else ("29e5", "631f0516"))[idx]
+            resume = (("31e5", "63190522") if mainnet else ("29e5", "63170522"))[idx]
     ac.require(addr % 8 == 0 and spec == expected, f"{path}: {name} invalid PartSpec {spec}")
     ac.require(caller[at:off].hex() == setup, f"{path}: {name} wrong list arguments {seq}")
     ac.require(caller[after:].startswith(bytes.fromhex(resume)), f"{path}: {name} wrong continuation {seq}")

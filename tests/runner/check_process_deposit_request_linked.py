@@ -36,15 +36,15 @@ def check_adapter(isa, caller, site, fork, preset, path):
                f"{path}: wrong deposit arguments for {fork}")
     i = site + slot.CALL_BYTES[isa]
     if isa == "arm64":
-        seq = "600c00b5e90240f9090c00b5" if fork == "gloas" else "800500b5e90240f9290500b5"
+        seq = "c01300b5e90240f9691300b5" if fork == "gloas" else "e00c00b5e90240f9890c00b5"
     elif isa == "riscv64":
-        seq = "631d051483b20a0063980214" if fork == "gloas" else "59e183b20a00639f0206"
+        seq = "6315052083b20a0063900220" if fork == "gloas" else "631c051283b20a0063970212"
     else:
-        seq = ("4885c00f859a01000049833e000f858e010000" if fork == "gloas" else
-               "4885c00f85bd00000049833e000f85b1000000")
+        seq = ("4885c00f853302000049833e000f8527020000" if fork == "gloas" else
+               "4885c00f855e01000049833e000f8552010000")
     if fork == "gloas" and preset == "minimal":
-        seq = {"x86_64": "4885c00f859801000049833e000f858c010000",
-               "arm64": "200c00b5e90240f9c90b00b5", "riscv64": "631b051483b20a0063960214"}[isa]
+        seq = {"x86_64": "4885c00f853102000049833e000f8525020000",
+               "arm64": "801300b5e90240f9291300b5", "riscv64": "6313052083b20a00639e021e"}[isa]
     ac.require(caller[i:i+len(seq)//2] == bytes.fromhex(seq),
                f"{path}: wrong deposit continuation for {fork}: {caller[i:i+20].hex()}")
 

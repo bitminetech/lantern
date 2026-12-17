@@ -452,61 +452,65 @@ SPEC_END process_withdrawal_request
 .endif
 
 .if FORK >= FORK_ELECTRA
-/* x19 state, x20 request, x21 out, x22 validator. Locals: L epoch, L+8 predicate. */
-SPEC_FUNCTION is_valid_switch_to_compounding_request
-    ENTER 96
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-    str     xzr, [x21]
-    add     x14, x20, #ConsolidationRequest_source_pubkey   /* source_pubkey == target_pubkey */
-    add     x15, x20, #ConsolidationRequest_target_pubkey
-    ldp     x9, x10, [x14]
-    ldp     x11, x12, [x15]
-    cmp     x9, x11
-    ccmp    x10, x12, #0, eq
+/* Compare both keys, then stop at the first validator with that key.
+ * Only a matching address, ETH1 prefix, active epoch and no exit qualify. */
+.if (ConsolidationRequest__mem != 116) || (ConsolidationRequest_source_pubkey != 20) || (ConsolidationRequest_target_pubkey != 68)
+.error "unexpected consolidation request layout"
+.endif
+.if (Validator__mem != 128) || (Validator_withdrawal_credentials != 48) || (Validator_activation_epoch != 104) || (Validator_exit_epoch != 112)
+.error "unexpected validator layout"
+.endif
+SPEC_LEAF is_valid_switch_to_compounding_request
+    .irp k,0,4,8,12,16,20,24,28,32,36,40,44
+    ldr     w6, [x1, #(20+\k)]
+    ldr     w7, [x1, #(68+\k)]
+    cmp     x6, x7
     b.ne    8f
-    ldp     x9, x10, [x14, #16]
-    ldp     x11, x12, [x15, #16]
-    cmp     x9, x11
-    ccmp    x10, x12, #0, eq
+    .endr
+    mov     x3, #(BeaconState_validators & 0xffff)
+    movk    x3, #(BeaconState_validators >> 16), lsl #16
+    add     x3, x0, x3
+    ldr     x4, [x3]
+    add     x4, x0, x4
+    ldr     x5, [x3, #8]
+    mov     x9, #0
+1:  cmp     x9, x5
+    b.hs    8f
+    .irp k,0,4,8,12,16,20,24,28,32,36,40,44
+    ldr     w6, [x1, #(20+\k)]
+    ldr     w7, [x4, #\k]
+    cmp     x6, x7
+    b.ne    2f
+    .endr
+    ldr     x6, [x4, #Validator_withdrawal_credentials]
+    and     x6, x6, #255
+    mov     x7, #1
+    cmp     x6, x7
     b.ne    8f
-    ldp     x9, x10, [x14, #32]
-    ldp     x11, x12, [x15, #32]
-    cmp     x9, x11
-    ccmp    x10, x12, #0, eq
+    .irp k,0,4,8,12,16
+    ldr     w6, [x1, #\k]
+    ldr     w7, [x4, #(60+\k)]
+    cmp     x6, x7
     b.ne    8f
-    mov     x0, x19
-    mov     x1, x14
-    FIND_PUBKEY_INDEX lantern_find_pubkey, BeaconState_validators, Validator__mem, (L + 16)
-    cmn     x0, #1
-    b.eq    8f
-    PART    x22, x9, x19, BeaconState_validators
-    add     x22, x22, x0, lsl #7
-    add     x14, x20, #ConsolidationRequest_source_address
-    SAME_ADDRESS x14, x22
+    .endr
+    ldr     x6, [x0, #BeaconState_slot]
+    lsr     x6, x6, #LOG2_SLOTS_PER_EPOCH
+    ldr     x7, [x4, #Validator_activation_epoch]
+    cmp     x6, x7
+    b.lo    8f
+    ldr     x6, [x4, #Validator_exit_epoch]
+    mov     x7, #-1
+    cmp     x6, x7
     b.ne    8f
-    mov     x0, x22
-    add     x1, sp, #(L + 8)
-    bl      lantern_has_eth1_withdrawal_credential
-    ldr     x9, [sp, #(L + 8)]
-    cbz     x9, 8f
-    mov     x0, x19
-    add     x1, sp, #L
-    bl      lantern_get_current_epoch
-    mov     x0, x22
-    add     x1, sp, #L
-    add     x2, sp, #(L + 8)
-    bl      lantern_is_active_validator
-    ldr     x9, [sp, #(L + 8)]
-    cbz     x9, 8f
-    ldr     x9, [x22, #Validator_exit_epoch]
-    cmn     x9, #1
-    b.ne    8f
-    mov     x9, #1
-    str     x9, [x21]
-8:  mov     x0, #LANTERN_OK
-    LEAVE 96
+    mov     x6, #1
+    str     x6, [x2]
+    RETURN_OK
+2:  add     x4, x4, #128
+    add     x9, x9, #1
+    b       1b
+8:  mov     x6, #0
+    str     x6, [x2]
+    RETURN_OK
 SPEC_END is_valid_switch_to_compounding_request
 .endif
 

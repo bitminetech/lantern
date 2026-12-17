@@ -526,6 +526,9 @@
 /* lantern_get_eligible_validator_indices(state, out), L1 on every fork.
  * docs/reference/helpers.md#function-lantern_get_eligible_validator_indices
  */
+/* lantern_is_valid_switch_to_compounding_request(state, consolidation_request, out), L1 from Electra.
+ * docs/reference/block-processing.md#function-lantern_is_valid_switch_to_compounding_request
+ */
 /* lantern_get_matching_source_attestations(state, epoch, out), L1 on phase0.
  * docs/reference/epoch-processing.md#function-lantern_get_matching_source_attestations
  */

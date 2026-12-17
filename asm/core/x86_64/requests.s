@@ -456,43 +456,54 @@ SPEC_END process_withdrawal_request
 .endif
 
 .if FORK >= FORK_ELECTRA
-/* rbx state, rbp request, r12 out, r13 validator. Locals: L epoch, L+8 predicate. */
-SPEC_FUNCTION is_valid_switch_to_compounding_request
-    ENTER 96
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    movq    $0, (%r12)
-    lea     ConsolidationRequest_source_pubkey(%rbp), %rax  # source_pubkey == target_pubkey
-    lea     ConsolidationRequest_target_pubkey(%rbp), %rcx
-    NE48    %rax, %rcx, 8f
-    mov     %rbx, %rdi
-    lea     ConsolidationRequest_source_pubkey(%rbp), %rsi
-    FIND_PUBKEY_INDEX lantern_find_pubkey, BeaconState_validators, Validator__mem, (L + 16)
-    cmp     $-1, %rax
-    je      8f
-    VALIDATOR %r13, %rbx, %rax
-    lea     ConsolidationRequest_source_address(%rbp), %rax
-    DIFF_ADDRESS %rax, %r13, 8f
-    mov     %r13, %rdi
-    lea     (L + 8)(%rsp), %rsi
-    call    lantern_has_eth1_withdrawal_credential
-    cmpq    $0, (L + 8)(%rsp)
-    je      8f
-    mov     %rbx, %rdi
-    lea     L(%rsp), %rsi
-    call    lantern_get_current_epoch
-    mov     %r13, %rdi
-    lea     L(%rsp), %rsi
-    lea     (L + 8)(%rsp), %rdx
-    call    lantern_is_active_validator
-    cmpq    $0, (L + 8)(%rsp)
-    je      8f
-    cmpq    $-1, Validator_exit_epoch(%r13)
+/* Compare both keys, then stop at the first validator with that key.
+ * Only a matching address, ETH1 prefix, active epoch and no exit qualify. */
+.if (ConsolidationRequest__mem != 116) || (ConsolidationRequest_source_pubkey != 20) || (ConsolidationRequest_target_pubkey != 68)
+.error "unexpected consolidation request layout"
+.endif
+.if (Validator__mem != 128) || (Validator_withdrawal_credentials != 48) || (Validator_activation_epoch != 104) || (Validator_exit_epoch != 112)
+.error "unexpected validator layout"
+.endif
+SPEC_LEAF is_valid_switch_to_compounding_request
+    .irp k,0,8,16,24,32,40
+    mov     (20+\k)(%rsi), %rax
+    cmp     (68+\k)(%rsi), %rax
     jne     8f
-    movq    $1, (%r12)
-8:  xor     %eax, %eax
-    LEAVE 96
+    .endr
+    mov     BeaconState_validators(%rdi), %r8
+    add     %rdi, %r8
+    mov     (BeaconState_validators+8)(%rdi), %rcx
+    xor     %r9d, %r9d
+1:  cmp     %rcx, %r9
+    jae     8f
+    .irp k,0,8,16,24,32,40
+    mov     (20+\k)(%rsi), %rax
+    cmp     \k(%r8), %rax
+    jne     2f
+    .endr
+    cmpb    $1, Validator_withdrawal_credentials(%r8)
+    jne     8f
+    .irp k,0,8
+    mov     \k(%rsi), %rax
+    cmp     (60+\k)(%r8), %rax
+    jne     8f
+    .endr
+    mov     16(%rsi), %eax
+    cmp     76(%r8), %eax
+    jne     8f
+    mov     BeaconState_slot(%rdi), %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax
+    cmp     Validator_activation_epoch(%r8), %rax
+    jb      8f
+    cmpq    $-1, Validator_exit_epoch(%r8)
+    jne     8f
+    movq    $1, (%rdx)
+    RETURN_OK
+2:  add     $128, %r8
+    add     $1, %r9
+    jmp     1b
+8:  movq    $0, (%rdx)
+    RETURN_OK
 SPEC_END is_valid_switch_to_compounding_request
 .endif
 

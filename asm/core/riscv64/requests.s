@@ -459,47 +459,63 @@ SPEC_END process_withdrawal_request
 .endif
 
 .if FORK >= FORK_ELECTRA
-/* s1 state, s2 request, s3 out, s4 validator. Locals: L epoch, L+8 predicate. */
-SPEC_FUNCTION is_valid_switch_to_compounding_request
-    ENTER 96
-    mv      s1, a0
-    mv      s2, a1
-    mv      s3, a2
-    sd      zero, 0(s3)
-    addi    t0, s2, ConsolidationRequest_source_pubkey  # source_pubkey == target_pubkey
-    addi    t1, s2, ConsolidationRequest_target_pubkey
-    NE48W   t0, t1, 8f
-    mv      a0, s1
-    mv      a1, t0
-    FIND_PUBKEY_INDEX lantern_find_pubkey, BeaconState_validators, Validator__mem, (L + 16)
-    li      t0, -1
-    beq     a0, t0, 8f
-    PART    s4, t0, s1, BeaconState_validators
-    slli    t0, a0, 7
-    add     s4, s4, t0
-    addi    t0, s2, ConsolidationRequest_source_address
-    DIFF_ADDRESS t0, s4, 8f
-    mv      a0, s4
-    addi    a1, sp, (L + 8)
-    call    lantern_has_eth1_withdrawal_credential
-    ld      t0, (L + 8)(sp)
-    beqz    t0, 8f
-    mv      a0, s1
-    addi    a1, sp, L
-    call    lantern_get_current_epoch
-    mv      a0, s4
-    addi    a1, sp, L
-    addi    a2, sp, (L + 8)
-    call    lantern_is_active_validator
-    ld      t0, (L + 8)(sp)
-    beqz    t0, 8f
-    ld      t0, Validator_exit_epoch(s4)
-    li      t1, -1
-    bne     t0, t1, 8f
-    li      t0, 1
-    sd      t0, 0(s3)
-8:  li      a0, LANTERN_OK
-    LEAVE 96
+/* Compare both keys, then stop at the first validator with that key.
+ * Only a matching address, ETH1 prefix, active epoch and no exit qualify. */
+.if (ConsolidationRequest__mem != 116) || (ConsolidationRequest_source_pubkey != 20) || (ConsolidationRequest_target_pubkey != 68)
+.error "unexpected consolidation request layout"
+.endif
+.if (Validator__mem != 128) || (Validator_withdrawal_credentials != 48) || (Validator_activation_epoch != 104) || (Validator_exit_epoch != 112)
+.error "unexpected validator layout"
+.endif
+SPEC_LEAF is_valid_switch_to_compounding_request
+    .option push
+    .option norvc
+    .irp k,0,4,8,12,16,20,24,28,32,36,40,44
+    lwu     t1, (20+\k)(a1)
+    lwu     t2, (68+\k)(a1)
+    bne     t1, t2, 8f
+    .endr
+    .set VS_HIGH, ((BeaconState_validators+2048) >> 12)
+    lui     a3, VS_HIGH
+    addi    a3, a3, (BeaconState_validators - (VS_HIGH << 12))
+    add     a3, a0, a3
+    ld      a4, 0(a3)
+    add     a4, a0, a4
+    ld      a5, 8(a3)
+    li      a6, 0
+1:  bgeu    a6, a5, 8f
+    .irp k,0,4,8,12,16,20,24,28,32,36,40,44
+    lwu     t1, (20+\k)(a1)
+    lwu     t2, \k(a4)
+    bne     t1, t2, 2f
+    .endr
+    ld      t1, Validator_withdrawal_credentials(a4)
+    slli    t1, t1, 56
+    srli    t1, t1, 56
+    li      t2, 1
+    bne     t1, t2, 8f
+    .irp k,0,4,8,12,16
+    lwu     t1, \k(a1)
+    lwu     t2, (60+\k)(a4)
+    bne     t1, t2, 8f
+    .endr
+    ld      t1, BeaconState_slot(a0)
+    srli    t1, t1, LOG2_SLOTS_PER_EPOCH
+    ld      t2, Validator_activation_epoch(a4)
+    bltu    t1, t2, 8f
+    ld      t1, Validator_exit_epoch(a4)
+    li      t2, -1
+    bne     t1, t2, 8f
+    li      t1, 1
+    sd      t1, 0(a2)
+    RETURN_OK
+2:  addi    a4, a4, 128
+    addi    a6, a6, 1
+    bgeu    zero, zero, 1b
+8:  li      t1, 0
+    sd      t1, 0(a2)
+    RETURN_OK
+    .option pop
 SPEC_END is_valid_switch_to_compounding_request
 .endif
 

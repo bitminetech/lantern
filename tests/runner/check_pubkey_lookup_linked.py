@@ -30,7 +30,7 @@ def callers(fork):
         rows["lantern_apply_deposit"] = (208 if fork == "electra" else 16, 1)
     if fork in ("electra", "fulu", "gloas"):
         rows.update(lantern_apply_pending_deposit=(16, 1), lantern_process_pending_deposits=(240, 1),
-                    lantern_process_withdrawal_request=(80, 1), lantern_is_valid_switch_to_compounding_request=(16, 1),
+                    lantern_process_withdrawal_request=(80, 1),
                     lantern_process_consolidation_request=(48, 3))
     result = {VALIDATOR: rows}
     if fork == "gloas":

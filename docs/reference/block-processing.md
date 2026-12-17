@@ -2773,6 +2773,7 @@ lantern_apply_parent_execution_payload(state, requests, config, scratch, result)
 
 ### Function does
 
+- Copies each packed 116-byte consolidation request into an eight-byte aligned stack slot before calling `lantern_process_consolidation_request`.
 - A parent in the current epoch: lantern_settle_builder_payment of SLOTS_PER_EPOCH + parent_slot % SLOTS_PER_EPOCH; in the previous epoch: of parent_slot % SLOTS_PER_EPOCH; older, with a bid value above 0: appends the bid's BuilderPendingWithdrawal.
 - Then the deposit, withdrawal, consolidation, builder deposit and builder exit requests, in that order, at the state's slot.
 - Then execution_payload_availability[parent_slot % SLOTS_PER_HISTORICAL_ROOT] = 1 and latest_block_hash = the parent bid's block hash.
@@ -2958,6 +2959,7 @@ lantern_process_operations(state, body, parent_slot, config, scratch, result) ->
 
 ### Function does
 
+- In Electra and Fulu, copies each packed 116-byte consolidation request into an eight-byte aligned stack slot before calling `lantern_process_consolidation_request`.
 - Phase0 to deneb: asserts len(body.deposits) == min(MAX_DEPOSITS, eth1_data.deposit_count - eth1_deposit_index).
 - Electra: with limit = min(eth1_data.deposit_count, deposit_requests_start_index), asserts len(body.deposits) == min(MAX_DEPOSITS, limit - eth1_deposit_index) while eth1_deposit_index < limit, else len(body.deposits) == 0.
 - Phase0 to electra: applies the deposits after the attestations.
@@ -2974,7 +2976,7 @@ lantern_process_operations(state, body, parent_slot, config, scratch, result) ->
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own on all three ISAs is 224 bytes for Electra and Fulu and 112 bytes for the other forks. These sizes include the return address on x86-64.
 - Scratch: S(10).
 
 ### ABI
@@ -3557,8 +3559,16 @@ lantern_is_valid_switch_to_compounding_request(state, consolidation_request, out
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
-- Each block, body and operation argument is a valid asm-ssz Value of its type.
+- Supply a valid Electra, Fulu or Gloas state and a readable 116-byte consolidation request. The aligned validator array follows the fixed state and fits within its extent.
+- All three pointers are eight-byte aligned and their ranges fit the address space. The writable eight-byte output is disjoint from both inputs.
+
+### Function does
+
+Compares the two 48-byte public keys. For equal keys, scans the validator array in order and stops at the first matching key. Writes one if that validator has the 0x01 prefix, the same 20-byte withdrawal address as the request, an activation epoch at or before the current epoch and an exit epoch of FAR_FUTURE_EPOCH. Writes zero in every other case, including an absent key.
+
+### Effects
+
+Both inputs and the search path are public. Only the eight output bytes change. The function does not read the output and has no callees.
 
 ### Function never
 
@@ -3567,7 +3577,7 @@ lantern_is_valid_switch_to_compounding_request(state, consolidation_request, out
 
 ### Limits
 
-- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Stack of its own is eight bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
@@ -3575,6 +3585,27 @@ lantern_is_valid_switch_to_compounding_request(state, consolidation_request, out
 - Symbol: `lantern_<fork>_is_valid_switch_to_compounding_request` in the object of electra to gloas, with `_` before it on macOS; `lantern_is_valid_switch_to_compounding_request` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `consolidation_request`, `out`.
+
+### Reference
+
+The [contract](../../lean/Reference/LanternReference/IsValidSwitchToCompoundingRequest.lean) and [shared proof](../../lean/Proofs/LanternProofs/IsValidSwitchToCompoundingRequest.lean) relate the packed request and validator search to the equal-key branch of [ETHLIB processConsolidationRequest](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/Requests.lean), including `findValidatorByPubkey` and `isValidSwitchToCompoundingRequest`.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_is_valid_switch_to_compounding_request/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_is_valid_switch_to_compounding_request/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_is_valid_switch_to_compounding_request/Statement.lean) cover both presets and all three forks.
+- The [linked checker](../../tests/runner/check_is_valid_switch_to_compounding_request_linked.py) checks the body and the call from `lantern_process_consolidation_request`, including argument setup, target and continuation.
+- The [generator](../../tests/generator/is_valid_switch_to_compounding_request.py) supplies 1,536 cases to the [ETHLIB runner](../../tests/runner/is_valid_switch_to_compounding_request_reference.sh) and [binary harness](../../tests/runner/is_valid_switch_to_compounding_request.c).
+
+### Performance
+
+The leaf removes four calls and reduces stack use from 192 bytes to eight on x86-64 and zero on ARM64 and RISC-V. The packed-list callers copy 116 bytes per consolidation request for alignment. This benchmark times only the predicate, using the Linux x86-64 mainnet Gloas bodies on AMD EPYC 4345P core 12. The table gives median nanoseconds per call and ranges over ten alternating pairs after warmup using `CLOCK_MONOTONIC_RAW`.
+
+| Path | Calls per sample | Previous | Leaf |
+|---|---:|---:|---:|
+| Unequal keys | 1,000,000 | 1.137 (1.131–1.150) | 0.946 (0.944–0.948) |
+| One validator, valid | 1,000,000 | 4.669 (4.649–4.705) | 2.298 (2.288–2.319) |
+| Last of 1,024, valid | 3,000 | 1,081.002 (1,030.943–1,094.459) | 402.714 (312.999–404.253) |
+| Missing among 1,024 | 3,000 | 1,084.285 (1,063.130–1,088.528) | 383.438 (306.731–397.995) |
 
 ## Function `lantern_switch_to_compounding_validator`
 

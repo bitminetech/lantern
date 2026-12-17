@@ -182,6 +182,7 @@ import LanternReference.IsSlashableAttestationData
 import LanternReference.IsSlashableValidator
 import LanternReference.IsValidDependentRoot
 import LanternReference.IsValidGenesisState
+import LanternReference.IsValidSwitchToCompoundingRequest
 import LanternReference.IsValidTerminalPowBlock
 import LanternReference.IsWithinSlotRange
 import LanternReference.KzgCommitmentToVersionedHash
@@ -370,6 +371,7 @@ import LanternProofs.GetMatchingSourceAttestations
 import LanternProofs.GetMatchingTargetAttestations
 import LanternProofs.GetPtc
 import LanternProofs.GetValidatorFromDeposit
+import LanternProofs.IsValidSwitchToCompoundingRequest
 import LanternProofs.MatchingHeadArithmetic
 import LanternProofs.MatchingTargetArithmetic
 import LanternProofs.MergeTransitionBlock

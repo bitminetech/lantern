@@ -180,6 +180,14 @@ SPEC_END process_eth1_data
     str     x24, [x22]
     mov     x0, x19
     mov     x1, x25
+    /* The packed request stride is 116. Pass an eight-byte aligned copy. */
+    .ifc \fn,lantern_process_consolidation_request
+    .irp k,0,4,8,12,16,20,24,28,32,36,40,44,48,52,56,60,64,68,72,76,80,84,88,92,96,100,104,108,112
+    ldr     w9, [x25, #\k]
+    str     w9, [sp, #(L+\k)]
+    .endr
+    add     x1, sp, #L
+    .endif
     mov     x2, x21
     mov     x3, x22
     mov     x4, x23
@@ -472,8 +480,13 @@ SPEC_FUNCTION process_parent_execution_payload
 SPEC_END process_parent_execution_payload
 .else
 /* x19 state, x20 body, x21 config, x22 scratch, x23 result, x24 scratch size, x25 entry, x26 left, x27 requests. Locals: L the attestations' base reward factor. */
+.if FORK >= FORK_ELECTRA && FORK <= FORK_FULU
+.set OP_LOCALS, 128
+.else
+.set OP_LOCALS, 16
+.endif
 SPEC_FUNCTION process_operations
-    ENTER 16
+    ENTER OP_LOCALS
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -536,7 +549,7 @@ SPEC_FUNCTION process_operations
     FOR_FIXED x27, ExecutionRequests_consolidations, ConsolidationRequest__mem, lantern_process_consolidation_request
 .endif
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE OP_LOCALS
 SPEC_END process_operations
 .endif
 
