@@ -2891,49 +2891,130 @@ SPEC_FUNCTION is_valid_terminal_pow_block
     UNFRAME 48
 SPEC_END is_valid_terminal_pow_block
 
-/* x19 block, x20 pow_block, x21 pow_parent, x22 config, x23 payload. Locals: L valid. */
+/* Read the payload reference once. Validate the override or the two PoW links
+ * and the high-to-low unsigned difficulty comparisons without a stack frame. */
 SPEC_FUNCTION validate_merge_block
-    ENTER 16
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-    mov     x22, x3
-    PART    x9, x10, x19, BeaconBlock_body
-    PART    x23, x10, x9, BeaconBlockBody_execution_payload
-    add     x9, x22, #CONFIG_TERMINAL_BLOCK_HASH    /* TERMINAL_BLOCK_HASH != Hash32(): the override */
-    ldp     x10, x11, [x9]
-    ldp     x12, x13, [x9, #16]
-    orr     x10, x10, x11
-    orr     x12, x12, x13
-    orr     x10, x10, x12
-    cbz     x10, 1f
-    ldr     x10, [x19, #BeaconBlock_slot]   /* assert compute_epoch_at_slot(block.slot) >= TERMINAL_BLOCK_HASH_ACTIVATION_EPOCH */
-    lsr     x10, x10, #LOG2_SLOTS_PER_EPOCH
-    LDQ     x11, x22, CONFIG_TERMINAL_BLOCK_HASH_ACTIVATION_EPOCH
-    cmp     x10, x11
-    b.lo    6f
-    add     x14, x23, #ExecutionPayload_parent_hash     /* assert payload.parent_hash == TERMINAL_BLOCK_HASH */
-    NE32    x14, x9, 6f
-    b       8f
-1:  cbz     x20, 6f                         /* assert pow_block is not None: get_pow_block(payload.parent_hash) */
-    add     x14, x23, #ExecutionPayload_parent_hash
-    add     x15, x20, #PowBlock_block_hash
-    NE32    x14, x15, 6f
-    cbz     x21, 6f                         /* assert pow_parent is not None: get_pow_block(pow_block.parent_hash) */
-    add     x14, x20, #PowBlock_parent_hash
-    add     x15, x21, #PowBlock_block_hash
-    NE32    x14, x15, 6f
-    mov     x0, x20                         /* assert is_valid_terminal_pow_block(pow_block, pow_parent) */
-    mov     x1, x21
-    mov     x2, x22
-    add     x3, sp, #L
-    bl      lantern_is_valid_terminal_pow_block
-    ldr     x9, [sp, #L]
-    cbz     x9, 6f
-8:  mov     x0, #LANTERN_OK
-    LEAVE 16
-6:  mov     x0, #LANTERN_INVALID_MERGE_BLOCK
-    LEAVE 16
+    UNWIND_END_PROLOGUE
+    ldr     x4, [x0, #BeaconBlock_body]
+    add     x4, x4, x0
+    ldr     x5, [x4, #BeaconBlockBody_execution_payload]
+    add     x4, x4, x5
+    /* A nonzero override selects the activation check. */
+    ldr     x5, [x3, #CONFIG_TERMINAL_BLOCK_HASH]
+    cbnz    x5, .Lmerge_activation
+    ldr     x5, [x3, #(CONFIG_TERMINAL_BLOCK_HASH + 8)]
+    cbnz    x5, .Lmerge_activation
+    ldr     x5, [x3, #(CONFIG_TERMINAL_BLOCK_HASH + 16)]
+    cbnz    x5, .Lmerge_activation
+    ldr     x5, [x3, #(CONFIG_TERMINAL_BLOCK_HASH + 24)]
+    cbnz    x5, .Lmerge_activation
+    /* Both PoW lookups are required. */
+    cbz     x1, .Lmerge_bad
+    cbz     x2, .Lmerge_bad
+    /* Check the requested block hash. */
+    ldr     x5, [x4, #ExecutionPayload_parent_hash]
+    ldr     x6, [x1, #PowBlock_block_hash]
+    cmp     x5, x6
+    b.ne    .Lmerge_bad
+    ldr     x5, [x4, #(ExecutionPayload_parent_hash + 8)]
+    ldr     x6, [x1, #(PowBlock_block_hash + 8)]
+    cmp     x5, x6
+    b.ne    .Lmerge_bad
+    ldr     x5, [x4, #(ExecutionPayload_parent_hash + 16)]
+    ldr     x6, [x1, #(PowBlock_block_hash + 16)]
+    cmp     x5, x6
+    b.ne    .Lmerge_bad
+    ldr     x5, [x4, #(ExecutionPayload_parent_hash + 24)]
+    ldr     x6, [x1, #(PowBlock_block_hash + 24)]
+    cmp     x5, x6
+    b.ne    .Lmerge_bad
+    /* Check its parent link. */
+    ldr     x5, [x1, #PowBlock_parent_hash]
+    ldr     x6, [x2, #PowBlock_block_hash]
+    cmp     x5, x6
+    b.ne    .Lmerge_bad
+    ldr     x5, [x1, #(PowBlock_parent_hash + 8)]
+    ldr     x6, [x2, #(PowBlock_block_hash + 8)]
+    cmp     x5, x6
+    b.ne    .Lmerge_bad
+    ldr     x5, [x1, #(PowBlock_parent_hash + 16)]
+    ldr     x6, [x2, #(PowBlock_block_hash + 16)]
+    cmp     x5, x6
+    b.ne    .Lmerge_bad
+    ldr     x5, [x1, #(PowBlock_parent_hash + 24)]
+    ldr     x6, [x2, #(PowBlock_block_hash + 24)]
+    cmp     x5, x6
+    b.ne    .Lmerge_bad
+    /* The terminal block must reach the threshold. */
+    ldr     x5, [x1, #(PowBlock_total_difficulty + 24)]
+    ldr     x6, [x3, #(CONFIG_TERMINAL_TOTAL_DIFFICULTY + 24)]
+    cmp     x5, x6
+    b.lo    .Lmerge_bad
+    b.ne    .Lmerge_prior3
+    ldr     x5, [x1, #(PowBlock_total_difficulty + 16)]
+    ldr     x6, [x3, #(CONFIG_TERMINAL_TOTAL_DIFFICULTY + 16)]
+    cmp     x5, x6
+    b.lo    .Lmerge_bad
+    b.ne    .Lmerge_prior3
+    ldr     x5, [x1, #(PowBlock_total_difficulty + 8)]
+    ldr     x6, [x3, #(CONFIG_TERMINAL_TOTAL_DIFFICULTY + 8)]
+    cmp     x5, x6
+    b.lo    .Lmerge_bad
+    b.ne    .Lmerge_prior3
+    ldr     x5, [x1, #PowBlock_total_difficulty]
+    ldr     x6, [x3, #CONFIG_TERMINAL_TOTAL_DIFFICULTY]
+    cmp     x5, x6
+    b.lo    .Lmerge_bad
+    /* Its parent must be strictly below the threshold. */
+.Lmerge_prior3:
+    ldr     x5, [x2, #(PowBlock_total_difficulty + 24)]
+    ldr     x6, [x3, #(CONFIG_TERMINAL_TOTAL_DIFFICULTY + 24)]
+    cmp     x5, x6
+    b.lo    .Lmerge_ok
+    b.ne    .Lmerge_bad
+    ldr     x5, [x2, #(PowBlock_total_difficulty + 16)]
+    ldr     x6, [x3, #(CONFIG_TERMINAL_TOTAL_DIFFICULTY + 16)]
+    cmp     x5, x6
+    b.lo    .Lmerge_ok
+    b.ne    .Lmerge_bad
+    ldr     x5, [x2, #(PowBlock_total_difficulty + 8)]
+    ldr     x6, [x3, #(CONFIG_TERMINAL_TOTAL_DIFFICULTY + 8)]
+    cmp     x5, x6
+    b.lo    .Lmerge_ok
+    b.ne    .Lmerge_bad
+    ldr     x5, [x2, #PowBlock_total_difficulty]
+    ldr     x6, [x3, #CONFIG_TERMINAL_TOTAL_DIFFICULTY]
+    cmp     x5, x6
+    b.lo    .Lmerge_ok
+.Lmerge_bad:
+    mov     x0, #LANTERN_INVALID_MERGE_BLOCK
+    ret
+    /* The override must be active at the block epoch. */
+.Lmerge_activation:
+    ldr     x5, [x0, #BeaconBlock_slot]
+    lsr     x5, x5, #LOG2_SLOTS_PER_EPOCH
+    ldr     x6, [x3, #CONFIG_TERMINAL_BLOCK_HASH_ACTIVATION_EPOCH]
+    cmp     x5, x6
+    b.lo    .Lmerge_bad
+    /* The payload must build on the configured hash. */
+    ldr     x5, [x4, #ExecutionPayload_parent_hash]
+    ldr     x6, [x3, #CONFIG_TERMINAL_BLOCK_HASH]
+    cmp     x5, x6
+    b.ne    .Lmerge_bad
+    ldr     x5, [x4, #(ExecutionPayload_parent_hash + 8)]
+    ldr     x6, [x3, #(CONFIG_TERMINAL_BLOCK_HASH + 8)]
+    cmp     x5, x6
+    b.ne    .Lmerge_bad
+    ldr     x5, [x4, #(ExecutionPayload_parent_hash + 16)]
+    ldr     x6, [x3, #(CONFIG_TERMINAL_BLOCK_HASH + 16)]
+    cmp     x5, x6
+    b.ne    .Lmerge_bad
+    ldr     x5, [x4, #(ExecutionPayload_parent_hash + 24)]
+    ldr     x6, [x3, #(CONFIG_TERMINAL_BLOCK_HASH + 24)]
+    cmp     x5, x6
+    b.ne    .Lmerge_bad
+.Lmerge_ok:
+    RETURN_OK
 SPEC_END validate_merge_block
 .endif
 

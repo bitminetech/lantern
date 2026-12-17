@@ -2917,49 +2917,136 @@ SPEC_FUNCTION is_valid_terminal_pow_block
     UNFRAME 48
 SPEC_END is_valid_terminal_pow_block
 
-/* rbx block, rbp pow_block, r12 pow_parent, r13 config, r14 payload. Locals: L valid. */
+/* Read the payload reference once. Validate the override or the two PoW links
+ * and the high-to-low unsigned difficulty comparisons without a stack frame. */
 SPEC_FUNCTION validate_merge_block
-    ENTER 16
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    mov     %rcx, %r13
-    PART    %rax, %rcx, %rbx, BeaconBlock_body
-    PART    %r14, %rcx, %rax, BeaconBlockBody_execution_payload
-    lea     CONFIG_TERMINAL_BLOCK_HASH(%r13), %rsi  # TERMINAL_BLOCK_HASH != Hash32(): the override
-    mov     (%rsi), %rax
-    or      8(%rsi), %rax
-    or      16(%rsi), %rax
-    or      24(%rsi), %rax
-    jz      1f
-    mov     BeaconBlock_slot(%rbx), %rax    # assert compute_epoch_at_slot(block.slot) >= TERMINAL_BLOCK_HASH_ACTIVATION_EPOCH
-    shr     $LOG2_SLOTS_PER_EPOCH, %rax
-    cmp     CONFIG_TERMINAL_BLOCK_HASH_ACTIVATION_EPOCH(%r13), %rax
-    jb      6f
-    lea     ExecutionPayload_parent_hash(%r14), %rdi    # assert payload.parent_hash == TERMINAL_BLOCK_HASH
-    NE32    %rdi, %rsi, 6f
-    jmp     8f
-1:  test    %rbp, %rbp                      # assert pow_block is not None: get_pow_block(payload.parent_hash)
-    jz      6f
-    lea     ExecutionPayload_parent_hash(%r14), %rdi
-    lea     PowBlock_block_hash(%rbp), %rsi
-    NE32    %rdi, %rsi, 6f
-    test    %r12, %r12                      # assert pow_parent is not None: get_pow_block(pow_block.parent_hash)
-    jz      6f
-    lea     PowBlock_parent_hash(%rbp), %rdi
-    lea     PowBlock_block_hash(%r12), %rsi
-    NE32    %rdi, %rsi, 6f
-    mov     %rbp, %rdi                      # assert is_valid_terminal_pow_block(pow_block, pow_parent)
-    mov     %r12, %rsi
-    mov     %r13, %rdx
-    lea     L(%rsp), %rcx
-    call    lantern_is_valid_terminal_pow_block
-    cmpq    $0, L(%rsp)
-    je      6f
-8:  xor     %eax, %eax
-    LEAVE 16
-6:  mov     $LANTERN_INVALID_MERGE_BLOCK, %eax
-    LEAVE 16
+    UNWIND_END_PROLOGUE
+    mov     BeaconBlock_body(%rdi), %r8
+    add     %rdi, %r8
+    mov     BeaconBlockBody_execution_payload(%r8), %r9
+    add     %r9, %r8
+    /* A nonzero override selects the activation check. */
+    mov     CONFIG_TERMINAL_BLOCK_HASH(%rcx), %r9
+    test    %r9, %r9
+    jnz     73f
+    mov     (CONFIG_TERMINAL_BLOCK_HASH + 8)(%rcx), %r9
+    test    %r9, %r9
+    jnz     73f
+    mov     (CONFIG_TERMINAL_BLOCK_HASH + 16)(%rcx), %r9
+    test    %r9, %r9
+    jnz     73f
+    mov     (CONFIG_TERMINAL_BLOCK_HASH + 24)(%rcx), %r9
+    test    %r9, %r9
+    jnz     73f
+    /* Both PoW lookups are required. */
+    test    %rsi, %rsi
+    jz      72f
+    test    %rdx, %rdx
+    jz      72f
+    /* Check the requested block hash. */
+    mov     ExecutionPayload_parent_hash(%r8), %r9
+    mov     PowBlock_block_hash(%rsi), %r10
+    cmp     %r10, %r9
+    jne     72f
+    mov     (ExecutionPayload_parent_hash + 8)(%r8), %r9
+    mov     (PowBlock_block_hash + 8)(%rsi), %r10
+    cmp     %r10, %r9
+    jne     72f
+    mov     (ExecutionPayload_parent_hash + 16)(%r8), %r9
+    mov     (PowBlock_block_hash + 16)(%rsi), %r10
+    cmp     %r10, %r9
+    jne     72f
+    mov     (ExecutionPayload_parent_hash + 24)(%r8), %r9
+    mov     (PowBlock_block_hash + 24)(%rsi), %r10
+    cmp     %r10, %r9
+    jne     72f
+    /* Check its parent link. */
+    mov     PowBlock_parent_hash(%rsi), %r9
+    mov     PowBlock_block_hash(%rdx), %r10
+    cmp     %r10, %r9
+    jne     72f
+    mov     (PowBlock_parent_hash + 8)(%rsi), %r9
+    mov     (PowBlock_block_hash + 8)(%rdx), %r10
+    cmp     %r10, %r9
+    jne     72f
+    mov     (PowBlock_parent_hash + 16)(%rsi), %r9
+    mov     (PowBlock_block_hash + 16)(%rdx), %r10
+    cmp     %r10, %r9
+    jne     72f
+    mov     (PowBlock_parent_hash + 24)(%rsi), %r9
+    mov     (PowBlock_block_hash + 24)(%rdx), %r10
+    cmp     %r10, %r9
+    jne     72f
+    /* The terminal block must reach the threshold. */
+    mov     (PowBlock_total_difficulty + 24)(%rsi), %r9
+    mov     (CONFIG_TERMINAL_TOTAL_DIFFICULTY + 24)(%rcx), %r10
+    cmp     %r10, %r9
+    jb      72f
+    jne     71f
+    mov     (PowBlock_total_difficulty + 16)(%rsi), %r9
+    mov     (CONFIG_TERMINAL_TOTAL_DIFFICULTY + 16)(%rcx), %r10
+    cmp     %r10, %r9
+    jb      72f
+    jne     71f
+    mov     (PowBlock_total_difficulty + 8)(%rsi), %r9
+    mov     (CONFIG_TERMINAL_TOTAL_DIFFICULTY + 8)(%rcx), %r10
+    cmp     %r10, %r9
+    jb      72f
+    jne     71f
+    mov     PowBlock_total_difficulty(%rsi), %r9
+    mov     CONFIG_TERMINAL_TOTAL_DIFFICULTY(%rcx), %r10
+    cmp     %r10, %r9
+    jb      72f
+    /* Its parent must be strictly below the threshold. */
+71:
+    mov     (PowBlock_total_difficulty + 24)(%rdx), %r9
+    mov     (CONFIG_TERMINAL_TOTAL_DIFFICULTY + 24)(%rcx), %r10
+    cmp     %r10, %r9
+    jb      74f
+    jne     72f
+    mov     (PowBlock_total_difficulty + 16)(%rdx), %r9
+    mov     (CONFIG_TERMINAL_TOTAL_DIFFICULTY + 16)(%rcx), %r10
+    cmp     %r10, %r9
+    jb      74f
+    jne     72f
+    mov     (PowBlock_total_difficulty + 8)(%rdx), %r9
+    mov     (CONFIG_TERMINAL_TOTAL_DIFFICULTY + 8)(%rcx), %r10
+    cmp     %r10, %r9
+    jb      74f
+    jne     72f
+    mov     PowBlock_total_difficulty(%rdx), %r9
+    mov     CONFIG_TERMINAL_TOTAL_DIFFICULTY(%rcx), %r10
+    cmp     %r10, %r9
+    jb      74f
+72:
+    mov     $LANTERN_INVALID_MERGE_BLOCK, %eax
+    ret
+    /* The override must be active at the block epoch. */
+73:
+    mov     BeaconBlock_slot(%rdi), %r9
+    shr     $LOG2_SLOTS_PER_EPOCH, %r9
+    mov     CONFIG_TERMINAL_BLOCK_HASH_ACTIVATION_EPOCH(%rcx), %r10
+    cmp     %r10, %r9
+    jb      72b
+    /* The payload must build on the configured hash. */
+    mov     ExecutionPayload_parent_hash(%r8), %r9
+    mov     CONFIG_TERMINAL_BLOCK_HASH(%rcx), %r10
+    cmp     %r10, %r9
+    jne     72b
+    mov     (ExecutionPayload_parent_hash + 8)(%r8), %r9
+    mov     (CONFIG_TERMINAL_BLOCK_HASH + 8)(%rcx), %r10
+    cmp     %r10, %r9
+    jne     72b
+    mov     (ExecutionPayload_parent_hash + 16)(%r8), %r9
+    mov     (CONFIG_TERMINAL_BLOCK_HASH + 16)(%rcx), %r10
+    cmp     %r10, %r9
+    jne     72b
+    mov     (ExecutionPayload_parent_hash + 24)(%r8), %r9
+    mov     (CONFIG_TERMINAL_BLOCK_HASH + 24)(%rcx), %r10
+    cmp     %r10, %r9
+    jne     72b
+74:
+    RETURN_OK
 SPEC_END validate_merge_block
 .endif
 

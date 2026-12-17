@@ -444,6 +444,8 @@ import Registered.RISCV64.lantern_should_extend_payload.Statement
 import Registered.RISCV64.lantern_should_extend_payload.Axioms
 import Registered.RISCV64.lantern_is_bid_compatible_with_head.Statement
 import Registered.RISCV64.lantern_is_bid_compatible_with_head.Axioms
+import Registered.RISCV64.lantern_validate_merge_block.Statement
+import Registered.RISCV64.lantern_validate_merge_block.Axioms
 import Registered.RISCV64.lantern_seen_init.Statement
 import Registered.RISCV64.lantern_seen_init.Axioms
 import Registered.RISCV64.lantern_db_init.Statement

@@ -978,7 +978,7 @@ lantern_on_payload_attestation_message(store, ptc_message, is_from_block, state,
 
 ## Function `lantern_validate_merge_block`
 
-The asserts of validate_merge_block: with a TERMINAL_BLOCK_HASH override, the activation epoch and the payload's parent_hash; else a PoW block and its parent that lantern_is_valid_terminal_pow_block accepts.
+Checks the first Bellatrix payload against the terminal block hash override or the proof-of-work chain.
 
 ### Signature
 
@@ -1002,7 +1002,15 @@ lantern_validate_merge_block(block, pow_block, pow_parent, config) -> status
 
 ### Caller must
 
-- `config` is the store's copy, made by lantern_get_forkchoice_store.
+- Supply the store's 1,928-byte `config` from lantern_get_forkchoice_store and a decoded Bellatrix block. All present buffers are borrowed, stable, public, 8-byte aligned and readable without address wrap. They may overlap.
+- The caller knows the block extent independently of the two relative offsets. The body offset at byte 88 is at least 104. The payload offset within the body is at byte 448 on mainnet or 392 on minimal and is at least 464 or 408 respectively. Both offsets are multiples of eight and the block extent covers their sum plus the 544-byte fixed payload.
+- Each non-null PoW pointer identifies a 96-byte record. The block hash, parent hash and little-endian total difficulty occupy 32 bytes each.
+
+### Function does
+
+- With a nonzero override, checks that the slot divided by slots per epoch reaches the activation epoch and that the payload's parent hash equals the override. No PoW record is read on this path.
+- Otherwise requires both records and checks both hash links. A wrong key acts as a missing lookup. The terminal total difficulty must reach the configured threshold and the parent's difficulty must be strictly lower. Both comparisons start at the most significant 64-bit limb.
+- The Lean reference relates these lookups and both presets to pinned ETHLIB `validateMergeBlock`. The implementation inlines the terminal check. All paths return without writing memory.
 
 ### Function never
 
@@ -1011,7 +1019,8 @@ lantern_validate_merge_block(block, pow_block, pow_parent, config) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- The x86-64 return address occupies 8 bytes. ARM64 and RISC-V use no stack. The proof bounds execution by 92, 86 and 70 instructions respectively.
+- The linked bodies occupy 474 bytes on x86-64, 436 on ARM64 and 352 on RISC-V. On Linux x86-64, an AMD EPYC 4345P pinned to CPU 12 ran all 848 mainnet vectors in order 5,000 times per sample. After warmup, 12 pairs in old/new/new/old order gave median times of 5.35 ns per call for the framed version and 4.34 ns after inlining. The median paired saving was 1.02 ns with a median absolute deviation of 0.038 ns. This measurement covers that CPU and workload only.
 
 ### ABI
 

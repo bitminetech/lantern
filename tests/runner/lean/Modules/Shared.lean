@@ -342,6 +342,7 @@ import LanternReference.UpdateUnrealizedCheckpoints
 import LanternReference.UpgradeBuilderCount
 import LanternReference.UpgradeDepositCount
 import LanternReference.UpgradeEmptyHeader
+import LanternReference.ValidateMergeBlock
 import LanternReference.ValidatorRewardCall
 import LanternReference.ValidatorRoom
 import LanternReference.VerifyAttestationPayloadStatus
@@ -428,6 +429,7 @@ import LanternProofs.SwitchToCompoundingValidator
 import LanternProofs.TrieHpStores
 import LanternProofs.TrieKeyStores
 import LanternProofs.UpdatePayloadExpectedWithdrawals
+import LanternProofs.ValidateMergeBlock
 import LanternProofs.ValidatorRoomStores
 import LanternProofs.ViableLeaf
 
