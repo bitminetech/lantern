@@ -312,40 +312,43 @@ SPEC_LEAF_FROM FORK_ALTAIR, get_index_for_new_validator
     RETURN_OK
 SPEC_END_FROM FORK_ALTAIR, get_index_for_new_validator
 
-/* rbx state, rbp value, r12 stride. Phase0 appends with it too. */
-SPEC_FUNCTION_FROM FORK_ALTAIR, set_or_append_list
-    ENTER 16
-    mov     %rdi, %rbx
-    mov     %rcx, %rbp
-    mov     (%rdx), %rdx                    # index
-    mov     (%rsi), %r8                     # ref
-    mov     8(%rsi), %r9                    # next
-    mov     16(%rsi), %r12                  # stride
-    mov     (%rbx,%r8), %rax                # part offset
-    mov     8(%rbx,%r8), %rcx               # count
-    cmp     %rcx, %rdx
+/* PartSpec.next = 0 selects the size field. Subtract the occupied offset before
+ * comparing free bytes so that an attempted append cannot wrap the end offset.
+ * The pre-Gloas lists all have VALIDATOR_REGISTRY_LIMIT entries. */
+SPEC_LEAF_FROM FORK_ALTAIR, set_or_append_list
+    mov     (%rdx), %rdx
+    mov     (%rsi), %r8
+    add     %rdi, %r8
+    mov     (%r8), %r9
+    mov     8(%r8), %r10
+    mov     16(%rsi), %r11
+    mov     %rdx, %rax
+    imul    %r11, %rax
+    add     %rax, %r9
+    cmp     %r10, %rdx
     jne     1f
-    mov     (%rbx), %rsi                    # append: the part ends where the next starts
-    test    %r9, %r9
-    jz      2f
-    mov     (%rbx,%r9), %rsi
-2:  sub     %rax, %rsi
-    lea     1(%rcx), %rdi
-    imul    %r12, %rdi
-    cmp     %rsi, %rdi
-    ja      9f
-    lea     1(%rcx), %rdi
-    mov     %rdi, 8(%rbx,%r8)
-1:  imul    %r12, %rdx
-    add     %rax, %rdx
-    lea     (%rbx,%rdx), %rdi
-    mov     %rbp, %rsi
-    mov     %r12, %rdx
-    call    lantern_copy
+.if FORK < FORK_GLOAS
+    movabs  $VALIDATOR_REGISTRY_LIMIT, %rax
+.else
+    movabs  $-1, %rax
+.endif
+    cmp     %rax, %rdx
+    jae     9f
+    mov     8(%rsi), %rax
+    mov     (%rdi,%rax), %rax
+    sub     %r9, %rax
+    cmp     %r11, %rax
+    jb      9f
+    add     $1, %rdx
+    mov     %rdx, 8(%r8)
+1:  add     %r9, %rdi
+    mov     %rcx, %rsi
+    mov     %r11, %rcx
+    rep movsb
     xor     %eax, %eax
-    LEAVE 16
+    ret
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 16
+    ret
 SPEC_END_FROM FORK_ALTAIR, set_or_append_list
 
 /*

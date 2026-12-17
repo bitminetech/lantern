@@ -312,40 +312,52 @@ SPEC_LEAF_FROM FORK_ALTAIR, get_index_for_new_validator
     RETURN_OK
 SPEC_END_FROM FORK_ALTAIR, get_index_for_new_validator
 
-/* x19 state, x20 the entry, x21 stride, x22 value. Phase0 appends with it too. */
-SPEC_FUNCTION_FROM FORK_ALTAIR, set_or_append_list
-    ENTER 16
-    mov     x19, x0
-    mov     x22, x3
-    ldr     x9, [x1]                        /* ref */
-    ldr     x10, [x1, #8]                   /* next */
-    ldr     x21, [x1, #16]                  /* stride */
-    ldr     x11, [x19, x9]                  /* part offset */
-    add     x12, x9, #8
-    ldr     x13, [x19, x12]                 /* count */
-    ldr     x14, [x2]                       /* index */
-    cmp     x14, x13
+/* PartSpec.next = 0 selects the size field. Subtract the occupied offset before
+ * comparing free bytes so that an attempted append cannot wrap the end offset.
+ * The pre-Gloas lists all have VALIDATOR_REGISTRY_LIMIT entries. */
+SPEC_LEAF_FROM FORK_ALTAIR, set_or_append_list
+    ldr     x2, [x2]
+    ldr     x4, [x1]
+    add     x4, x0, x4
+    ldr     x5, [x4]
+    ldr     x6, [x4, #8]
+    ldr     x7, [x1, #16]
+    mul     x8, x2, x7
+    add     x5, x5, x8
+    cmp     x2, x6
     b.ne    1f
-    ldr     x15, [x19]                      /* append: the part ends where the next starts */
-    cbz     x10, 2f
-    ldr     x15, [x19, x10]
-2:  sub     x15, x15, x11
-    add     x17, x13, #1
-    mul     x17, x17, x21
-    cmp     x17, x15
-    b.hi    9f
-    add     x17, x13, #1
-    str     x17, [x19, x12]
-1:  madd    x20, x14, x21, x11
-    add     x20, x19, x20
-    mov     x0, x20
-    mov     x1, x22
-    mov     x2, x21
-    bl      lantern_copy
+.if FORK < FORK_GLOAS
+    mov     x8, #VALIDATOR_REGISTRY_LIMIT
+.else
+    mov     x8, #-1
+.endif
+    cmp     x2, x8
+    b.hs    9f
+    ldr     x8, [x1, #8]
+    add     x8, x0, x8
+    ldr     x8, [x8]
+    sub     x8, x8, x5
+    cmp     x8, x7
+    b.lo    9f
+    add     x2, x2, #1
+    str     x2, [x4, #8]
+1:  add     x5, x0, x5
+    cmp     x7, #1
+    b.eq    3f
+2:  ldr     x8, [x3]
+    str     x8, [x5]
+    add     x3, x3, #8
+    add     x5, x5, #8
+    subs    x7, x7, #8
+    b.ne    2b
     mov     x0, #LANTERN_OK
-    LEAVE 16
+    ret
+3:  ldrb    w8, [x3]
+    strb    w8, [x5]
+    mov     x0, #LANTERN_OK
+    ret
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    ret
 SPEC_END_FROM FORK_ALTAIR, set_or_append_list
 
 /*

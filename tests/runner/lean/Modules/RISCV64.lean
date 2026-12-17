@@ -270,6 +270,7 @@ import LanternModels.RISCV64.lantern_seen_knownImage
 import LanternModels.RISCV64.lantern_seen_root_roomImage
 import LanternModels.RISCV64.lantern_seen_sizeImage
 import LanternModels.RISCV64.lantern_seen_supersetImage
+import LanternModels.RISCV64.lantern_set_or_append_listImage
 import LanternModels.RISCV64.lantern_sha256_atImage
 import LanternModels.RISCV64.lantern_sha256_shortImage
 import LanternModels.RISCV64.lantern_sidecar_timeImage
@@ -1864,6 +1865,9 @@ import LanternProofs.RISCV64.lantern_seen_size.Products
 import LanternProofs.RISCV64.lantern_seen_size.Retire
 import LanternProofs.RISCV64.lantern_seen_size.Traversal
 import LanternProofs.RISCV64.lantern_seen_superset.Equal
+import LanternProofs.RISCV64.lantern_set_or_append_list.Equal
+import LanternProofs.RISCV64.lantern_set_or_append_list.Program
+import LanternProofs.RISCV64.lantern_set_or_append_list.Replay
 import LanternProofs.RISCV64.lantern_sha256_at.Call
 import LanternProofs.RISCV64.lantern_sha256_at.Contract
 import LanternProofs.RISCV64.lantern_sha256_at.Decode

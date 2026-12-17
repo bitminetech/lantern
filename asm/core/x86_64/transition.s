@@ -398,7 +398,10 @@ SPEC_FUNCTION apply_parent_execution_payload
     mov     %rdx, BuilderPendingWithdrawal_builder_index(%rdi)
     mov     %rbx, %rdi
     ADDRESS %rsi, part_builder_pending_withdrawals
-    lea     (BeaconState_builder_pending_withdrawals + 8)(%rbx), %rdx
+    /* Keep the index and value disjoint from the writable state. */
+    mov     (BeaconState_builder_pending_withdrawals + 8)(%rbx), %rax
+    mov     %rax, (L + 8)(%rsp)
+    lea     (L + 8)(%rsp), %rdx
     lea     (L + 16)(%rsp), %rcx
     call    lantern_set_or_append_list
     test    %rax, %rax

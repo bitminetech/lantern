@@ -438,6 +438,8 @@ import Registered.X86_64.lantern_node_stream_list.Statement
 import Registered.X86_64.lantern_node_stream_list.Axioms
 import Registered.X86_64.lantern_node_column_count.Statement
 import Registered.X86_64.lantern_node_column_count.Axioms
+import Registered.X86_64.lantern_set_or_append_list.Statement
+import Registered.X86_64.lantern_set_or_append_list.Axioms
 import Registered.X86_64.lantern_merkle_zeros.Statement
 import Registered.X86_64.lantern_merkle_zeros.Axioms
 import Registered.X86_64.lantern_get_validator_from_deposit.Statement

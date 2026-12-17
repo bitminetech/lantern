@@ -2501,11 +2501,22 @@ lantern_set_or_append_list(state, part, index, value) -> status
 ### Returns
 
 - `LANTERN_OK`: done.
-- `LANTERN_BUFFER_TOO_SMALL`: an append has no room; the state is unchanged.
+- `LANTERN_BUFFER_TOO_SMALL`: the append would exceed the fork limit or the storage reserved for the part. The state is unchanged.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- Provide four 8-byte aligned pointers. The three inputs are readable and disjoint from the writable state. The state size in bytes is the first word.
+- Supply a valid state and a 24-byte `PartSpec`. Its three little-endian u64 fields are the offset of the list's `PartRef`, the offset of the next part's start field (zero selects the state size) and the entry width in bytes. The two references occupy separate aligned fixed fields. The list starts and ends at aligned offsets within the state.
+- The width is one byte or a positive multiple of eight. The count obeys the fork bound, the live entries fit in the part, and the index is at most the count. No spare capacity is required.
+
+### Function does
+
+- Replaces exactly one entry for an index below the count. At the count it checks both the logical bound and the bytes remaining between the destination and the next part. Subtraction avoids overflowing the size of a hypothetical enlarged list.
+- On a successful append, increments the count and copies the entry. All other entries and state bytes are preserved. On failure no memory changes.
+
+### Effects
+
+All arguments and list metadata are public. Only the selected entry and, on append, the count can change. The Gloas payment callers stage the index and withdrawal outside the state before making this call.
 
 ### Function never
 
@@ -2514,7 +2525,8 @@ lantern_set_or_append_list(state, part, index, value) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
+- Before Gloas the list limit is 2^40 entries. The Gloas progressive list has no additional logical bound. Both paths enforce the physical limit.
 
 ### ABI
 
@@ -2522,6 +2534,20 @@ lantern_set_or_append_list(state, part, index, value) -> status
 - Symbol: `lantern_<fork>_set_or_append_list` in the object of altair to gloas, with `_` before it on macOS; `lantern_set_or_append_list` inside the object. The object of phase0 has only the local label.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `part`, `index`, `value`.
+
+### Reference
+
+The [contract](../../lean/Reference/LanternReference/SetOrAppendList.lean) uses the pinned ETHLIB preset and fork limit. The [shared proof](../../lean/Proofs/LanternProofs/SetOrAppendList.lean) relates the byte representation to [ETHLIB setOrAppendList](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Participation.lean) when the destination fits, and proves rollback for insufficient storage.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_set_or_append_list/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_set_or_append_list/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_set_or_append_list/Statement.lean) cover both presets and all eight forks, including the local Phase 0 body.
+- The [linked checker](../../tests/runner/check_set_or_append_list_linked.py) checks each body, call destination, argument setup, continuation and relocated list descriptor.
+- The [generator](../../tests/generator/set_or_append_list.py) covers entry widths 1, 8, 40, 96 and 128 with both boundary encodings. The [reference runner](../../tests/runner/set_or_append_list_reference.sh) checks 480 cases against ETHLIB. The [binary harness](../../tests/runner/set_or_append_list.c) checks status and memory across all eight forks.
+
+### Performance
+
+On Linux x86-64, mainnet Gloas, the median time for an 8-byte replacement fell from 3.008 to 2.300 ns. A 128-byte append fell from 10.893 to 10.284 ns. These measurements used logical CPU 12 of an AMD EPYC 4345P and ten alternating pairs of one million calls after one warm-up pair. The ranges for the old and new code were disjoint for each of the five widths on replacement, append and full-list failure.
 
 ## Function `lantern_process_sync_committee_updates`
 
@@ -2769,7 +2795,7 @@ lantern_process_builder_pending_payments(state, config, scratch, result) -> stat
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 176 bytes on ARM64, 160 bytes on RISC-V.
 - Scratch: S(1).
 - Room: SLOTS_PER_EPOCH more entries in state.builder_pending_withdrawals.
 

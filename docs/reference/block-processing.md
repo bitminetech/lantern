@@ -2001,7 +2001,7 @@ lantern_settle_builder_payment(state, payment_index) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 160 bytes on ARM64, 144 bytes on RISC-V.
 - Room: one more entry in state.builder_pending_withdrawals when the payment's amount is not 0.
 
 ### ABI

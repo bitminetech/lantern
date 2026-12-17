@@ -385,7 +385,10 @@ SPEC_FUNCTION apply_parent_execution_payload
     str     x12, [x10, #BuilderPendingWithdrawal_builder_index]
     mov     x0, x19
     ADDRESS x1, part_builder_pending_withdrawals
-    ADDQ    x2, x19, BeaconState_builder_pending_withdrawals + 8
+    /* Keep the index and value disjoint from the writable state. */
+    LDQ     x9, x19, BeaconState_builder_pending_withdrawals + 8
+    str     x9, [sp, #(L + 8)]
+    add     x2, sp, #(L + 8)
     add     x3, sp, #(L + 16)
     bl      lantern_set_or_append_list
     cbnz    x0, 7f

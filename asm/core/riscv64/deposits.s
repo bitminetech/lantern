@@ -327,40 +327,54 @@ SPEC_LEAF_FROM FORK_ALTAIR, get_index_for_new_validator
     RETURN_OK
 SPEC_END_FROM FORK_ALTAIR, get_index_for_new_validator
 
-/* s1 state, s2 the entry, s3 stride, s4 value. */
-SPEC_FUNCTION_FROM FORK_ALTAIR, set_or_append_list
-    ENTER 16
-    mv      s1, a0
-    mv      s4, a3
-    ld      t0, 0(a1)                       # ref
-    ld      t1, 8(a1)                       # next
-    ld      s3, 16(a1)                      # stride
-    add     t2, s1, t0
-    ld      t3, 0(t2)                       # part offset
-    ld      t4, 8(t2)                       # count
-    ld      t5, 0(a2)                       # index
-    bne     t5, t4, 1f
-    ld      t6, 0(s1)                       # append: the part ends where the next starts
-    beqz    t1, 2f
-    add     t6, s1, t1
-    ld      t6, 0(t6)
-2:  sub     t6, t6, t3
-    addi    a4, t4, 1
-    mul     a4, a4, s3
-    bgtu    a4, t6, 9f
-    addi    a4, t4, 1
-    sd      a4, 8(t2)
-1:  mul     s2, t5, s3
-    add     s2, s2, t3
-    add     s2, s1, s2
-    mv      a0, s2
-    mv      a1, s4
-    mv      a2, s3
-    call    lantern_copy
-    li      a0, LANTERN_OK
-    LEAVE 16
-9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+/* PartSpec.next = 0 selects the size field. Subtract the occupied offset before
+ * comparing free bytes so that an attempted append cannot wrap the end offset.
+ * The pre-Gloas lists all have VALIDATOR_REGISTRY_LIMIT entries. */
+SPEC_LEAF_FROM FORK_ALTAIR, set_or_append_list
+    .option push
+    .option norvc
+    ld      a2, 0(a2)
+    ld      a4, 0(a1)
+    add     a4, a0, a4
+    ld      a5, 0(a4)
+    ld      a6, 8(a4)
+    ld      a7, 16(a1)
+    mul     t0, a2, a7
+    add     a5, a5, t0
+    bne     a2, a6, 1f
+.if FORK < FORK_GLOAS
+    addi    t0, zero, 1
+    slli    t0, t0, 40
+.else
+    addi    t0, zero, -1
+    slli    t0, t0, 0
+.endif
+    bgeu    a2, t0, 9f
+    ld      t0, 8(a1)
+    add     t0, a0, t0
+    ld      t0, 0(t0)
+    sub     t0, t0, a5
+    bltu    t0, a7, 9f
+    addi    a2, a2, 1
+    sd      a2, 8(a4)
+1:  add     a5, a0, a5
+    addi    t0, zero, 1
+    beq     a7, t0, 3f
+2:  ld      t0, 0(a3)
+    sd      t0, 0(a5)
+    addi    a3, a3, 8
+    addi    a5, a5, 8
+    addi    a7, a7, -8
+    bne     a7, zero, 2b
+    addi    a0, zero, LANTERN_OK
+    ret
+3:  lbu     t0, 0(a3)
+    sb      t0, 0(a5)
+    addi    a0, zero, LANTERN_OK
+    ret
+9:  addi    a0, zero, LANTERN_BUFFER_TOO_SMALL
+    ret
+    .option pop
 SPEC_END_FROM FORK_ALTAIR, set_or_append_list
 
 /*

@@ -190,8 +190,11 @@ SPEC_LEAF initiate_builder_exit
 SPEC_END initiate_builder_exit
 
 /* rbx state, rbp the payment. */
+.if BuilderPendingWithdrawal__mem != 40
+.error "builder withdrawal staging needs five words"
+.endif
 SPEC_FUNCTION settle_builder_payment
-    ENTER 0
+    ENTER 48
     mov     %rdi, %rbx
     mov     (%rsi), %rax
     cmp     $(2 * SLOTS_PER_EPOCH), %rax    # assert payment_index < len(state.builder_pending_payments)
@@ -202,18 +205,25 @@ SPEC_FUNCTION settle_builder_payment
     je      1f
     mov     %rbx, %rdi                      # state.builder_pending_withdrawals.append(payment.withdrawal)
     ADDRESS %rsi, part_builder_pending_withdrawals
-    lea     (BeaconState_builder_pending_withdrawals + 8)(%rbx), %rdx
-    lea     BuilderPendingPayment_withdrawal(%rbp), %rcx
+    /* Keep the index and value disjoint from the writable state. */
+    mov     (BeaconState_builder_pending_withdrawals + 8)(%rbx), %rax
+    mov     %rax, (L + 0)(%rsp)
+    lea     (L + 0)(%rsp), %rdx
+    lea     (L + 8)(%rsp), %rcx
+    .irp k, 0, 8, 16, 24, 32
+    mov     (BuilderPendingPayment_withdrawal + \k)(%rbp), %rax
+    mov     %rax, \k(%rcx)
+    .endr
     call    lantern_set_or_append_list
     test    %rax, %rax
     jnz     7f
 1:  mov     %rbp, %rdi                      # state.builder_pending_payments[payment_index] = BuilderPendingPayment.empty()
     mov     $BuilderPendingPayment__mem, %esi
-    ZERO_ALIGNED %rdi, %rsi, (L)
+    ZERO_ALIGNED %rdi, %rsi, (L + 48)
     xor     %eax, %eax
-7:  LEAVE 0
+7:  LEAVE 48
 6:  mov     $LANTERN_INVALID_INDEX, %eax
-    LEAVE 0
+    LEAVE 48
 SPEC_END settle_builder_payment
 
 /* ---------------------------------------------------------------- Builder deposit requests */
@@ -490,7 +500,7 @@ SPEC_END process_builder_exit_request
 
 /* rbx state, rbp config, r12 scratch, r13 result, r14 quorum, r15 payment, S7 payments left. Locals: L quorum. */
 SPEC_FUNCTION process_builder_pending_payments
-    ENTER 16
+    ENTER 64
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -515,8 +525,15 @@ SPEC_FUNCTION process_builder_pending_payments
     jb      2f
     mov     %rbx, %rdi                      # if payment.weight >= quorum: append(payment.withdrawal)
     ADDRESS %rsi, part_builder_pending_withdrawals
-    lea     (BeaconState_builder_pending_withdrawals + 8)(%rbx), %rdx
-    lea     BuilderPendingPayment_withdrawal(%r15), %rcx
+    /* Keep the index and value disjoint from the writable state. */
+    mov     (BeaconState_builder_pending_withdrawals + 8)(%rbx), %rax
+    mov     %rax, (L + 16)(%rsp)
+    lea     (L + 16)(%rsp), %rdx
+    lea     (L + 24)(%rsp), %rcx
+    .irp k, 0, 8, 16, 24, 32
+    mov     (BuilderPendingPayment_withdrawal + \k)(%r15), %rax
+    mov     %rax, \k(%rcx)
+    .endr
     call    lantern_set_or_append_list
     test    %rax, %rax
     jnz     7f
@@ -529,9 +546,9 @@ SPEC_FUNCTION process_builder_pending_payments
     call    lantern_copy
     lea     (BeaconState_builder_pending_payments + SLOTS_PER_EPOCH * BuilderPendingPayment__mem)(%rbx), %rdi
     MOVQ    %rsi, SLOTS_PER_EPOCH * BuilderPendingPayment__mem  # [SLOTS_PER_EPOCH:]: empty payments
-    ZERO_ALIGNED %rdi, %rsi, (L + 16)
+    ZERO_ALIGNED %rdi, %rsi, (L + 64)
 8:  xor     %eax, %eax
-7:  LEAVE 16
+7:  LEAVE 64
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 16
+    LEAVE 64
 SPEC_END process_builder_pending_payments
