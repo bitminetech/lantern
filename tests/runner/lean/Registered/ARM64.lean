@@ -438,6 +438,8 @@ import Registered.ARM64.lantern_node_stream_list.Statement
 import Registered.ARM64.lantern_node_stream_list.Axioms
 import Registered.ARM64.lantern_node_column_count.Statement
 import Registered.ARM64.lantern_node_column_count.Axioms
+import Registered.ARM64.lantern_apply_withdrawals.Statement
+import Registered.ARM64.lantern_apply_withdrawals.Axioms
 import Registered.ARM64.lantern_process_eth1_data.Statement
 import Registered.ARM64.lantern_process_eth1_data.Axioms
 import Registered.ARM64.lantern_switch_to_compounding_validator.Statement

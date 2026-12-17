@@ -848,42 +848,67 @@ SPEC_END get_expected_withdrawals
 
 /* ---------------------------------------------------------------- Applying withdrawals */
 
-/* rbx state, rbp entry, r12 entries left. Gloas: rax = LANTERN_INVALID_VALIDATOR_INDEX when a builder index names no builder. */
-SPEC_FUNCTION apply_withdrawals
-    ENTER 16
-    mov     %rdi, %rbx
-    lea     LIST_FIXED(%rsi), %rbp
-    mov     LIST_COUNT(%rsi), %r12
-1:  test    %r12, %r12
-    jz      2f
-.if FORK >= FORK_GLOAS
-    mov     Withdrawal_validator_index(%rbp), %rax
-    btr     $40, %rax                       # if is_builder_index(withdrawal.validator_index): convert_validator_index_to_builder_index(...)
-    jnc     11f
-    cmp     (BeaconState_builders + 8)(%rbx), %rax
-    jae     6f
-    imul    $Builder__mem, %rax, %rax
-    add     BeaconState_builders(%rbx), %rax
-    add     %rbx, %rax
-    mov     Builder_balance(%rax), %rcx     # balance = saturating_sub(balance, withdrawal.amount)
-    sub     Withdrawal_amount(%rbp), %rcx
-    jae     13f
-    xor     %ecx, %ecx
-13: mov     %rcx, Builder_balance(%rax)
-    jmp     12f
-11:
+/* Validate every target before writing any balance. Apply in list order
+ * so repeated targets see the result of the preceding withdrawal. */
+.if (Withdrawal_validator_index != 8) || (Withdrawal_amount != 40) || (LIST_FIXED != 24)
+.error "unexpected withdrawal layout"
 .endif
-    mov     %rbx, %rdi
-    lea     Withdrawal_validator_index(%rbp), %rsi
-    lea     Withdrawal_amount(%rbp), %rdx
-    call    lantern_decrease_balance
-12: add     $Withdrawal__mem, %rbp
-    dec     %r12
-    jmp     1b
-2:  xor     %eax, %eax
-    LEAVE 16
-6:  mov     $LANTERN_INVALID_VALIDATOR_INDEX, %eax
-    LEAVE 16
+.if FORK >= FORK_GLOAS
+.if (Builder__mem != 96) || (Builder_balance != 72) || (BUILDER_INDEX_FLAG != 1 << 40)
+.error "unexpected builder layout"
+.endif
+.endif
+SPEC_LEAF apply_withdrawals
+    mov     LIST_COUNT(%rsi), %rcx
+    test    %rcx, %rcx
+    jz      8f
+    mov     (BeaconState_balances+8)(%rdi), %r8
+    mov     BeaconState_balances(%rdi), %r9
+    add     %rdi, %r9
+.if FORK >= FORK_GLOAS
+    mov     $BUILDER_INDEX_FLAG, %r10
+.endif
+    mov     %rsi, %rdx
+1:  mov     (LIST_FIXED+Withdrawal_validator_index)(%rdx), %rax
+.if FORK >= FORK_GLOAS
+    test    %r10, %rax
+    jnz     6f
+.endif
+    cmp     %r8, %rax
+    jae     9f
+2:  add     $Withdrawal__mem, %rdx
+    sub     $1, %rcx
+    jnz     1b
+    mov     LIST_COUNT(%rsi), %rcx
+3:  mov     (LIST_FIXED+Withdrawal_validator_index)(%rsi), %rax
+.if FORK >= FORK_GLOAS
+    test    %r10, %rax
+    jnz     7f
+.endif
+    lea     (%r9,%rax,8), %rax
+4:  mov     (%rax), %rdx
+    sub     (LIST_FIXED+Withdrawal_amount)(%rsi), %rdx
+    jae     5f
+    xor     %edx, %edx
+5:  mov     %rdx, (%rax)
+    add     $Withdrawal__mem, %rsi
+    sub     $1, %rcx
+    jnz     3b
+8:  xor     %eax, %eax
+    ret
+9:  mov     $LANTERN_INVALID_VALIDATOR_INDEX, %eax
+    ret
+.if FORK >= FORK_GLOAS
+6:  sub     %r10, %rax
+    cmp     (BeaconState_builders+8)(%rdi), %rax
+    jb      2b
+    jmp     9b
+7:  sub     %r10, %rax
+    imul    $Builder__mem, %rax, %rax
+    add     BeaconState_builders(%rdi), %rax
+    lea     Builder_balance(%rdi,%rax), %rax
+    jmp     4b
+.endif
 SPEC_END apply_withdrawals
 
 SPEC_LEAF update_next_withdrawal_index
@@ -1127,6 +1152,7 @@ SPEC_FUNCTION process_withdrawals
 2:  mov     %rbx, %rdi
     lea     16(%r14), %rsi
     call    lantern_apply_withdrawals
+    CHECK_STATUS %r13, 7f, 8f
     mov     %rbx, %rdi
     lea     16(%r14), %rsi
     call    lantern_update_next_withdrawal_index

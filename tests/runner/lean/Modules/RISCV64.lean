@@ -38,6 +38,7 @@ import LanternModels.RISCV64.lantern_app_work_entryImage
 import LanternModels.RISCV64.lantern_append_address_withdrawalImage
 import LanternModels.RISCV64.lantern_append_pending_depositImage
 import LanternModels.RISCV64.lantern_append_withdrawalImage
+import LanternModels.RISCV64.lantern_apply_withdrawalsImage
 import LanternModels.RISCV64.lantern_base64urlImage
 import LanternModels.RISCV64.lantern_block_lookupImage
 import LanternModels.RISCV64.lantern_block_scratchImage
@@ -1187,6 +1188,9 @@ import LanternProofs.RISCV64.lantern_app_work_entry.Equal
 import LanternProofs.RISCV64.lantern_append_address_withdrawal.Equal
 import LanternProofs.RISCV64.lantern_append_pending_deposit.Equal
 import LanternProofs.RISCV64.lantern_append_withdrawal.Equal
+import LanternProofs.RISCV64.lantern_apply_withdrawals.Equal
+import LanternProofs.RISCV64.lantern_apply_withdrawals.Program
+import LanternProofs.RISCV64.lantern_apply_withdrawals.Replay
 import LanternProofs.RISCV64.lantern_base64url.Decode
 import LanternProofs.RISCV64.lantern_base64url.Equal
 import LanternProofs.RISCV64.lantern_base64url.Loop

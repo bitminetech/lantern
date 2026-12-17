@@ -860,42 +860,71 @@ SPEC_END get_expected_withdrawals
 
 /* ---------------------------------------------------------------- Applying withdrawals */
 
-/* x19 state, x20 entry, x21 entries left. Gloas: x0 = LANTERN_INVALID_VALIDATOR_INDEX when a builder index names no builder. */
-SPEC_FUNCTION apply_withdrawals
-    ENTER 16
-    mov     x19, x0
-    add     x20, x1, #LIST_FIXED
-    ldr     x21, [x1, #LIST_COUNT]
-1:  cbz     x21, 2f
-.if FORK >= FORK_GLOAS
-    ldr     x9, [x20, #Withdrawal_validator_index]
-    tst     x9, #BUILDER_INDEX_FLAG         /* if is_builder_index(withdrawal.validator_index): */
-    b.eq    11f
-    and     x9, x9, #~BUILDER_INDEX_FLAG    /* builder_index = convert_validator_index_to_builder_index(...) */
-    PART    x10, x11, x19, BeaconState_builders
-    cmp     x9, x11
-    b.hs    6f
-    mov     x11, #Builder__mem
-    madd    x10, x9, x11, x10
-    ldr     x11, [x10, #Builder_balance]    /* balance = saturating_sub(balance, withdrawal.amount) */
-    ldr     x12, [x20, #Withdrawal_amount]
-    subs    x11, x11, x12
-    csel    x11, x11, xzr, hs
-    str     x11, [x10, #Builder_balance]
-    b       12f
-11:
+/* Validate every target before writing any balance. Apply in list order
+ * so repeated targets see the result of the preceding withdrawal. */
+.if (Withdrawal_validator_index != 8) || (Withdrawal_amount != 40) || (LIST_FIXED != 24)
+.error "unexpected withdrawal layout"
 .endif
-    mov     x0, x19
-    add     x1, x20, #Withdrawal_validator_index
-    add     x2, x20, #Withdrawal_amount
-    bl      lantern_decrease_balance
-12: add     x20, x20, #Withdrawal__mem
-    sub     x21, x21, #1
-    b       1b
-2:  mov     x0, #LANTERN_OK
-    LEAVE 16
-6:  mov     x0, #LANTERN_INVALID_VALIDATOR_INDEX
-    LEAVE 16
+.if FORK >= FORK_GLOAS
+.if (Builder__mem != 96) || (Builder_balance != 72) || (BUILDER_INDEX_FLAG != 1 << 40)
+.error "unexpected builder layout"
+.endif
+.endif
+SPEC_LEAF apply_withdrawals
+    ldr     x2, [x1, #LIST_COUNT]
+    cbz     x2, 8f
+    add     x5, x0, #(BeaconState_balances >> 12), lsl #12
+    ldr     x8, [x5, #((BeaconState_balances+8) & 4095)]
+    ldr     x9, [x5, #(BeaconState_balances & 4095)]
+    add     x9, x0, x9
+.if FORK >= FORK_GLOAS
+    add     x5, x0, #(BeaconState_builders >> 12), lsl #12
+    ldr     x12, [x5, #((BeaconState_builders+8) & 4095)]
+    ldr     x11, [x5, #(BeaconState_builders & 4095)]
+    add     x11, x0, x11
+    add     x11, x11, #Builder_balance
+    mov     x10, #BUILDER_INDEX_FLAG
+    mov     x14, #Builder__mem
+.endif
+    mov     x3, x1
+1:  ldr     x6, [x3, #(LIST_FIXED+Withdrawal_validator_index)]
+.if FORK >= FORK_GLOAS
+    and     x7, x6, x10
+    cbnz    x7, 6f
+.endif
+    cmp     x6, x8
+    b.hs    9f
+2:  add     x3, x3, #Withdrawal__mem
+    sub     x2, x2, #1
+    cbnz    x2, 1b
+    ldr     x2, [x1, #LIST_COUNT]
+3:  ldr     x6, [x1, #(LIST_FIXED+Withdrawal_validator_index)]
+.if FORK >= FORK_GLOAS
+    and     x7, x6, x10
+    cbnz    x7, 7f
+.endif
+    add     x6, x9, x6, lsl #3
+4:  ldr     x7, [x6]
+    ldr     x13, [x1, #(LIST_FIXED+Withdrawal_amount)]
+    subs    x7, x7, x13
+    csel    x7, x7, xzr, hs
+    str     x7, [x6]
+    add     x1, x1, #Withdrawal__mem
+    sub     x2, x2, #1
+    cbnz    x2, 3b
+8:  mov     x0, #LANTERN_OK
+    ret
+9:  mov     x0, #LANTERN_INVALID_VALIDATOR_INDEX
+    ret
+.if FORK >= FORK_GLOAS
+6:  sub     x6, x6, x10
+    cmp     x6, x12
+    b.lo    2b
+    b       9b
+7:  sub     x6, x6, x10
+    madd    x6, x6, x14, x11
+    b       4b
+.endif
 SPEC_END apply_withdrawals
 
 SPEC_LEAF update_next_withdrawal_index
@@ -1154,6 +1183,7 @@ SPEC_FUNCTION process_withdrawals
 2:  mov     x0, x19
     add     x1, x23, #16
     bl      lantern_apply_withdrawals
+    CHECK_STATUS x22, 7f, 8f
     mov     x0, x19
     add     x1, x23, #16
     bl      lantern_update_next_withdrawal_index

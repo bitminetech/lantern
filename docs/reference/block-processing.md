@@ -278,7 +278,7 @@ lantern_process_withdrawals(state, config, scratch, result) -> status           
 
 ### Returns
 
-- `LANTERN_OK`: `result` is `LANTERN_VALID`, or `LANTERN_INVALID_WITHDRAWALS` when the payload's withdrawals are not the expected ones. Gloas: `LANTERN_VALID`, or the failed check of a callee.
+- `LANTERN_OK`: `result` is `LANTERN_VALID`, or `LANTERN_INVALID_WITHDRAWALS` when the payload's withdrawals are not the expected ones. A failed index check in `lantern_apply_withdrawals` sets the result to `LANTERN_INVALID_VALIDATOR_INDEX` and skips subsequent updates. Gloas: `LANTERN_VALID`, or the failed check of a callee.
 - `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short. Gloas: also when state.payload_expected_withdrawals has no room for the withdrawals; the state is unchanged.
 
 ### Caller must
@@ -550,16 +550,21 @@ lantern_apply_withdrawals(state, withdrawals) -> status
 
 ### Returns
 
-- `LANTERN_OK`: done.
-- `LANTERN_INVALID_VALIDATOR_INDEX`: gloas only, a builder withdrawal names no builder.
+- `LANTERN_OK` after applying the entire list, including an empty list.
+- `LANTERN_INVALID_VALIDATOR_INDEX` if any validator or builder index is out of range. The state is unchanged, even if earlier indices are valid.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Pass a valid, eight-byte aligned `BeaconState` with in-range PartRefs and a separate, eight-byte aligned packed `Withdrawals` list for the same preset and fork.
+- Place the 48-byte records directly after the 24-byte list header. The count must fit the allocation and the preset limit (4 on minimal, 16 on mainnet). On Gloas the builder array follows the balances.
 
 ### Function does
 
-- Gloas: a withdrawal whose validator index has BUILDER_INDEX_FLAG takes its amount from that builder's balance, at least 0 (saturating_sub).
+Checks every index before the first write. On Gloas, bit 40 selects a builder and is cleared to obtain the builder index. Other withdrawals use the whole validator index. Each amount is subtracted in list order with a floor of zero. Repeated targets use the balance left by earlier withdrawals.
+
+### Effects
+
+The inputs are public. Only the selected balances can change. This function has no callees.
 
 ### Function never
 
@@ -568,7 +573,7 @@ lantern_apply_withdrawals(state, withdrawals) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
@@ -576,6 +581,27 @@ lantern_apply_withdrawals(state, withdrawals) -> status
 - Symbol: `lantern_<fork>_apply_withdrawals` in the object of capella to gloas, with `_` before it on macOS; `lantern_apply_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `withdrawals`.
+
+### Reference
+
+The [contract](../../lean/Reference/LanternReference/ApplyWithdrawals.lean) and [shared proof](../../lean/Proofs/LanternProofs/ApplyWithdrawals.lean) relate the two balance arrays to pinned [ETHLIB applyWithdrawals](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/Withdrawals.lean). They cover successful updates and errors anywhere in the list.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_apply_withdrawals/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_apply_withdrawals/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_apply_withdrawals/Statement.lean) cover both presets from Capella through Gloas.
+- The [linked checker](../../tests/runner/check_apply_withdrawals_linked.py) checks each body and the call from `lantern_process_withdrawals`, including argument setup, target and status handling.
+- The [generator](../../tests/generator/apply_withdrawals.py) supplies 2,120 cases to the [ETHLIB runner](../../tests/runner/apply_withdrawals_reference.sh) and [binary harness](../../tests/runner/apply_withdrawals.c).
+
+### Performance
+
+On Linux x86-64 mainnet Gloas, ten alternating pairs after warmup on AMD EPYC 4345P core 12 gave the following nanoseconds per call using `CLOCK_MONOTONIC_RAW`. Each withdrawal debits one unit from a distinct account. The mixed list alternates validators and builders. The benchmark checks final balances and status.
+
+| Withdrawals | Calls per sample | Previous median (range) | Leaf median (range) |
+|---|---|---|---|
+| Empty | 1,000,000 | 0.839 (0.827–1.485) | 0.781 (0.772–1.172) |
+| 4 validators | 200,000 | 5.633 (5.613–5.651) | 2.725 (2.704–6.074) |
+| 16 validators | 200,000 | 19.697 (19.623–19.767) | 8.814 (8.567–9.713) |
+| 16 mixed | 200,000 | 14.997 (14.978–15.044) | 12.362 (11.619–13.476) |
 
 ## Function `lantern_update_next_withdrawal_index`
 
