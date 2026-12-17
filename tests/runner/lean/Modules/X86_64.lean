@@ -216,6 +216,7 @@ import LanternModels.X86_64.lantern_node_envelope_dropImage
 import LanternModels.X86_64.lantern_node_envelope_eventImage
 import LanternModels.X86_64.lantern_node_envelope_importImage
 import LanternModels.X86_64.lantern_node_envelope_import_eventImage
+import LanternModels.X86_64.lantern_node_envelope_responseImage
 import LanternModels.X86_64.lantern_node_eth1_block_dropImage
 import LanternModels.X86_64.lantern_node_eth1_checkImage
 import LanternModels.X86_64.lantern_node_eth1_check_dueImage
@@ -1264,6 +1265,7 @@ import LanternProofs.X86_64.lantern_node_envelope_drop.Equal
 import LanternProofs.X86_64.lantern_node_envelope_event.Equal
 import LanternProofs.X86_64.lantern_node_envelope_import.Equal
 import LanternProofs.X86_64.lantern_node_envelope_import_event.Equal
+import LanternProofs.X86_64.lantern_node_envelope_response.Equal
 import LanternProofs.X86_64.lantern_node_eth1_block_drop.Equal
 import LanternProofs.X86_64.lantern_node_eth1_check.Body
 import LanternProofs.X86_64.lantern_node_eth1_check.Equal

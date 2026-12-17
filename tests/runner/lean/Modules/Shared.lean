@@ -234,6 +234,7 @@ import LanternReference.NodeEnvelopeDrop
 import LanternReference.NodeEnvelopeEvent
 import LanternReference.NodeEnvelopeImport
 import LanternReference.NodeEnvelopeImportEvent
+import LanternReference.NodeEnvelopeResponse
 import LanternReference.NodeEth1BlockDrop
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckDue

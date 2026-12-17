@@ -11171,9 +11171,61 @@ LOCAL_FUNCTION lantern_node_response
     je      63f
     cmp     $REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_ROOT, %r13
     jne     65f
-    mov     (L + 88)(%rsp), %rdi            # an envelope: it joins its block
+    /* Reuse the consumed header below header_bytes, keeping offsets 40,
+     * 64 and the list pointer live for the common chunk advance. */
+    mov     (L + 88)(%rsp), %rcx
+    mov     8(%rcx), %rax
+    add     %rcx, %rax
+    cmpl    $100, (%rax)
+    jne     977f
+    lea     (100 + 16)(%rax), %rdi
+    call    lantern_node_find_block
+    cmp     $-1, %rax
+    je      977f
+    mov     %rax, (L + 32)(%rsp)
+    mov     %rdx, (L + 96)(%rsp)
+    mov     $1, %eax
+    cmpq    $0, NodeBlock_blobs(%rdx)
+    je      976f
+    mov     %rdx, %rdi
+    NODE_COLUMNS_LOOKUP L, 1
+976:mov     %rax, (L + 24)(%rsp)
+    mov     (L + 96)(%rsp), %rdx
+    mov     NodeBlock_slot(%rdx), %rdi
+    lea     Node_config(%rbx), %rsi
+    NODE_FORK (L + 128)
+    mov     %rax, (L + 16)(%rsp)
+    mov     (L + 96)(%rsp), %rdx
+    mov     NodeBlock_status(%rdx), %rax
+    mov     %rax, L(%rsp)
+    mov     NodeBlock_envelope_status(%rdx), %rax
+    mov     %rax, (L + 8)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 48)(%rsp), %rsi
     call    lantern_node_envelope_response
-    jmp     7f
+    test    %rax, %rax
+    jne     977f
+    cmpq    $0, (L + 48)(%rsp)
+    je      977f
+    mov     (L + 88)(%rsp), %rdi
+    call    lantern_node_put
+    mov     (L + 96)(%rsp), %rdx
+    mov     %rax, NodeBlock_envelope_id(%rdx)
+    mov     (L + 88)(%rsp), %rcx
+    mov     16(%rcx), %rax
+    mov     %rax, NodeBlock_envelope_length(%rdx)
+    mov     Node_time_ms(%rbx), %rax
+    mov     %rax, NodeBlock_envelope_ms(%rdx)
+    movq    $0, Node_envelope_ms(%rbx)
+    mov     (L + 48)(%rsp), %rax
+    mov     %rax, NodeBlock_envelope_status(%rdx)
+    mov     (L + 56)(%rsp), %rax
+    mov     %rax, NodeBlock_data_available(%rdx)
+    test    %rax, %rax
+    je      977f
+    mov     (L + 32)(%rsp), %rdi
+    call    lantern_node_envelope_go
+977:jmp     7f
 65: mov     %rbx, %rdi
     lea     (L + 48)(%rsp), %rsi
     call    lantern_node_new_block
@@ -11869,61 +11921,34 @@ LOCAL_FUNCTION lantern_node_envelope_fetch
 99: LEAVE (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_envelope_fetch
 
-/*
- * The SignedExecutionPayloadEnvelope of a response chunk, its ByteList at rdi (node.md, the envelope
- * fetch): it joins the entry of its beacon_block_root, a block of a gloas slot, not invalid, with
- * its envelope NODE_ENVELOPE_NONE or NODE_ENVELOPE_INVALID; else it is dropped. Its bytes (a
- * BYTES_PUT); data_available 1 when the bid has no commitment or the node holds every sampled
- * column of the root, then lantern_node_envelope_go; else NODE_ENVELOPE_BLOBS. envelope_ms takes
- * 0. r12 the ByteList, r13 the entry, S7 its index.
- */
+/* By-root envelope admission on a matched block. The response loop owns
+ * the byte list, column lookup and publication of the returned pair. */
 LOCAL_FUNCTION lantern_node_envelope_response
-    ENTER NODE_FORK_LOCALS
-    mov     %rdi, %r12
-    mov     8(%r12), %rax                   # its message at 100, the message's beacon_block_root 16 on
-    add     %r12, %rax
-    cmpl    $100, (%rax)
-    jne     9f
-    lea     (100 + 16)(%rax), %rdi
-    call    lantern_node_find_block
-    cmp     $-1, %rax
-    je      9f
-    mov     %rax, S7(%rsp)
-    mov     %rdx, %r13
-    cmpq    $NODE_BLOCK_INVALID, NodeBlock_status(%r13)
-    je      9f
-    mov     NodeBlock_envelope_status(%r13), %rax
-    cmp     $NODE_ENVELOPE_NONE, %rax
-    je      1f
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    xor     %r8d, %r8d
+    mov     $NODE_ENVELOPE_WAITING, %r9d
+    cmp     $NODE_BLOCK_INVALID, %rax
+    cmove   %r8, %r9
+    mov     8(%rdi), %rax
     cmp     $NODE_ENVELOPE_INVALID, %rax
-    jne     9f
-1:  mov     NodeBlock_slot(%r13), %rdi
-    lea     Node_config(%rbx), %rsi
-    NODE_FORK L
-    cmp     $FORK_GLOAS, %rax
-    jb      9f
-    mov     %r12, %rdi
-    call    lantern_node_put
-    mov     %rax, NodeBlock_envelope_id(%r13)
-    mov     16(%r12), %rax
-    mov     %rax, NodeBlock_envelope_length(%r13)
-    mov     Node_time_ms(%rbx), %rax        # when it joined (producePayloadAttestationData)
-    mov     %rax, NodeBlock_envelope_ms(%r13)
-    movq    $0, Node_envelope_ms(%rbx)
-    movq    $NODE_ENVELOPE_WAITING, NodeBlock_envelope_status(%r13)
-    movq    $1, NodeBlock_data_available(%r13)
-    cmpq    $0, NodeBlock_blobs(%r13)
-    je      2f
-    mov     %r13, %rdi                      # the root
-    NODE_COLUMNS_LOOKUP L, 1
+    cmove   %r8, %rax
     test    %rax, %rax
-    jnz     2f
-    movq    $0, NodeBlock_data_available(%r13)
-    movq    $NODE_ENVELOPE_BLOBS, NodeBlock_envelope_status(%r13)
-    jmp     9f
-2:  mov     S7(%rsp), %rdi
-    call    lantern_node_envelope_go
-9:  LEAVE NODE_FORK_LOCALS
+    cmovne  %r8, %r9
+    mov     16(%rdi), %rax
+    cmp     $FORK_GLOAS, %rax
+    cmovb   %r8, %r9
+    mov     24(%rdi), %rcx
+    mov     $NODE_ENVELOPE_BLOBS, %eax
+    test    %r9, %r9
+    cmove   %r8, %rax
+    test    %rcx, %rcx
+    cmove   %rax, %r9
+    cmovne  %r9, %rcx
+    mov     %r9, (%rsi)
+    mov     %rcx, 8(%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_envelope_response
 
 /*

@@ -133,7 +133,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_envelope_gossip`](#function-lantern_node_envelope_gossip): joins a valid envelope from gossip to its block entry.
 - [`lantern_node_envelope_import`](#function-lantern_node_envelope_import): prepares the import of a block's envelope.
 - [`lantern_node_envelope_import_event`](#function-lantern_node_envelope_import_event): encodes an event of a block's imported envelope.
-- [`lantern_node_envelope_response`](#function-lantern_node_envelope_response): joins an envelope of an ExecutionPayloadEnvelopesByRoot response to its block entry.
+- [`lantern_node_envelope_response`](#function-lantern_node_envelope_response): selects the envelope status and availability for a matched by-root response.
 - [`lantern_node_eth1_answer`](#function-lantern_node_eth1_answer): handles the answer of the eth1 call in flight.
 - [`lantern_node_eth1_block_add`](#function-lantern_node_eth1_block_add): adds an Eth1Block to the follower's blocks.
 - [`lantern_node_eth1_block_drop`](#function-lantern_node_eth1_block_drop): drops the lowest of the follower's blocks.
@@ -7033,42 +7033,59 @@ lantern_node_envelope_import_event(topic, view, out) -> status
 
 ## Function `lantern_node_envelope_response`
 
-Joins an envelope of an ExecutionPayloadEnvelopesByRoot response to its block entry.
+Selects the envelope status and availability for a matched by-root response.
 
 ### Signature
 
 ```
-lantern_node_envelope_response(bytes)
+lantern_node_envelope_response(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `bytes` | input | ByteList: the SSZ bytes of a `SignedExecutionPayloadEnvelope` |
+| `view` | input | Four little-endian u64 words containing block status, envelope status, fork number and data availability |
+| `out` | output | Two little-endian u64 words containing the admission status and availability |
+
+### Returns
+
+- Returns `OK` (0) for every query, including ignored responses.
+
+### Caller must
+
+- Lend a public 32-byte readable view and a disjoint exclusively writable 16-byte output, both 8-byte aligned, for the call.
+- For a response, supply the statuses for the matched block and its fork at the block slot. Supply nonzero availability when the bid has no commitments or the node holds every sampled column. The decision is defined for all word values.
 
 ### Function does
 
-- With a message offset of 100: it joins the entry of its `beacon_block_root` when that block's slot is of gloas, the block is not `NODE_BLOCK_INVALID` and its envelope is `NODE_ENVELOPE_NONE` or `NODE_ENVELOPE_INVALID`; else nothing.
-- A `NODE_ACT_BYTES_PUT` of the bytes as `envelope_id`, their count as `envelope_length`, `NODE_ENVELOPE_WAITING`, and `envelope_ms` 0.
-- `data_available` 1 and lantern_node_envelope_go when the bid has no commitment or the node holds every column it samples of the root; else `data_available` 0 and `NODE_ENVELOPE_BLOBS`.
+- Accept a response only if the block is not invalid, the envelope status is `NODE_ENVELOPE_NONE` or `NODE_ENVELOPE_INVALID` and the fork number is at least Gloas.
+- Write `NODE_ENVELOPE_WAITING` and one for an accepted response with available data. Write `NODE_ENVELOPE_BLOBS` and zero for an accepted response with missing data. Write two zero words otherwise.
 
 ### Function never
 
-- Makes an OS call.
+- Reads previous output, changes the input or node, retains an address, calls another function or stores envelope bytes.
+
+### Effects
+
+- Writes both words without OS or resource effects.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 128 bytes on ARM64, 160 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
+- Takes 24 instructions on x86-64, 23 on ARM64 and 24 on RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_envelope_response`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `bytes`.
+- L0, local to the core object. The section 6 argument order is `view`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodeEnvelopeResponse.ref` uses ETHLIB little-endian words. The theorem `available` relates the numeric fork bound to ETHLIB's Gloas lower bound for execution payload envelopes.
+
+### Proofs
+
+- The `equal` statements cover admission for the matched block on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_envelope_response/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_envelope_response/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_envelope_response/Statement.lean). Linked checks bind the caller's lookup, status guard and publication sequence.
 
 ## Function `lantern_node_eth1_answer`
 
@@ -11479,6 +11496,9 @@ lantern_node_response(entry) -> flag
 | `entry` | state | the `NodeStream` |
 
 ### Function does
+
+- For a by-root envelope response, check the chunk size and message offset 100, then match the root at offset 116. Ignore unmatched roots. For a bid with commitments use [lantern_node_columns_held](#function-lantern_node_columns_held) to determine availability, otherwise supply one.
+- Pass both statuses, the fork at the block slot and availability to [lantern_node_envelope_response](#function-lantern_node_envelope_response). Check for success and a nonzero admission status before retaining the bytes and recording their ID, count and join time. Reset the fetch timer, publish the returned pair and call [lantern_node_envelope_go](#function-lantern_node_envelope_go) with the saved block index only if available.
 
 - Reads each complete chunk: a Status goes to the peer's entry; a block becomes a NodeBlock in `NODE_BLOCK_HASHING`, a BYTES_PUT of its bytes and a SYNC_BLOCK work of its root.
 - A block of the sync's stream moves `sync_got` past its slot.

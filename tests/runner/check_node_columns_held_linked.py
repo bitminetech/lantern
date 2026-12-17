@@ -22,7 +22,7 @@ LAYOUT = {
     "lantern_node_lacks_sidecars": (104, 176, "717186e8"),
     "lantern_node_blob_added": (40, 48, "797106f0"),
     "lantern_node_sidecar_retry": (120, 192, "317186f0"),
-    "lantern_node_envelope_response": (56, 128, "357186e0"),
+    "lantern_node_response": (184, 208, "557186f8"),
 }
 CALLS = {name: (LOOKUP,) for name in LAYOUT}
 
@@ -52,7 +52,10 @@ def wrapper(raw, name, isa):
     if isa == "x86_64":
         tmp = 0 if short else 48 if retry else 32
         frame = b"" if short else bytes.fromhex("53554154415541564157")
-        frame += bytes.fromhex("4883ec") + bytes([x86])
+        if x86 > 127:
+            frame += bytes.fromhex("4881ec") + slot.u32(x86)
+        else:
+            frame += bytes.fromhex("4883ec") + bytes([x86])
         before = bytes.fromhex("4889fe 488bbb00010000 4801df 488d9300010000") + slot.x86_stack(0x8d, 1, tmp)
         after = slot.x86_stack(0x8b, 9, tmp) + slot.x86_stack(0x8b, 6, tmp + 8)
         after += bytes.fromhex("4c094c2420 4809742428" if retry else "4c89c8 4809f0 0f94c0 0fb6c0")

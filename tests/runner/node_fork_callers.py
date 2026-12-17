@@ -32,7 +32,7 @@ CALLERS = {
     "lantern_node_status_refresh": (1, (192, 264), (240, 272), (160, 288)),
     "lantern_node_sidecar_retry": (1, (96, 168), (160, 192), (64, 192)),
     "lantern_node_envelope_fetch": (2, (96, 168), (160, 192), (64, 192)),
-    "lantern_node_envelope_response": (1, (32, 104), (96, 128), (32, 160)),
+    "lantern_node_response": (1, (160, 232), (176, 208), (80, 208)),
     "lantern_node_sync": (2, (192, 264), (256, 288), (160, 288)),
     "lantern_node_notice": (1, (176, 248), (256, 288), (144, 272)),
     "lantern_node_block_entry": (1, (48, 120), (112, 144), (16, 144)),
