@@ -5086,39 +5086,56 @@ LOCAL_FUNCTION lantern_node_lacks_sidecars
     LEAVE (NODE_FORK_LOCALS + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_lacks_sidecars
 
-/*
- * The block of index x0, from the network, waits for its blobs or columns: NODE_BLOCK_BLOBS
- * while it needs sidecars the node does not hold; else data_available 1, NODE_BLOCK_WAITING and
- * its import. Deneb and electra: it needs blobs when its blob count is 1 to the fork's limit and
- * NODE_BLOB_MAX and its epoch is in the blob window. Fulu: it needs columns when its blob count is
- * above 0 and its epoch is in the column window. Gloas: its block needs none; its envelope does.
- * x21 the index, x22 the entry, x25 the count.
- */
+/* The fork and missing-sidecar flag determine the block's next status
+ * and availability. Gloas blocks defer the sidecar check to the envelope. */
 LOCAL_FUNCTION lantern_node_await
-    ENTER NODE_FORK_LOCALS
-    mov     x21, x0
-    PART    x22, x9, x19, Node_blocks
-    mov     x9, #NodeBlock__mem
-    madd    x22, x21, x9, x22
-    ldr     x0, [x22, #NodeBlock_slot]
-    add     x1, x19, #Node_config
-    NODE_FORK L
-    cmp     x0, #FORK_GLOAS
-    b.hs    5f
-    mov     x0, x22
-    bl      lantern_node_lacks_sidecars
-    cbz     x0, 5f
-    mov     x9, #NODE_BLOCK_BLOBS
-    str     x9, [x22, #NodeBlock_status]
-    LEAVE NODE_FORK_LOCALS
-5:  mov     x9, #1
-    str     x9, [x22, #NodeBlock_data_available]
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    cmp     x9, #FORK_GLOAS
+    csel    x10, x10, xzr, lo
+    mov     x11, #NODE_BLOCK_BLOBS
     mov     x9, #NODE_BLOCK_WAITING
-    str     x9, [x22, #NodeBlock_status]
-    mov     x0, x21
-    bl      lantern_node_try_import
-    LEAVE NODE_FORK_LOCALS
+    cmp     x10, #0
+    csel    x11, x9, x11, eq
+    csel    x9, x9, xzr, eq
+    str     x11, [x1]
+    str     x9, [x1, #8]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_await
+
+/* Resolve the block, reuse the fork scratch after the lookup, and import
+ * only after a successful transition to the available state. */
+.macro NODE_AWAIT off
+    str     x0, [sp, #(\off + 24)]
+    ldr     x2, [x19, #Node_blocks]
+    add     x2, x19, x2
+    mov     x9, #NodeBlock__mem
+    madd    x2, x0, x9, x2
+    ldr     x0, [x2, #NodeBlock_slot]
+    add     x1, x19, #Node_config
+    NODE_FORK \off
+    str     x0, [sp, #\off]
+    str     xzr, [sp, #(\off + 8)]
+    cmp     x0, #FORK_GLOAS
+    b.hs    6975f
+    mov     x0, x2
+    bl      lantern_node_lacks_sidecars
+    str     x0, [sp, #(\off + 8)]
+6975:
+    add     x0, sp, #\off
+    ldr     x1, [sp, #(\off + 16)]
+    add     x1, x1, #NodeBlock_status
+    bl      lantern_node_await
+    cbnz    x0, 6976f
+    ldr     x9, [sp, #(\off + 16)]
+    ldr     x9, [x9, #NodeBlock_data_available]
+    cbz     x9, 6976f
+    ldr     x0, [sp, #(\off + 24)]
+    bl      lantern_node_try_import
+6976:
+.endm
 
 /*
  * The engine call in flight failed: an engine_newPayload's block takes NODE_BLOCK_PAYLOAD with
@@ -5636,7 +5653,7 @@ LOCAL_FUNCTION lantern_node_blob_added
     ldr     x9, [x1, #NodeBlock_status]
     cmp     x9, #NODE_BLOCK_BLOBS
     b.ne    1f
-    bl      lantern_node_await
+    NODE_AWAIT 16
     b       9f
 1:  ldr     x9, [x1, #NodeBlock_envelope_status]
     cmp     x9, #NODE_ENVELOPE_BLOBS
@@ -6416,7 +6433,7 @@ LOCAL_FUNCTION lantern_node_event
     mov     x0, x22
     bl      lantern_node_drop_message
     ldr     x0, [sp, #(L + 40)]
-    bl      lantern_node_await
+    NODE_AWAIT (L + (48 + NODE_CURRENT_SLOT_BYTES))
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 642: cmp    x9, #GOSSIP_EXECUTION_PAYLOAD      /* a valid envelope: to its block's entry */
     b.ne    644f
@@ -6513,7 +6530,7 @@ LOCAL_FUNCTION lantern_node_event
     str     x9, [x22, #NodeBlock_blobs]
     str     xzr, [x22, #NodeBlock_data_available]
     ldr     x0, [sp, #(L + 40)]
-    bl      lantern_node_await
+    NODE_AWAIT (L + (48 + NODE_CURRENT_SLOT_BYTES))
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 76: mov     x9, #NODE_BLOCK_INVALID            /* not a block, or a known root: invalid, its bytes go */
     str     x9, [x22, #NodeBlock_status]

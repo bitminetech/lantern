@@ -5596,37 +5596,58 @@ LOCAL_FUNCTION lantern_node_lacks_sidecars
     LEAVE (NODE_FORK_LOCALS + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_lacks_sidecars
 
-/*
- * The block of index rdi, from the network, waits for its blobs or columns: NODE_BLOCK_BLOBS
- * while it needs sidecars the node does not hold; else data_available 1, NODE_BLOCK_WAITING and
- * its import. Deneb and electra: it needs blobs when its blob count is 1 to the fork's limit and
- * NODE_BLOB_MAX and its epoch is in the blob window. Fulu: it needs columns when its blob count is
- * above 0 and its epoch is in the column window. Gloas: its block needs none; its envelope does.
- * r12 the index, r13 the entry, S7 the count, S8 the window's first epoch.
- */
+/* The fork and missing-sidecar flag determine the block's next status
+ * and availability. Gloas blocks defer the sidecar check to the envelope. */
 LOCAL_FUNCTION lantern_node_await
-    ENTER NODE_FORK_LOCALS
-    mov     %rdi, %r12
-    PART    %r13, %rax, %rbx, Node_blocks
-    imul    $NodeBlock__mem, %r12, %rax
-    add     %rax, %r13
-    mov     NodeBlock_slot(%r13), %rdi
-    lea     Node_config(%rbx), %rsi
-    NODE_FORK L
-    cmp     $FORK_GLOAS, %rax
-    jae     5f
-    mov     %r13, %rdi
-    call    lantern_node_lacks_sidecars
-    test    %rax, %rax
-    jz      5f
-    movq    $NODE_BLOCK_BLOBS, NodeBlock_status(%r13)
-    LEAVE NODE_FORK_LOCALS
-5:  movq    $1, NodeBlock_data_available(%r13)
-    movq    $NODE_BLOCK_WAITING, NodeBlock_status(%r13)
-    mov     %r12, %rdi
-    call    lantern_node_try_import
-    LEAVE NODE_FORK_LOCALS
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    xor     %r8d, %r8d
+    sub     $FORK_GLOAS, %rax
+    cmovae  %r8, %rcx
+    test    %rcx, %rcx
+    mov     $NODE_BLOCK_WAITING, %eax
+    mov     $NODE_BLOCK_BLOBS, %r9d
+    cmove   %rax, %r9
+    cmovne  %r8, %rax
+    mov     %r9, (%rsi)
+    mov     %rax, 8(%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_await
+
+/* Resolve the block, reuse the fork scratch after the lookup, and import
+ * only after a successful transition to the available state. */
+.macro NODE_AWAIT off
+    mov     %rdi, (\off - 16)(%rsp)
+    imul    $NodeBlock__mem, %rdi, %rdx
+    add     Node_blocks(%rbx), %rdx
+    add     %rbx, %rdx
+    mov     %rdx, (\off - 8)(%rsp)
+    mov     NodeBlock_slot(%rdx), %rdi
+    lea     Node_config(%rbx), %rsi
+    NODE_FORK \off
+    mov     %rax, \off(%rsp)
+    movq    $0, (\off + 8)(%rsp)
+    cmp     $FORK_GLOAS, %rax
+    jae     6975f
+    mov     (\off - 8)(%rsp), %rdi
+    call    lantern_node_lacks_sidecars
+    mov     %rax, (\off + 8)(%rsp)
+6975:
+    lea     \off(%rsp), %rdi
+    mov     (\off - 8)(%rsp), %rsi
+    add     $NodeBlock_status, %rsi
+    call    lantern_node_await
+    test    %rax, %rax
+    jnz     6976f
+    mov     (\off - 8)(%rsp), %rdx
+    cmpq    $0, NodeBlock_data_available(%rdx)
+    je      6976f
+    mov     (\off - 16)(%rsp), %rdi
+    call    lantern_node_try_import
+6976:
+.endm
 
 /*
  * A blob of the root at rdi became NODE_BLOB_VALID: the block of that root in NODE_BLOCK_BLOBS waits
@@ -5643,7 +5664,7 @@ LOCAL_FUNCTION lantern_node_blob_added
     cmpq    $NODE_BLOCK_BLOBS, NodeBlock_status(%rdx)
     jne     1f
     mov     %rax, %rdi
-    call    lantern_node_await
+    NODE_AWAIT 16
     jmp     9f
 1:  cmpq    $NODE_ENVELOPE_BLOBS, NodeBlock_envelope_status(%rdx)
     jne     9f
@@ -6424,7 +6445,7 @@ LOCAL_FUNCTION lantern_node_event
     mov     %r13, %rdi
     call    lantern_node_drop_message
     mov     (L + 40)(%rsp), %rdi
-    call    lantern_node_await
+    NODE_AWAIT (L + (48 + NODE_CURRENT_SLOT_BYTES))
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 642: cmpq   $GOSSIP_EXECUTION_PAYLOAD, NodeMessage_topic(%r13)  # a valid envelope: to its block's entry
     jne     644f
@@ -6521,7 +6542,7 @@ LOCAL_FUNCTION lantern_node_event
     mov     %rax, NodeBlock_blobs(%r13)
     movq    $0, NodeBlock_data_available(%r13)
     mov     (L + 40)(%rsp), %rdi
-    call    lantern_node_await
+    NODE_AWAIT (L + (48 + NODE_CURRENT_SLOT_BYTES))
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 76: movq    $NODE_BLOCK_INVALID, NodeBlock_status(%r13)     # not a block, or a known root: invalid, its bytes go
     mov     $NODE_ACT_BYTES_FREE, %edi

@@ -85,7 +85,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_archive_state`](#function-lantern_node_archive_state): the BeaconState of an archive record's SSZ bytes.
 - [`lantern_node_attnets`](#function-lantern_node_attnets): the attestation subnets of the node at an epoch.
 - [`lantern_node_attnets_set`](#function-lantern_node_attnets_set): sets the node's attestation subnets of an epoch.
-- [`lantern_node_await`](#function-lantern_node_await): makes a block from the network wait for its blobs or columns.
+- [`lantern_node_await`](#function-lantern_node_await): sets the waiting status and availability of a network block.
 - [`lantern_node_backfill_ask`](#function-lantern_node_backfill_ask): sends the backfill's next BeaconBlocksByRange.
 - [`lantern_node_backfill_link`](#function-lantern_node_backfill_link): joins the backfill's blocks to the Db.
 - [`lantern_node_blob_added`](#function-lantern_node_blob_added): lets a block wait again for its blobs.
@@ -4794,41 +4794,58 @@ lantern_node_attnets_set(requested, current, seq) -> status
 
 ## Function `lantern_node_await`
 
-Makes a block from the network wait for its blobs or columns.
+Sets the waiting status and availability of a network block.
 
 ### Signature
 
 ```
-lantern_node_await(index)
+lantern_node_await(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `index` | input | u64 in a register: the block's index |
+| `view` | input | Two little-endian u64 words holding the fork number and the missing-sidecar flag |
+| `out` | output | Two little-endian u64 words for `NodeBlock.status` and `NodeBlock.data_available` |
+
+### Returns
+
+- Returns `OK` (0) for every input.
+
+### Caller must
+
+- Lend two disjoint 16-byte ranges aligned to 8 bytes for the duration of the call.
+- Make `view` readable and `out` writable. The values are public.
 
 ### Function does
 
-- `NODE_BLOCK_BLOBS` while it needs sidecars the node does not hold; else `data_available` 1, `NODE_BLOCK_WAITING`, and its import.
-- Deneb and electra: it needs blobs when its blob count is 1 to the fork's limit and `NODE_BLOB_MAX`, and its epoch is in the blob window.
-- Fulu: it needs columns when its blob count is above 0 and its epoch is in the column window.
+- Before Gloas (fork number below 7), write `NODE_BLOCK_BLOBS` (6) and 0 for a nonzero missing-sidecar flag.
+- Otherwise write `NODE_BLOCK_WAITING` (1) and 1. From Gloas onward the envelope handles missing sidecars.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the old output, changes the input, calls another function or keeps a pointer.
+
+### Effects
+
+- Writes exactly the two output words. No OS effects.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Uses 8 stack bytes on x86-64 including the return address and none on ARM64 or RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_await`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `index`.
+- L0, local to the core object. The section 6 argument order is `view`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodeAwait.ref` decodes both words with the pinned ETHLIB byte conversion and uses the fork number of ETHLIB's Glamsterdam.
+
+### Proofs
+
+- `Lantern.<ISA>.lantern_node_await.equal` covers the transition. The linked checks bind the fork, sidecar and import calls in both callers. Their implementations are outside this proof.
 
 ## Function `lantern_node_backfill_ask`
 
@@ -4910,6 +4927,9 @@ lantern_node_blob_added(root)
 | `root` | input | Bytes32 |
 
 ### Function does
+
+- For a network block awaiting availability, select the block by index and look up the fork at its slot. Before Gloas, check for missing sidecars. Deneb and Electra require blobs inside the blob window for counts from 1 through both the fork limit and `NODE_BLOB_MAX`. Fulu requires columns inside the column window for a nonzero blob count.
+- Pass the fork and missing-sidecar flag to [lantern_node_await](#function-lantern_node_await) with the block's status and availability words as output. Call [lantern_node_try_import](#function-lantern_node_try_import) with the saved index only on success with available data.
 
 - A blob of `root` became `NODE_BLOB_VALID`: the block of that root in `NODE_BLOCK_BLOBS` waits for its blobs again.
 - Gloas: a block of that root whose envelope is in `NODE_ENVELOPE_BLOBS`, when the node holds every column it samples of the root (lantern_node_columns_held): `data_available` 1, the envelope `NODE_ENVELOPE_WAITING`, then lantern_node_envelope_go.
@@ -7445,6 +7465,9 @@ lantern_node_event(event)
 | `event` | input | `NodeEvent` |
 
 ### Function does
+
+- For a network block awaiting availability, select the block by index and look up the fork at its slot. Before Gloas, check for missing sidecars. Deneb and Electra require blobs inside the blob window for counts from 1 through both the fork limit and `NODE_BLOB_MAX`. Fulu requires columns inside the column window for a nonzero blob count.
+- Pass the fork and missing-sidecar flag to [lantern_node_await](#function-lantern_node_await) with the block's status and availability words as output. Call [lantern_node_try_import](#function-lantern_node_try_import) with the saved index only on success with available data.
 
 - For a failed getPayload check the API target index before selecting its entry. Call [lantern_node_produce_fail_at](#function-lantern_node_produce_fail_at) and, on success with a nonzero HTTP code, pass the same entry and code to lantern_node_produce_fail.
 

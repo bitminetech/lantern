@@ -5757,40 +5757,61 @@ LOCAL_FUNCTION lantern_node_lacks_sidecars
     LEAVE (NODE_FORK_LOCALS + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_lacks_sidecars
 
-/*
- * The block of index a0, from the network, waits for its blobs or columns: NODE_BLOCK_BLOBS
- * while it needs sidecars the node does not hold; else data_available 1, NODE_BLOCK_WAITING and
- * its import. Deneb and electra: it needs blobs when its blob count is 1 to the fork's limit and
- * NODE_BLOB_MAX and its epoch is in the blob window. Fulu: it needs columns when its blob count is
- * above 0 and its epoch is in the column window. Gloas: its block needs none; its envelope does.
- * s3 the index, s4 the entry, s7 the count.
- */
+/* The fork and missing-sidecar flag determine the block's next status
+ * and availability. Gloas blocks defer the sidecar check to the envelope. */
 LOCAL_FUNCTION lantern_node_await
-    ENTER NODE_FORK_LOCALS
-    mv      s3, a0
-    PART    s4, t0, s1, Node_blocks
-    li      t0, NodeBlock__mem
-    mul     t0, s3, t0
-    add     s4, s4, t0
-    ld      a0, NodeBlock_slot(s4)
-    addi    a1, s1, Node_config
-    NODE_FORK L
-    li      t0, FORK_GLOAS
-    bgeu    a0, t0, 5f
-    mv      a0, s4
-    call    lantern_node_lacks_sidecars
-    beqz    a0, 5f
-    li      t0, NODE_BLOCK_BLOBS
-    sd      t0, NodeBlock_status(s4)
-    LEAVE NODE_FORK_LOCALS
-5:  li      t0, 1
-    sd      t0, NodeBlock_data_available(s4)
-    li      t0, NODE_BLOCK_WAITING
-    sd      t0, NodeBlock_status(s4)
-    mv      a0, s3
-    call    lantern_node_try_import
-    LEAVE NODE_FORK_LOCALS
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    sltiu   t0, t0, FORK_GLOAS
+    sltu    t1, zero, t1
+    and     t0, t0, t1
+    sltiu   t1, t0, 1
+    sub     t0, zero, t0
+    li      t2, (NODE_BLOCK_BLOBS - NODE_BLOCK_WAITING)
+    and     t0, t0, t2
+    addi    t0, t0, NODE_BLOCK_WAITING
+    sd      t0, 0(a1)
+    sd      t1, 8(a1)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_node_await
+
+/* Resolve the block, reuse the fork scratch after the lookup, and import
+ * only after a successful transition to the available state. */
+.macro NODE_AWAIT off
+    sd      a0, (\off + 24)(sp)
+    ld      a2, Node_blocks(s1)
+    add     a2, a2, s1
+    li      t0, NodeBlock__mem
+    mul     t0, a0, t0
+    add     a2, a2, t0
+    ld      a0, NodeBlock_slot(a2)
+    addi    a1, s1, Node_config
+    NODE_FORK \off
+    sd      a0, \off(sp)
+    sd      zero, (\off + 8)(sp)
+    li      t0, FORK_GLOAS
+    bgeu    a0, t0, 6975f
+    mv      a0, a2
+    call    lantern_node_lacks_sidecars
+    sd      a0, (\off + 8)(sp)
+6975:
+    addi    a0, sp, \off
+    ld      a1, (\off + 16)(sp)
+    addi    a1, a1, NodeBlock_status
+    call    lantern_node_await
+    bnez    a0, 6976f
+    ld      t0, (\off + 16)(sp)
+    ld      t0, NodeBlock_data_available(t0)
+    beqz    t0, 6976f
+    ld      a0, (\off + 24)(sp)
+    call    lantern_node_try_import
+6976:
+.endm
 
 /*
  * A blob of the root at a0 became NODE_BLOB_VALID: the block of that root in NODE_BLOCK_BLOBS waits
@@ -5807,7 +5828,7 @@ LOCAL_FUNCTION lantern_node_blob_added
     ld      t0, NodeBlock_status(a1)
     li      t1, NODE_BLOCK_BLOBS
     bne     t0, t1, 1f
-    call    lantern_node_await
+    NODE_AWAIT 0
     j       9f
 1:  ld      t0, NodeBlock_envelope_status(a1)
     li      t1, NODE_ENVELOPE_BLOBS
@@ -6593,7 +6614,7 @@ LOCAL_FUNCTION lantern_node_event
     mv      a0, s4
     call    lantern_node_drop_message
     ld      a0, (L + 40)(sp)
-    call    lantern_node_await
+    NODE_AWAIT (L + (48 + NODE_CURRENT_SLOT_BYTES))
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 642: li     t1, GOSSIP_EXECUTION_PAYLOAD    # a valid envelope: to its block's entry
     bne     t0, t1, 644f
@@ -6689,7 +6710,7 @@ LOCAL_FUNCTION lantern_node_event
     sd      t0, NodeBlock_blobs(s4)
     sd      zero, NodeBlock_data_available(s4)
     ld      a0, (L + 40)(sp)
-    call    lantern_node_await
+    NODE_AWAIT (L + (48 + NODE_CURRENT_SLOT_BYTES))
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 76: li      t0, NODE_BLOCK_INVALID          # not a block, or a known root: invalid, its bytes go
     sd      t0, NodeBlock_status(s4)

@@ -512,6 +512,8 @@ import Registered.RISCV64.lantern_node_serve_slot.Statement
 import Registered.RISCV64.lantern_node_serve_slot.Axioms
 import Registered.RISCV64.lantern_node_serve.Statement
 import Registered.RISCV64.lantern_node_serve.Axioms
+import Registered.RISCV64.lantern_node_await.Statement
+import Registered.RISCV64.lantern_node_await.Axioms
 import Registered.RISCV64.lantern_seen_init.Statement
 import Registered.RISCV64.lantern_seen_init.Axioms
 import Registered.RISCV64.lantern_db_init.Statement
