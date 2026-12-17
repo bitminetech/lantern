@@ -319,6 +319,7 @@ import LanternReference.SettleBuilderPayment
 import LanternReference.Sha256At
 import LanternReference.Sha256Short
 import LanternReference.ShouldBuildOnFull
+import LanternReference.ShouldExtendPayload
 import LanternReference.SidecarCall
 import LanternReference.SidecarTime
 import LanternReference.SrClean
@@ -415,6 +416,7 @@ import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SetOrAppendList
 import LanternProofs.SettleBuilderPayment
 import LanternProofs.ShouldBuildOnFull
+import LanternProofs.ShouldExtendPayload
 import LanternProofs.SidecarTime.Arithmetic
 import LanternProofs.SmokeCheck
 import LanternProofs.StorePayloadStatus

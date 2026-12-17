@@ -2219,7 +2219,8 @@ lantern_head(store, scratch) -> (status, head, payload_status)
 
 - `LANTERN_OK`: the second value is the head node; gloas: the third is its payload status.
 - `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
-- `LANTERN_INVALID_OVERFLOW`: a weight leaves the u64 range on the way to the head.
+- `LANTERN_INVALID_OVERFLOW` if a weight or a checked successor overflows.
+- `LANTERN_INVALID_UNKNOWN_BLOCK` if a required block lookup fails.
 
 ### Caller must
 
@@ -2228,7 +2229,7 @@ lantern_head(store, scratch) -> (status, head, payload_status)
 ### Function does
 
 - Walks from the justified node to the child of most weight, ties broken by the larger root, as get_head does.
-- Gloas: walks the pending, empty and full nodes as lantern_get_head describes.
+- Gloas walks the pending, empty and full nodes as lantern_get_head describes. For a full previous-slot candidate it supplies the [extension query](#function-lantern_should_extend_payload). It checks both affirmative votes for a verified payload and looks up a nonzero boost root only if those votes do not both pass. An unknown block at this lookup propagates as `LANTERN_INVALID_UNKNOWN_BLOCK`. The tiebreaker is twice the answer.
 
 ### Function never
 
@@ -2237,7 +2238,7 @@ lantern_head(store, scratch) -> (status, head, payload_status)
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V; gloas: 128 bytes on each.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V; Gloas uses 384 bytes on each including 256 bytes for vote, boost lookup and decision storage.
 
 ### ABI
 
@@ -2530,46 +2531,77 @@ The interface revision adds a fixed query and answer to caller stack storage. Th
 
 ## Function `lantern_should_extend_payload`
 
-should_extend_payload of a node, for get_payload_status_tiebreaker.
+Gloas extension decision for a resolved node in the previous slot. The [EthLib operation](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/ForkChoice/PayloadVotes.lean) is `Store.shouldExtendPayload`.
 
 ### Signature
 
 ```
-lantern_should_extend_payload(store, node) -> (status, answer)
+lantern_should_extend_payload(query, answer) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `store` | input | [`Store`](#type-store) |
-| `node` | input | u64 in a register: the index of a ForkChoiceNode |
+| `query` | input | Five little-endian u64 words in order, verified, timely, available, boosted child and full parent |
+| `answer` | output | u64 flag |
+
+### Caller must
+
+- Supply a stable 40-byte query and an exclusive disjoint writable eight-byte answer. Align both to eight bytes and keep both extents in address space. The initial answer bytes are arbitrary.
+- Supply Boolean words encoded as 0 or 1. Resolve the block and check that its slot plus one is the current slot. Pass whether its payload is verified.
+- For a verified payload, supply both affirmative [payload vote](#function-lantern_payload_vote) results. Unless both pass, resolve any nonzero proposer boost root. Set boosted child if there is a boosted block whose parent root is the query root. In that case pass whether its parent node is full. Ignored flags can take either value.
+- Handle store lookup and slot errors before the call. In particular, [head](#function-lantern_head) reports an unknown boosted block only when its lookup is needed.
+- Establish the core entry, return, stack and image conditions. All query fields and addresses are public.
 
 ### Returns
 
-- `LANTERN_OK`: the second value is 1 when the full node should be extended, else 0.
-- `LANTERN_INVALID_UNKNOWN_BLOCK`: the boosted block is not in the store.
+- `LANTERN_OK`.
 
 ### Function does
 
-- 0 when the payload is not verified; 1 when it is timely and available (lantern_payload_vote), when there is no proposer boost root, when the boosted block's parent is not the node, or when the boosted block's parent node is full (is_parent_node_full).
+- Writes 1 exactly when the payload is verified and at least one of the following holds. Both votes pass, no boosted block builds on this block, or the boosted child builds on its full node. Otherwise writes 0.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Reads the old answer, modifies the query or writes outside the answer.
+- Calls another function or the OS, or retains a pointer.
 
 ### Limits
 
-- Stack of its own: 288 bytes on x86-64 (return address included), 288 bytes on ARM64, 288 bytes on RISC-V.
+The stack bound is eight bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_should_extend_payload`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Argument order: `store`, `node`.
+The local L0 symbol `lantern_should_extend_payload` uses the core pointer arguments `query`, `answer` in that order and returns a status.
+
+### Reference
+
+The [reference and agreement theorem](../../lean/Reference/LanternReference/ShouldExtendPayload.lean) cover Gloas before the Heze inclusion-list check. For a known previous-slot block, `agrees` proves equivalence to EthLib's `Store.shouldExtendPayload` from the verified flag, the vote lookups and the required proposer boost facts. The caller establishes those facts and handles lookup errors.
+
+### Proofs
+
+- The `equal` proofs cover the status and answer, the core ABI, effects, memory accesses and a bound of 10 modeled instructions on x86-64 or 13 on ARM64 and RISC-V. The statements include non-vacuity and public memory and control traces for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_should_extend_payload/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_should_extend_payload/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_should_extend_payload/Statement.lean).
+- The [linked checker](../../tests/runner/check_should_extend_payload_linked.py) binds the body, argument addresses, transfer, status check and result load in the Gloas head walk. The [vote](../../tests/runner/check_payload_vote_linked.py) and [block lookup](../../tests/runner/check_find_node_linked.py) checks cover the calls that now supply the query. The caller's semantic proof is separate.
+- The loader preserves the checked code and placements. The scalar Sail execution uses its modeled RAM window. The harness checks x87 control and ARM64 FPCR outside the modeled state. The traces make no physical timing claim.
+
+### Test vectors
+
+The [generator](../../tests/generator/should_extend_payload.py) enumerates all 32 flag combinations, including ignored values. The [Lean runner](../../tests/runner/lean/ShouldExtendPayloadVectors.lean) checks the outcomes. The [ABI harness](../../tests/runner/should_extend_payload.c) places both arguments at both page edges and at interior offsets and checks the entire output page.
+
+### Performance
+
+The interface revision moves the vote and boost queries into the Gloas head walk. The head frame grows from 128 to 384 bytes on each ISA and the decision no longer allocates a 288-byte frame. The table reports median nanoseconds per head walk and observed ranges for 12 warmed pairs with alternating order, 100,000 calls per sample on Linux x86-64 core 12. The mainnet scalar fixture uses one previous-slot node and no validators. Synthetic boost and parent fields exercise the listed comparisons and error path. Both linked versions returned the same status, node and payload status on success and the same error on the failed lookup.
+
+| Case | Previous interface | Pointer and status interface |
+|---|---|---|
+| Unverified, no full candidate | 12.764 (12.250–12.906) | 12.780 (12.550–42.212) |
+| No votes or boost | 36.875 (36.657–38.022) | 37.437 (37.137–38.802) |
+| Both votes pass, unknown boost | 39.688 (39.622–39.796) | 40.076 (39.947–40.182) |
+| Boost with a different parent | 42.953 (42.570–43.283) | 41.670 (41.297–41.877) |
+| Boost with empty parent | 42.706 (42.486–42.873) | 42.982 (42.746–43.183) |
+| Boost with full parent | 43.178 (42.692–43.377) | 42.389 (41.998–42.837) |
+| Missing required boost | 41.880 (41.502–42.111) | 40.025 (39.586–40.248) |
 
 ## Function `lantern_u256_lo`
 

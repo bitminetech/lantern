@@ -18,7 +18,7 @@ from check_seen_size_linked import archive_object
 from check_sha256_short_linked import symbol_addresses
 
 
-EXTEND = "lantern_should_extend_payload"
+EXTEND = "lantern_head"
 DECISION_CALLERS = ("lantern_gloas_node_build_on_full", "lantern_is_bid_compatible_with_head")
 CALLERS = {"lantern_payload_vote": (EXTEND, *DECISION_CALLERS)}
 
@@ -46,7 +46,7 @@ def wrapper(isa, preset, caller, which):
 
     if isa == "x86_64":
         base = 32
-        start = hx("4889ef" if yes else "488bbc2410010000")
+        start = hx("488bbc2410010000")
         args = hx("488d7c24") + bytes([base]) + hx("488db424") + word(base+184)
         reload = hx("488b8424") + word(base+184)
         masks = [hx("48b8") + struct.pack("<Q", (2**64-1)//z) for z in (3, 5, 17, 257)]
@@ -55,7 +55,7 @@ def wrapper(isa, preset, caller, which):
         threshold = hx("48c7c0") + word(4*length)
     elif isa == "arm64":
         base = 96
-        start = hx("e00314aa" if yes else "e0ab40f9")
+        start = hx("e0ab40f9")
         args = word(0x910003e0 | base << 10) + word(0x910003e1 | (base+184) << 10)
         reload = word(0xf94003e0 | (base+184) << 7)
         masks = [hx(s) for s in ("e9f300b2", "e9e700b2", "e9cf00b2", "e99f00b2")]
@@ -64,7 +64,7 @@ def wrapper(isa, preset, caller, which):
         threshold = word(0xd2800009 | length << 7)
     else:
         base = 0
-        start = hx("4a85" if yes else "4e75")
+        start = hx("4e75")
         args = hx("0a852c19")
         reload = hx("6a75")
         masks = [hx(s) for s in (
@@ -134,6 +134,12 @@ def check_gloas(directory, target, nm, bodies, all_binaries, callers, body_image
 
             def address(symbol):
                 if isa == "riscv64":
+                    if symbol == "lantern_head":
+                        # One head per fork. Match the Gloas copy by object order.
+                        anchors = sorted(named(f"lantern_{f}_node_import") for f in ac.FORKS)
+                        heads = sorted(syms[symbol])
+                        ac.require(len(heads) == len(anchors), f"{path}: head multiplicity")
+                        return heads[anchors.index(named(anchor))]
                     return named(symbol)
                 return named(prefix + anchor) + obj.functions[symbol].offset - obj.functions[anchor].offset
 

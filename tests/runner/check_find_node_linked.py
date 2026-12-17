@@ -31,7 +31,7 @@ def callers(fork, isa):
         "on_block": (128 if arm else local + (336 if fork == "gloas" else 304) + (0 if rv else 16), 2),
     }
     if fork == "gloas":
-        result.update(should_extend_payload=(local, 1), node_publish_check=(local + 208, 1),
+        result.update(head=(local, 1), node_publish_check=(local + 208, 1),
                       notify_ptc_messages=(local, 1), on_payload_attestation_message=(local + 16, 1),
                       on_execution_payload_envelope=(local, 1))
     return {"lantern_" + key: value for key, value in result.items()}
@@ -127,7 +127,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     if isa != "riscv64":
                         anchor = f"lantern_{member}_node_import"
                         return anchors[member] + obj.functions[name].offset - obj.functions[anchor].offset
-                    owners = sorted(anchors[f] for f in forks if name == ROOT or name in callers(f, isa) or name == "lantern_node_publish_check")
+                    owners = sorted(anchors[f] for f in forks if name == ROOT or name in callers(f, isa) or name in ("lantern_node_publish_check", "lantern_head"))
                     values = sorted(syms[name])
                     ac.require(len(values) == len(owners), f"{path}: {name} multiplicity")
                     return values[owners.index(anchors[member])]

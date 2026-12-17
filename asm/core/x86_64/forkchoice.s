@@ -630,49 +630,18 @@ END_FUNCTION lantern_payload_vote
     mov     (\base + 184)(%rsp), %rax
 .endm
 
-/*
- * rax = status, rdx = should_extend_payload(store rdi, node rsi), for a node from the previous slot.
- * rbx store, rbp the node, r12 timely and available.
- */
+/* Extend a verified previous-slot payload given affirmative votes and boost facts. */
 LOCAL_FUNCTION lantern_should_extend_payload
-    ENTER 192
-    mov     %rdi, %rbx
-    NODE    %rbp, %rbx, %rsi
-    cmpq    $0, BlockNode_payload_verified(%rbp)
-    je      60f                             # not is_payload_verified: False
-    mov     %rbp, %rdi                      # payload_timeliness(store, root, timely=True)
-    CHECK_PTC L, BlockNode_timeliness_set, 1
-    mov     %rax, %r12
-    mov     %rbp, %rdi                      # payload_data_availability(store, root, available=True)
-    CHECK_PTC L, BlockNode_availability_set, 1
-    and     %rax, %r12
-    jnz     61f
-    lea     Store_proposer_boost_root(%rbx), %rsi   # proposer_root == Root()
-    mov     (%rsi), %rax
-    or      8(%rsi), %rax
-    or      16(%rsi), %rax
-    or      24(%rsi), %rax
-    jz      61f
-    mov     %rbx, %rdi                      # store.blocks[proposer_root]
-    FIND_STORE_NODE (L + 0)
-    cmp     $-1, %rax
-    je      8f
-    NODE    %rcx, %rbx, %rax
-    lea     BlockNode_parent_root(%rcx), %rsi   # its parent_root != root
-    NE32    %rsi, %rbp, 61f
-    xor     %edx, %edx                      # is_parent_node_full of the boosted block
-    cmpq    $PAYLOAD_STATUS_FULL, BlockNode_parent_payload(%rcx)
-    sete    %dl
-    xor     %eax, %eax
-    LEAVE 192
-60: xor     %edx, %edx
-    xor     %eax, %eax
-    LEAVE 192
-61: mov     $1, %edx
-    xor     %eax, %eax
-    LEAVE 192
-8:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
-    LEAVE 192
+    UNWIND_END_PROLOGUE
+    mov     8(%rdi), %rax
+    and     16(%rdi), %rax
+    mov     24(%rdi), %rcx
+    xor     $1, %rcx
+    or      32(%rdi), %rcx
+    or      %rcx, %rax
+    and     (%rdi), %rax
+    mov     %rax, (%rsi)
+    RETURN_OK
 END_FUNCTION lantern_should_extend_payload
 
 /* Resolved Gloas head, requested slot and the two negative PTC results. */
@@ -1440,22 +1409,62 @@ END_FUNCTION lantern_weights
     mov     BlockNode_slot(%r13,%rax), %rax
     inc     %rax
     jz      10f
-    cmp     (L + 8)(%rsp), %rax
+    cmp     ((L + 256) + 8)(%rsp), %rax
     jne     91f
     xor     %edx, %edx                      # is_previous_slot_payload_decision: weight 0
     .if \s == PAYLOAD_STATUS_EMPTY
     mov     $1, %ecx
     .else
-    mov     %rbx, %rdi                      # FULL: 2 when should_extend_payload, else 0
-    mov     %r15, %rsi
+    /* L+0 vote or lookup, L+192 decision, L+232 result, L+240 node. */
+    NODE    %rdi, %rbx, %r15
+    mov     %rdi, 272(%rsp)
+    mov     BlockNode_payload_verified(%rdi), %rax
+    mov     %rax, 224(%rsp)
+    xor     %ecx, %ecx
+    mov     %rcx, 232(%rsp)
+    mov     %rcx, 240(%rsp)
+    mov     %rcx, 248(%rsp)
+    mov     %rcx, 256(%rsp)
+    test    %rax, %rax
+    jz      89f
+    mov     272(%rsp), %rdi
+    CHECK_PTC L, BlockNode_timeliness_set, 1
+    mov     %rax, 232(%rsp)
+    mov     272(%rsp), %rdi
+    CHECK_PTC L, BlockNode_availability_set, 1
+    mov     %rax, 240(%rsp)
+    test    232(%rsp), %rax
+    jnz     89f
+    lea     Store_proposer_boost_root(%rbx), %rsi
+    mov     (%rsi), %rax
+    or      8(%rsi), %rax
+    or      16(%rsi), %rax
+    or      24(%rsi), %rax
+    jz      89f
+    mov     %rbx, %rdi
+    FIND_STORE_NODE L
+    cmp     $-1, %rax
+    jne     88f
+    mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
+    jmp     7f
+88: NODE    %rcx, %rbx, %rax
+    lea     BlockNode_parent_root(%rcx), %rsi
+    mov     272(%rsp), %rdi
+    NE32    %rsi, %rdi, 89f
+    movq    $1, 248(%rsp)
+    cmpq    $PAYLOAD_STATUS_FULL, BlockNode_parent_payload(%rcx)
+    sete    256(%rsp)
+89: lea     224(%rsp), %rdi
+    lea     264(%rsp), %rsi
     call    lantern_should_extend_payload
     test    %rax, %rax
     jnz     7f
+    mov     264(%rsp), %rdx
     lea     (%rdx,%rdx), %rcx
     xor     %edx, %edx
     .endif
     jmp     92f
-91: mov     L(%rsp), %rax                   # a failure of the boost
+91: mov     (L + 256)(%rsp), %rax                   # a failure of the boost
     test    %rax, %rax
     jnz     7f
     testq   $(F_OVERFLOW_E << \s), (%rbp,%r15,8)
@@ -1471,10 +1480,10 @@ END_FUNCTION lantern_weights
  * get_head(store rdi) with scratch rsi of S(4) for the node count: rax = status, rdx = the head node, rcx its
  * payload status, with the weights of lantern_weights. rbx store, rbp flags, r12 node count, r13 nodes,
  * r14 i, r15 head; S7 justified node, S8 the weights, S9 the best child, S10 the head's payload status.
- * Locals: L the status of the boost, L+8 current slot, L+16 the best key (weight, tiebreaker).
+ * Locals: (L + 256) the status of the boost, (L + 256)+8 current slot, (L + 256)+16 the best key (weight, tiebreaker).
  */
 LOCAL_FUNCTION lantern_head
-    ENTER 32
+    ENTER 288
     mov     %rdi, %rbx
     mov     (Store_blocks + 8)(%rbx), %r12
     mov     (%rsi), %rax                    # the weights: 24 bytes a node, before lantern_filter_tree's flags
@@ -1499,14 +1508,14 @@ LOCAL_FUNCTION lantern_head
     mov     %rcx, %rdx                      # no viable node: the justified node's empty node
     mov     $PAYLOAD_STATUS_EMPTY, %ecx
     xor     %eax, %eax
-    LEAVE 32
+    LEAVE 288
 1:  STORE_SLOT %rbx, 10f
-    mov     %rax, (L + 8)(%rsp)
+    mov     %rax, ((L + 256) + 8)(%rsp)
     mov     %rbx, %rdi                      # the weights of all nodes at once
     mov     S8(%rsp), %rsi
     mov     %rbp, %rdx
     call    lantern_weights
-    mov     %rax, L(%rsp)
+    mov     %rax, (L + 256)(%rsp)
     mov     S7(%rsp), %r15                  # head = (justified, PENDING)
     movq    $PAYLOAD_STATUS_PENDING, S10(%rsp)
 60: cmpq    $PAYLOAD_STATUS_PENDING, S10(%rsp)
@@ -1516,17 +1525,17 @@ LOCAL_FUNCTION lantern_head
     jz      61f
     EF_KEY  PAYLOAD_STATUS_EMPTY
     movq    $PAYLOAD_STATUS_EMPTY, S9(%rsp)
-    mov     %rdx, (L + 16)(%rsp)
-    mov     %rcx, (L + 24)(%rsp)
+    mov     %rdx, ((L + 256) + 16)(%rsp)
+    mov     %rcx, ((L + 256) + 24)(%rsp)
 61: testq   $F_VIABLE_F, (%rbp,%r15,8)
     jz      63f
     EF_KEY  PAYLOAD_STATUS_FULL
     cmpq    $-1, S9(%rsp)
     je      62f
-    cmp     (L + 16)(%rsp), %rdx            # max by (weight, root, tiebreaker): the first of equal keys
+    cmp     ((L + 256) + 16)(%rsp), %rdx            # max by (weight, root, tiebreaker): the first of equal keys
     ja      62f
     jb      63f
-    cmp     (L + 24)(%rsp), %rcx
+    cmp     ((L + 256) + 24)(%rsp), %rcx
     jbe     63f
 62: movq    $PAYLOAD_STATUS_FULL, S9(%rsp)
 63: mov     S9(%rsp), %rax
@@ -1548,7 +1557,7 @@ LOCAL_FUNCTION lantern_head
     mov     (%rbp,%r14,8), %r8
     test    $F_VIABLE, %r8b
     jz      74f
-    mov     L(%rsp), %rax                   # its weight: a failure of the boost, or a sum past 2^64 - 1
+    mov     (L + 256)(%rsp), %rax                   # its weight: a failure of the boost, or a sum past 2^64 - 1
     test    %rax, %rax
     jnz     7f
     test    $F_OVERFLOW, %r8b
@@ -1558,7 +1567,7 @@ LOCAL_FUNCTION lantern_head
     mov     (%rdx), %rdx
     cmpq    $-1, S9(%rsp)
     je      73f
-    cmp     (L + 16)(%rsp), %rdx            # max by (weight, root)
+    cmp     ((L + 256) + 16)(%rsp), %rdx            # max by (weight, root)
     ja      73f
     jb      74f
     mov     S9(%rsp), %rsi
@@ -1566,7 +1575,7 @@ LOCAL_FUNCTION lantern_head
     add     %r13, %rsi
     ROOT_GT %rcx, %rsi, 73f, 74f
 73: mov     %r14, S9(%rsp)
-    mov     %rdx, (L + 16)(%rsp)
+    mov     %rdx, ((L + 256) + 16)(%rsp)
 74: inc     %r14
     jmp     71b
 75: mov     S9(%rsp), %rax
@@ -1578,13 +1587,13 @@ LOCAL_FUNCTION lantern_head
 66: mov     %r15, %rdx
     mov     S10(%rsp), %rcx
     xor     %eax, %eax
-7:  LEAVE 32
+7:  LEAVE 288
 8:  mov     $LANTERN_INVALID_OVERFLOW, %eax
-    LEAVE 32
+    LEAVE 288
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 32
+    LEAVE 288
 10: mov     $LANTERN_INVALID_OVERFLOW, %eax
-    LEAVE 32
+    LEAVE 288
 END_FUNCTION lantern_head
 .else
 /*

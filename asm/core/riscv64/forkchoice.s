@@ -645,52 +645,24 @@ END_FUNCTION lantern_payload_vote
     ld      a0, (\base + 184)(sp)
 .endm
 
-/*
- * a0 = status, a1 = should_extend_payload(store a0, node a1), for a node from the previous slot.
- * s1 store, s2 the node, s3 timely and available.
- */
+/* Extend a verified previous-slot payload given affirmative votes and boost facts. */
 LOCAL_FUNCTION lantern_should_extend_payload
-    ENTER 192
-    mv      s1, a0
-    NODE    s2, s1, a1
-    ld      t0, BlockNode_payload_verified(s2)
-    beqz    t0, 60f                         # not is_payload_verified: False
-    mv      a0, s2                          # payload_timeliness(store, root, timely=True)
-    CHECK_PTC L, BlockNode_timeliness_set, 1
-    mv      s3, a0
-    mv      a0, s2                          # payload_data_availability(store, root, available=True)
-    CHECK_PTC L, BlockNode_availability_set, 1
-    and     s3, s3, a0
-    bnez    s3, 61f
-    addi    a1, s1, Store_proposer_boost_root   # proposer_root == Root()
-    ld      t0, 0(a1)
-    ld      t1, 8(a1)
-    ld      t2, 16(a1)
-    ld      t3, 24(a1)
-    or      t0, t0, t1
-    or      t2, t2, t3
-    or      t0, t0, t2
-    beqz    t0, 61f
-    mv      a0, s1                          # store.blocks[proposer_root]
-    FIND_STORE_NODE (L + 0)
-    li      t0, -1
-    beq     a0, t0, 8f
-    NODE    t0, s1, a0
-    addi    t1, t0, BlockNode_parent_root   # its parent_root != root
-    NE32    t1, s2, 61f
-    ld      t1, BlockNode_parent_payload(t0)    # is_parent_node_full of the boosted block
-    addi    t1, t1, -PAYLOAD_STATUS_FULL
-    seqz    a1, t1
-    li      a0, LANTERN_OK
-    LEAVE 192
-60: li      a1, 0
-    li      a0, LANTERN_OK
-    LEAVE 192
-61: li      a1, 1
-    li      a0, LANTERN_OK
-    LEAVE 192
-8:  li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE 192
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    ld      t2, 16(a0)
+    ld      t3, 24(a0)
+    ld      t4, 32(a0)
+    and     t1, t1, t2
+    xori    t3, t3, 1
+    or      t3, t3, t4
+    or      t1, t1, t3
+    and     t2, t1, t0
+    sd      t2, 0(a1)
+    RETURN_OK
+    .option pop
 END_FUNCTION lantern_should_extend_payload
 
 /* Resolved Gloas head, requested slot and the two negative PTC results. */
@@ -1536,21 +1508,65 @@ END_FUNCTION lantern_weights
     ld      t1, BlockNode_slot(t0)
     addi    t1, t1, 1
     beqz    t1, 10f
-    ld      t2, (L + 8)(sp)
+    ld      t2, ((L + 256) + 8)(sp)
     bne     t1, t2, 91f
     li      a1, 0                           # is_previous_slot_payload_decision: weight 0
     .if \s == PAYLOAD_STATUS_EMPTY
     li      a2, 1
     .else
-    mv      a0, s1                          # FULL: 2 when should_extend_payload, else 0
-    mv      a1, s7
+    /* L+0 vote or lookup, L+192 decision, L+232 result, L+240 node. */
+    sd      t0, 240(sp)
+    ld      t1, BlockNode_payload_verified(t0)
+    sd      t1, 192(sp)
+    sd      zero, 200(sp)
+    sd      zero, 208(sp)
+    sd      zero, 216(sp)
+    sd      zero, 224(sp)
+    beqz    t1, 89f
+    ld      a0, 240(sp)
+    CHECK_PTC L, BlockNode_timeliness_set, 1
+    sd      a0, 200(sp)
+    ld      a0, 240(sp)
+    CHECK_PTC L, BlockNode_availability_set, 1
+    sd      a0, 208(sp)
+    ld      t0, 200(sp)
+    and     t0, t0, a0
+    bnez    t0, 89f
+    addi    a1, s1, Store_proposer_boost_root
+    ld      t0, 0(a1)
+    ld      t1, 8(a1)
+    ld      t2, 16(a1)
+    ld      t3, 24(a1)
+    or      t0, t0, t1
+    or      t2, t2, t3
+    or      t0, t0, t2
+    beqz    t0, 89f
+    mv      a0, s1
+    FIND_STORE_NODE L
+    li      t0, -1
+    bne     a0, t0, 88f
+    li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
+    j       7f
+88: NODE    t0, s1, a0
+    addi    t1, t0, BlockNode_parent_root
+    ld      t2, 240(sp)
+    NE32    t1, t2, 89f
+    li      t1, 1
+    sd      t1, 216(sp)
+    ld      t1, BlockNode_parent_payload(t0)
+    addi    t1, t1, -PAYLOAD_STATUS_FULL
+    seqz    t1, t1
+    sd      t1, 224(sp)
+89: addi    a0, sp, 192
+    addi    a1, sp, 232
     call    lantern_should_extend_payload
     bnez    a0, 7f
+    ld      a1, 232(sp)
     slli    a2, a1, 1
     li      a1, 0
     .endif
     j       92f
-91: ld      a0, L(sp)                       # a failure of the boost
+91: ld      a0, (L + 256)(sp)                       # a failure of the boost
     bnez    a0, 7f
     slli    t0, s7, 3
     add     t0, s2, t0
@@ -1570,10 +1586,10 @@ END_FUNCTION lantern_weights
  * get_head(store a0) with scratch a1 of S(4) for the node count: a0 = status, a1 = the head node, a2 its
  * payload status, with the weights of lantern_weights. s1 store, s2 flags, s3 node count, s4 justified
  * node, s5 the weights, s6 i, s7 head, s8 its payload status, s9 the best child, s10 nodes.
- * Locals: L the status of the boost, L+8 current slot, L+16 the best key (weight, tiebreaker).
+ * Locals: (L + 256) the status of the boost, (L + 256)+8 current slot, (L + 256)+16 the best key (weight, tiebreaker).
  */
 LOCAL_FUNCTION lantern_head
-    ENTER 32
+    ENTER 288
     mv      s1, a0
     LDQ     s3, s1, Store_blocks + 8
     ld      t0, 0(a1)                       # the weights: 24 bytes a node, before lantern_filter_tree's flags
@@ -1599,14 +1615,14 @@ LOCAL_FUNCTION lantern_head
     mv      a1, s4                          # no viable node: the justified node's empty node
     li      a2, PAYLOAD_STATUS_EMPTY
     li      a0, LANTERN_OK
-    LEAVE 32
+    LEAVE 288
 1:  STORE_SLOT t0, s1, 10f
-    sd      t0, (L + 8)(sp)
+    sd      t0, ((L + 256) + 8)(sp)
     mv      a0, s1                          # the weights of all nodes at once
     mv      a1, s5
     mv      a2, s2
     call    lantern_weights
-    sd      a0, L(sp)
+    sd      a0, (L + 256)(sp)
     mv      s7, s4                          # head = (justified, PENDING)
     li      s8, PAYLOAD_STATUS_PENDING
 60: li      t0, PAYLOAD_STATUS_PENDING
@@ -1619,8 +1635,8 @@ LOCAL_FUNCTION lantern_head
     beqz    t0, 61f
     EF_KEY  PAYLOAD_STATUS_EMPTY
     li      s9, PAYLOAD_STATUS_EMPTY
-    sd      a1, (L + 16)(sp)
-    sd      a2, (L + 24)(sp)
+    sd      a1, ((L + 256) + 16)(sp)
+    sd      a2, ((L + 256) + 24)(sp)
 61: slli    t0, s7, 3
     add     t0, s2, t0
     ld      t0, 0(t0)
@@ -1629,8 +1645,8 @@ LOCAL_FUNCTION lantern_head
     EF_KEY  PAYLOAD_STATUS_FULL
     li      t0, -1
     beq     s9, t0, 62f
-    ld      t1, (L + 16)(sp)                # max by (weight, root, tiebreaker): the first of equal keys
-    ld      t2, (L + 24)(sp)
+    ld      t1, ((L + 256) + 16)(sp)                # max by (weight, root, tiebreaker): the first of equal keys
+    ld      t2, ((L + 256) + 24)(sp)
     bltu    t1, a1, 62f
     bltu    a1, t1, 63f
     bgeu    t2, a2, 63f
@@ -1654,7 +1670,7 @@ LOCAL_FUNCTION lantern_head
     ld      t3, 0(t3)
     andi    t4, t3, F_VIABLE
     beqz    t4, 74f
-    ld      a0, L(sp)                       # its weight: a failure of the boost, or a sum past 2^64 - 1
+    ld      a0, (L + 256)(sp)                       # its weight: a failure of the boost, or a sum past 2^64 - 1
     bnez    a0, 7f
     andi    t4, t3, F_OVERFLOW
     bnez    t4, 8f
@@ -1664,7 +1680,7 @@ LOCAL_FUNCTION lantern_head
     ld      a1, 0(t0)
     li      t0, -1
     beq     s9, t0, 73f
-    ld      t2, (L + 16)(sp)
+    ld      t2, ((L + 256) + 16)(sp)
     bltu    t2, a1, 73f                     # max by (weight, root)
     bltu    a1, t2, 74f
     li      t0, BlockNode__mem
@@ -1674,7 +1690,7 @@ LOCAL_FUNCTION lantern_head
     add     t2, s10, t2
     ROOT_GT t1, t2, 73f, 74f, t3
 73: mv      s9, s6
-    sd      a1, (L + 16)(sp)
+    sd      a1, ((L + 256) + 16)(sp)
 74: addi    s6, s6, 1
     j       71b
 75: li      t0, -1
@@ -1685,13 +1701,13 @@ LOCAL_FUNCTION lantern_head
 66: mv      a1, s7
     mv      a2, s8
     li      a0, LANTERN_OK
-7:  LEAVE 32
+7:  LEAVE 288
 8:  li      a0, LANTERN_INVALID_OVERFLOW
-    LEAVE 32
+    LEAVE 288
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+    LEAVE 288
 10: li      a0, LANTERN_INVALID_OVERFLOW
-    LEAVE 32
+    LEAVE 288
 END_FUNCTION lantern_head
 .else
 /*

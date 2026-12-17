@@ -626,50 +626,21 @@ END_FUNCTION lantern_payload_vote
     ldr     x0, [sp, #(\base + 184)]
 .endm
 
-/*
- * x0 = status, x1 = should_extend_payload(store x0, node x1), for a node from the previous slot.
- * x19 store, x20 the node, x21 timely and available.
- */
+/* Extend a verified previous-slot payload given affirmative votes and boost facts. */
 LOCAL_FUNCTION lantern_should_extend_payload
-    ENTER 192
-    mov     x19, x0
-    NODE    x20, x19, x1
-    ldr     x9, [x20, #BlockNode_payload_verified]
-    cbz     x9, 60f                         /* not is_payload_verified: False */
-    mov     x0, x20                         /* payload_timeliness(store, root, timely=True) */
-    CHECK_PTC L, BlockNode_timeliness_set, 1
-    mov     x21, x0
-    mov     x0, x20                         /* payload_data_availability(store, root, available=True) */
-    CHECK_PTC L, BlockNode_availability_set, 1
-    and     x21, x21, x0
-    cbnz    x21, 61f
-    add     x1, x19, #Store_proposer_boost_root     /* proposer_root == Root() */
-    ldp     x9, x10, [x1]
-    ldp     x11, x12, [x1, #16]
-    orr     x9, x9, x10
-    orr     x11, x11, x12
-    orr     x9, x9, x11
-    cbz     x9, 61f
-    mov     x0, x19                         /* store.blocks[proposer_root] */
-    FIND_STORE_NODE (L + 0)
-    cmn     x0, #1
-    b.eq    8f
-    NODE    x9, x19, x0
-    add     x14, x9, #BlockNode_parent_root /* its parent_root != root */
-    NE32    x14, x20, 61f
-    ldr     x10, [x9, #BlockNode_parent_payload]    /* is_parent_node_full of the boosted block */
-    cmp     x10, #PAYLOAD_STATUS_FULL
-    cset    x1, eq
-    mov     x0, #LANTERN_OK
-    LEAVE 192
-60: mov     x1, #0
-    mov     x0, #LANTERN_OK
-    LEAVE 192
-61: mov     x1, #1
-    mov     x0, #LANTERN_OK
-    LEAVE 192
-8:  mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE 192
+    UNWIND_END_PROLOGUE
+    ldr     x2, [x0]
+    ldr     x3, [x0, #8]
+    ldr     x4, [x0, #16]
+    ldr     x5, [x0, #24]
+    ldr     x6, [x0, #32]
+    and     x3, x3, x4
+    eor     x5, x5, #1
+    orr     x5, x5, x6
+    orr     x3, x3, x5
+    and     x4, x3, x2
+    str     x4, [x1]
+    RETURN_OK
 END_FUNCTION lantern_should_extend_payload
 
 /* Resolved Gloas head, requested slot and the two negative PTC results. */
@@ -1466,22 +1437,61 @@ END_FUNCTION lantern_weights
     ldr     x10, [x9, #BlockNode_slot]
     adds    x10, x10, #1
     b.cs    10f
-    ldr     x11, [sp, #(L + 8)]
+    ldr     x11, [sp, #((L + 256) + 8)]
     cmp     x10, x11
     b.ne    91f
     mov     x1, #0                          /* is_previous_slot_payload_decision: weight 0 */
     .if \s == PAYLOAD_STATUS_EMPTY
     mov     x2, #1
     .else
-    mov     x0, x19                         /* FULL: 2 when should_extend_payload, else 0 */
-    mov     x1, x25
+    /* L+0 vote or lookup, L+192 decision, L+232 result, L+240 node. */
+    str     x9, [sp, #336]
+    ldr     x10, [x9, #BlockNode_payload_verified]
+    stp     x10, xzr, [sp, #288]
+    stp     xzr, xzr, [sp, #304]
+    str     xzr, [sp, #320]
+    cbz     x10, 89f
+    ldr     x0, [sp, #336]
+    CHECK_PTC L, BlockNode_timeliness_set, 1
+    str     x0, [sp, #296]
+    ldr     x0, [sp, #336]
+    CHECK_PTC L, BlockNode_availability_set, 1
+    str     x0, [sp, #304]
+    ldr     x9, [sp, #296]
+    tst     x9, x0
+    b.ne    89f
+    add     x1, x19, #Store_proposer_boost_root
+    ldp     x9, x10, [x1]
+    ldp     x11, x12, [x1, #16]
+    orr     x9, x9, x10
+    orr     x11, x11, x12
+    orr     x9, x9, x11
+    cbz     x9, 89f
+    mov     x0, x19
+    FIND_STORE_NODE L
+    cmn     x0, #1
+    b.ne    88f
+    mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
+    b       7f
+88: NODE    x9, x19, x0
+    add     x14, x9, #BlockNode_parent_root
+    ldr     x15, [sp, #336]
+    NE32    x14, x15, 89f
+    ldr     x10, [x9, #BlockNode_parent_payload]
+    cmp     x10, #PAYLOAD_STATUS_FULL
+    cset    x10, eq
+    mov     x11, #1
+    stp     x11, x10, [sp, #312]
+89: add     x0, sp, #288
+    add     x1, sp, #328
     bl      lantern_should_extend_payload
     cbnz    x0, 7f
+    ldr     x1, [sp, #328]
     lsl     x2, x1, #1
     mov     x1, #0
     .endif
     b       92f
-91: ldr     x0, [sp, #L]                    /* a failure of the boost */
+91: ldr     x0, [sp, #(L + 256)]                    /* a failure of the boost */
     cbnz    x0, 7f
     ldr     x12, [x20, x25, lsl #3]
     tst     x12, #(F_OVERFLOW_E << \s)
@@ -1497,10 +1507,10 @@ END_FUNCTION lantern_weights
  * get_head(store x0) with scratch x1 of S(4) for the node count: x0 = status, x1 = the head node, x2 its
  * payload status, with the weights of lantern_weights. x19 store, x20 flags, x21 node count, x22 justified
  * node, x23 the weights, x24 i, x25 head, x26 its payload status, x27 the best child, x28 nodes.
- * Locals: L the status of the boost, L+8 current slot, L+16 the best key (weight, tiebreaker).
+ * Locals: (L + 256) the status of the boost, (L + 256)+8 current slot, (L + 256)+16 the best key (weight, tiebreaker).
  */
 LOCAL_FUNCTION lantern_head
-    ENTER 32
+    ENTER 288
     mov     x19, x0
     LDQ     x21, x19, Store_blocks + 8
     ldr     x9, [x1]                        /* the weights: 24 bytes a node, before lantern_filter_tree's flags */
@@ -1524,14 +1534,14 @@ LOCAL_FUNCTION lantern_head
     mov     x1, x22                         /* no viable node: the justified node's empty node */
     mov     x2, #PAYLOAD_STATUS_EMPTY
     mov     x0, #LANTERN_OK
-    LEAVE 32
+    LEAVE 288
 1:  STORE_SLOT x9, x19, 10f
-    str     x9, [sp, #(L + 8)]
+    str     x9, [sp, #((L + 256) + 8)]
     mov     x0, x19                         /* the weights of all nodes at once */
     mov     x1, x23
     mov     x2, x20
     bl      lantern_weights
-    str     x0, [sp, #L]
+    str     x0, [sp, #(L + 256)]
     mov     x25, x22                        /* head = (justified, PENDING) */
     mov     x26, #PAYLOAD_STATUS_PENDING
 60: cmp     x26, #PAYLOAD_STATUS_PENDING
@@ -1541,13 +1551,13 @@ LOCAL_FUNCTION lantern_head
     tbz     x12, #7, 61f
     EF_KEY  PAYLOAD_STATUS_EMPTY
     mov     x27, #PAYLOAD_STATUS_EMPTY
-    stp     x1, x2, [sp, #(L + 16)]
+    stp     x1, x2, [sp, #((L + 256) + 16)]
 61: ldr     x12, [x20, x25, lsl #3]
     tbz     x12, #8, 63f
     EF_KEY  PAYLOAD_STATUS_FULL
     cmn     x27, #1
     b.eq    62f
-    ldp     x9, x10, [sp, #(L + 16)]        /* max by (weight, root, tiebreaker): the first of equal keys */
+    ldp     x9, x10, [sp, #((L + 256) + 16)]        /* max by (weight, root, tiebreaker): the first of equal keys */
     cmp     x1, x9
     b.hi    62f
     b.lo    63f
@@ -1572,7 +1582,7 @@ LOCAL_FUNCTION lantern_head
     b.ne    74f
     ldr     x12, [x20, x24, lsl #3]
     tbz     x12, #2, 74f
-    ldr     x0, [sp, #L]                    /* its weight: a failure of the boost, or a sum past 2^64 - 1 */
+    ldr     x0, [sp, #(L + 256)]                    /* its weight: a failure of the boost, or a sum past 2^64 - 1 */
     cbnz    x0, 7f
     tst     x12, #F_OVERFLOW
     b.ne    8f
@@ -1581,7 +1591,7 @@ LOCAL_FUNCTION lantern_head
     ldr     x1, [x23, x9]
     cmn     x27, #1
     b.eq    73f
-    ldr     x10, [sp, #(L + 16)]
+    ldr     x10, [sp, #((L + 256) + 16)]
     cmp     x1, x10                         /* max by (weight, root) */
     b.hi    73f
     b.lo    74f
@@ -1590,7 +1600,7 @@ LOCAL_FUNCTION lantern_head
     madd    x14, x27, x9, x28
     ROOT_GT x13, x14, 73f, 74f
 73: mov     x27, x24
-    str     x1, [sp, #(L + 16)]
+    str     x1, [sp, #((L + 256) + 16)]
 74: add     x24, x24, #1
     b       71b
 75: cmn     x27, #1
@@ -1601,13 +1611,13 @@ LOCAL_FUNCTION lantern_head
 66: mov     x1, x25
     mov     x2, x26
     mov     x0, #LANTERN_OK
-7:  LEAVE 32
+7:  LEAVE 288
 8:  mov     x0, #LANTERN_INVALID_OVERFLOW
-    LEAVE 32
+    LEAVE 288
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+    LEAVE 288
 10: mov     x0, #LANTERN_INVALID_OVERFLOW
-    LEAVE 32
+    LEAVE 288
 END_FUNCTION lantern_head
 .else
 /*

@@ -286,6 +286,7 @@ import LanternModels.RISCV64.lantern_settle_builder_paymentImage
 import LanternModels.RISCV64.lantern_sha256_atImage
 import LanternModels.RISCV64.lantern_sha256_shortImage
 import LanternModels.RISCV64.lantern_should_build_on_fullImage
+import LanternModels.RISCV64.lantern_should_extend_payloadImage
 import LanternModels.RISCV64.lantern_sidecar_timeImage
 import LanternModels.RISCV64.lantern_sr_cleanImage
 import LanternModels.RISCV64.lantern_sr_levels_usedImage
@@ -1934,6 +1935,9 @@ import LanternProofs.RISCV64.lantern_sha256_short.Equal
 import LanternProofs.RISCV64.lantern_should_build_on_full.Equal
 import LanternProofs.RISCV64.lantern_should_build_on_full.Program
 import LanternProofs.RISCV64.lantern_should_build_on_full.Replay
+import LanternProofs.RISCV64.lantern_should_extend_payload.Equal
+import LanternProofs.RISCV64.lantern_should_extend_payload.Program
+import LanternProofs.RISCV64.lantern_should_extend_payload.Replay
 import LanternProofs.RISCV64.lantern_sidecar_time.Arithmetic
 import LanternProofs.RISCV64.lantern_sidecar_time.Equal
 import LanternProofs.RISCV64.lantern_sidecar_time.Program
