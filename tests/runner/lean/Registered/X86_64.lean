@@ -482,6 +482,8 @@ import Registered.X86_64.lantern_node_produce_fail_at.Statement
 import Registered.X86_64.lantern_node_produce_fail_at.Axioms
 import Registered.X86_64.lantern_node_envelope_import.Statement
 import Registered.X86_64.lantern_node_envelope_import.Axioms
+import Registered.X86_64.lantern_node_drop_peer.Statement
+import Registered.X86_64.lantern_node_drop_peer.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

@@ -193,6 +193,7 @@ import LanternModels.RISCV64.lantern_node_columns_heldImage
 import LanternModels.RISCV64.lantern_node_custodyImage
 import LanternModels.RISCV64.lantern_node_db_appendImage
 import LanternModels.RISCV64.lantern_node_db_envelopeImage
+import LanternModels.RISCV64.lantern_node_drop_peerImage
 import LanternModels.RISCV64.lantern_node_el_hashImage
 import LanternModels.RISCV64.lantern_node_engine_consumeImage
 import LanternModels.RISCV64.lantern_node_enr_pairImage
@@ -1620,6 +1621,9 @@ import LanternProofs.RISCV64.lantern_node_columns_held.Equal
 import LanternProofs.RISCV64.lantern_node_custody.Equal
 import LanternProofs.RISCV64.lantern_node_db_append.Equal
 import LanternProofs.RISCV64.lantern_node_db_envelope.Equal
+import LanternProofs.RISCV64.lantern_node_drop_peer.Equal
+import LanternProofs.RISCV64.lantern_node_drop_peer.Program
+import LanternProofs.RISCV64.lantern_node_drop_peer.Replay
 import LanternProofs.RISCV64.lantern_node_el_hash.Equal
 import LanternProofs.RISCV64.lantern_node_engine_consume.Equal
 import LanternProofs.RISCV64.lantern_node_enr_pair.Equal

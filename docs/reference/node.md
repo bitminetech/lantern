@@ -113,7 +113,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_db_slot`](#function-lantern_node_db_slot): the DbSlot of a slot with a block.
 - [`lantern_node_decode`](#function-lantern_node_decode): decodes SSZ bytes into the end of a scratch.
 - [`lantern_node_drop_message`](#function-lantern_node_drop_message): removes a message entry.
-- [`lantern_node_drop_peer`](#function-lantern_node_drop_peer): removes a peer entry and its streams.
+- [`lantern_node_drop_peer`](#function-lantern_node_drop_peer): removes a disconnected peer after stream cleanup.
 - [`lantern_node_drop_sidecars`](#function-lantern_node_drop_sidecars): drops the sidecar segments the node no longer serves.
 - [`lantern_node_drop_stream`](#function-lantern_node_drop_stream): removes a stream entry.
 - [`lantern_node_end_stream`](#function-lantern_node_end_stream): ends a stream and its BeaconBlocksByRange request.
@@ -6014,39 +6014,57 @@ lantern_node_drop_message(entry)
 
 ## Function `lantern_node_drop_peer`
 
-Removes a peer entry and its streams.
+Remove one entry from the occupied peer array.
 
 ### Signature
 
 ```
-lantern_node_drop_peer(entry)
+lantern_node_drop_peer(index, count, rows) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `entry` | input | the `NodePeer` |
+| `index` | input | pointer to a u64 byte offset from the start of the array |
+| `count` | state | pointer to the u64 occupied length in entries |
+| `rows` | state | pointer to the occupied array of 240-byte `NodePeer` records |
+
+### Returns
+
+- `LANTERN_OK` on all inputs meeting the safety conditions.
+
+### Caller must
+
+- Supply a nonempty array with a checked length `n` and an offset `240 * i` for an occupied position `i < n`.
+- Provide disjoint 8-byte aligned readable extents of 8, 8 and `240 * n` bytes without address wrap. Keep the input stable. Borrow the state exclusively with the count and selected row writable and separate from code and the return address. All fields are public.
+- Check status before continuing with the shortened list. The notice handler must end all associated streams before passing the disconnected peer to this operation.
 
 ### Function does
 
-- Removes the peer and ends each of its streams.
+- Decrement the count and replace all thirty words of the selected entry with the original last entry. When the selected entry is last, its contents stay unchanged. Preserve every other byte, including the old last slot.
 
 ### Function never
 
-- Makes an OS call.
+- Ends a stream, retains pointers, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 69 modeled instructions on x86-64 and ARM64, 70 on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_drop_peer`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `entry`.
+- Argument order: `index`, `count`, `rows`.
+
+### Reference
+
+
+- [ETHLIB decoding and peer removal](../../lean/Reference/LanternReference/NodeDropPeer.lean), [guarded vectors](../../tests/generator/node_drop_peer.py) and [linked caller checks](../../tests/runner/check_node_drop_peer_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_drop_peer/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_drop_peer/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_drop_peer/Statement.lean).
 
 ## Function `lantern_node_drop_sidecars`
 
@@ -9345,6 +9363,7 @@ lantern_node_notice(notice, p2p)
 
 - Passes the node header and an aligned local result to `lantern_node_peer_room`. Reads capacity, open room and usage from that result.
 - Does what node.md says the step does for the notice's kind.
+- On disconnect, look up the peer and end each stream with the same handle. Restart the scan after each removal because the last stream takes its place. Once none remain, pass the selected peer's byte offset, count and array to [lantern_node_drop_peer](#function-lantern_node_drop_peer) and return.
 
 ### Function never
 

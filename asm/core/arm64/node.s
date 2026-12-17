@@ -6796,34 +6796,23 @@ LOCAL_FUNCTION lantern_node_drop_stream
 1:  UNFRAME 16
 END_FUNCTION lantern_node_drop_stream
 
-/* Removes the peer entry x0 and its streams. x21 the entry, x22 its handle. */
+/* Remove one disconnected peer after the notice handler drains its streams.
+ * Count and array are independent borrows. The last row may be selected. */
 LOCAL_FUNCTION lantern_node_drop_peer
-    ENTER 0
-    mov     x21, x0
-    ldr     x22, [x21, #NodePeer_handle]
-1:  PART    x9, x10, x19, Node_streams      /* its streams */
-    ldr     x11, [x19, #Node_stream_bytes]
-2:  cbz     x10, 3f
-    ldr     x12, [x9, #NodeStream_peer]
-    cmp     x12, x22
-    b.ne    21f
-    mov     x0, x9
-    bl      lantern_node_end_stream
-    b       1b
-21: add     x9, x9, x11
-    sub     x10, x10, #1
-    b       2b
-3:  PART    x9, x10, x19, Node_peers        /* the entry: the last takes its place */
-    sub     x10, x10, #1
-    str     x10, [x19, #(Node_peers + 8)]
-    mov     x11, #NodePeer__mem
-    madd    x1, x10, x11, x9
-    cmp     x1, x21
-    b.eq    9f
-    mov     x0, x21
-    mov     x2, #NodePeer__mem
-    bl      lantern_copy
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    ldr     x13, [x1]
+    sub     x9, x13, #1
+    mov     x10, #NodePeer__mem
+    madd    x11, x9, x10, x2
+    ldr     x10, [x0]
+    add     x12, x2, x10
+    str     x9, [x1]
+    .irp off, 0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232
+    ldr     x9, [x11, #\off]
+    str     x9, [x12, #\off]
+    .endr
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_drop_peer
 
 /*
@@ -11959,6 +11948,27 @@ LOCAL_FUNCTION lantern_node_notice
     ldr     x0, [x21, #LIBP2P_ACT_PEER]
     NODE_LOOKUP lantern_node_find_peer, Node_peers, NodePeer__mem, (L + (96 + 16)), 19f
     mov     x0, x1
+    mov     x21, x0
+    ldr     x22, [x21, #NodePeer_handle]
+901:  PART    x9, x10, x19, Node_streams      /* its streams */
+    ldr     x11, [x19, #Node_stream_bytes]
+902:  cbz     x10, 903f
+    ldr     x12, [x9, #NodeStream_peer]
+    cmp     x12, x22
+    b.ne    921f
+    mov     x0, x9
+    bl      lantern_node_end_stream
+    b       901b
+921: add     x9, x9, x11
+    sub     x10, x10, #1
+    b       902b
+903: mov     x0, x21
+    ldr     x2, [x19, #Node_peers]
+    add     x2, x19, x2
+    sub     x0, x0, x2
+    str     x0, [sp, #L]
+    add     x0, sp, #L
+    add     x1, x19, #(Node_peers + 8)
     bl      lantern_node_drop_peer
 19: LEAVE (NODE_FORK_LOCALS + (96 + 16) + NODE_CURRENT_SLOT_BYTES)
 20: cmp     x9, #LIBP2P_ACTION_STREAM_INBOUND

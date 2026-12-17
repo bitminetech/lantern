@@ -193,6 +193,7 @@ import LanternModels.ARM64.lantern_node_columns_heldImage
 import LanternModels.ARM64.lantern_node_custodyImage
 import LanternModels.ARM64.lantern_node_db_appendImage
 import LanternModels.ARM64.lantern_node_db_envelopeImage
+import LanternModels.ARM64.lantern_node_drop_peerImage
 import LanternModels.ARM64.lantern_node_el_hashImage
 import LanternModels.ARM64.lantern_node_engine_consumeImage
 import LanternModels.ARM64.lantern_node_enr_pairImage
@@ -1137,6 +1138,7 @@ import LanternProofs.ARM64.lantern_node_columns_held.Equal
 import LanternProofs.ARM64.lantern_node_custody.Equal
 import LanternProofs.ARM64.lantern_node_db_append.Equal
 import LanternProofs.ARM64.lantern_node_db_envelope.Equal
+import LanternProofs.ARM64.lantern_node_drop_peer.Equal
 import LanternProofs.ARM64.lantern_node_el_hash.Equal
 import LanternProofs.ARM64.lantern_node_engine_consume.Equal
 import LanternProofs.ARM64.lantern_node_enr_pair.Equal
