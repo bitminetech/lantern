@@ -26,11 +26,7 @@ FIXED = {"mainnet": 0x2901e8, "minimal": 0x1be8}
 
 def check_adapter(isa, caller, site, name, fork, path):
     nxt = site + slot.CALL_BYTES[isa]
-    # The target-filter caller saves its three incoming arguments in place.
-    # The delta routines use the stack epoch. Node hooks use saved pointers.
-    if name == "get_matching_target_attestations":
-        args = ("4889fb4989f44889d5", "f30300aaf40301aaf50302aa", "aa84ae893289")
-    elif name in ("get_source_deltas", "get_inclusion_delay_deltas"):
+    if name in ("get_source_deltas", "get_inclusion_delay_deltas"):
         args = ("4889df488d7424204c89f2", "e00313aae1830191e20317aa", "26858a855686")
     elif name == "node_attestation_rewards":
         args = ("4889df4c89e6488b542408", "e00313aae10315aae2031aaa", "2685ce856286")
@@ -102,7 +98,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 if isa == "riscv64":
                     ac.require(0x80000000 <= leaf+bias <= 0x100000000-len(code), f"{path}: Sail RAM")
                 calls = []
-                callers = ["get_matching_target_attestations", "get_source_deltas",
+                callers = ["get_source_deltas",
                            "get_inclusion_delay_deltas", "node_reward_totals", "node_attestation_rewards"]
                 for name in callers:
                     fn = obj.functions["lantern_" + name]

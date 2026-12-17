@@ -78,45 +78,91 @@ SPEC_LEAF get_matching_source_attestations
     ret
 SPEC_END get_matching_source_attestations
 
-/* Keep the refs of out x21 for which the 32 bytes at offset off of the attestation equal the root at L. Uses x9-x15, x22-x24. */
-.macro KEEP_MATCHING off
-    add     x22, x21, #LIST_FIXED
-    mov     x23, x22
-    ldr     x9, [x21, #LIST_COUNT]
-    add     x24, x22, x9, lsl #3
-91: cmp     x22, x24
-    b.hs    93f
-    ldr     x9, [x22], #8
-    add     x14, x19, x9
-    add     x14, x14, #(\off)
-    add     x15, sp, #L
-    NE32    x14, x15, 91b
-    str     x9, [x23], #8
-    b       91b
-93: sub     x9, x23, x21
-    sub     x9, x9, #LIST_FIXED
-    lsr     x9, x9, #3
-    str     x9, [x21, #LIST_COUNT]
-.endm
-
-/* x19 state, x20 epoch, x21 out, x22-x24 the filter. Locals: L the epoch's block root (32). */
-SPEC_FUNCTION get_matching_target_attestations
-    ENTER 32
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-    bl      lantern_get_matching_source_attestations
-    cbnz    x0, 7f
-    ldr     x9, [x21, #LIST_COUNT]          /* the spec reads the root inside the comprehension: none for no attestation */
-    cbz     x9, 8f
-    mov     x0, x19                         /* a.data.target.root == get_block_root(state, epoch) */
-    mov     x1, x20
-    add     x2, sp, #L
-    bl      lantern_get_block_root
-    cbnz    x0, 7f
-    KEEP_MATCHING (PendingAttestation_data + AttestationData_target + Checkpoint_root)
-8:  mov     x0, #LANTERN_OK
-7:  LEAVE 32
+/* Phase 0 target matching. Check the source epoch and room before
+ * reading the circular root. An empty source never needs a block root.
+ * Filter in one pass so an accessor failure leaves the output untouched. */
+.if (PendingAttestation_data + AttestationData_target + Checkpoint_root != 120) || (BeaconState_block_roots != 184)
+.error "unexpected Phase 0 root offsets"
+.endif
+.if SLOTS_PER_HISTORICAL_ROOT == 8192
+.set MT_BITS, 13
+.elseif SLOTS_PER_HISTORICAL_ROOT == 64
+.set MT_BITS, 6
+.else
+.error "unexpected historical root count"
+.endif
+SPEC_LEAF get_matching_target_attestations
+    ldr     x3, [x0, #BeaconState_slot]
+    lsr     x3, x3, #LOG2_SLOTS_PER_EPOCH
+    ldr     x6, [x1]
+    add     x4, x0, #(BeaconState_current_epoch_attestations >> 12), lsl #12
+    add     x4, x4, #(BeaconState_current_epoch_attestations & 4095)
+    cmp     x6, x3
+    b.eq    1f
+    b.hi    8f
+    sub     x3, x3, #1
+    cmp     x6, x3
+    b.ne    8f
+    sub     x4, x4, #16
+1:  ldr     x5, [x4, #8]
+    mov     x11, #LIST_FIXED
+    add     x12, x11, x5, lsl #3
+    ldr     x7, [x2, #LIST_SIZE]
+    cmp     x7, x12
+    b.lo    9f
+    mov     x10, #0
+    cbz     x5, 3f
+    lsl     x6, x6, #LOG2_SLOTS_PER_EPOCH
+    ldr     x7, [x0, #BeaconState_slot]
+    cmp     x6, x7
+    b.hs    6f
+    mov     x12, #SLOTS_PER_HISTORICAL_ROOT
+    add     x13, x6, x12
+    cmp     x13, x6
+    b.lo    7f
+    and     x6, x6, #(SLOTS_PER_HISTORICAL_ROOT - 1)
+    add     x12, x0, #BeaconState_block_roots
+    add     x12, x12, x6, lsl #5
+    ldr     x8, [x4]
+    mov     x9, #0
+2:  cmp     x9, x5
+    b.hs    3f
+    add     x7, x0, x8
+    ldr     x13, [x7, #120]
+    ldr     x14, [x12, #0]
+    cmp     x13, x14
+    b.ne    5f
+    ldr     x13, [x7, #128]
+    ldr     x14, [x12, #8]
+    cmp     x13, x14
+    b.ne    5f
+    ldr     x13, [x7, #136]
+    ldr     x14, [x12, #16]
+    cmp     x13, x14
+    b.ne    5f
+    ldr     x13, [x7, #144]
+    ldr     x14, [x12, #24]
+    cmp     x13, x14
+    b.ne    5f
+    add     x6, x2, x10, lsl #3
+    str     x8, [x6, #LIST_FIXED]
+    add     x10, x10, #1
+5:  ldr     x6, [x7]
+    add     x8, x8, x6
+    add     x9, x9, #1
+    b       2b
+3:  str     x11, [x2, #LIST_OFFSET]
+    str     x10, [x2, #LIST_COUNT]
+    mov     x0, #LANTERN_OK
+    ret
+6:  mov     x0, #LANTERN_INVALID_BLOCK_ROOT_SLOT
+    ret
+7:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
+8:  mov     x0, #LANTERN_INVALID_PARTICIPATION_EPOCH
+    ret
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    ret
 SPEC_END get_matching_target_attestations
 
 /* x19 state, x20 epoch, x21 out, x22 cursor, x23 kept, x24 end, x25 the attestation, x26 its ref. Locals: L root (32). */

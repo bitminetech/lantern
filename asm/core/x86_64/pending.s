@@ -71,48 +71,81 @@ SPEC_LEAF get_matching_source_attestations
     ret
 SPEC_END get_matching_source_attestations
 
-/* Keep the refs of out rbp for which the 32 bytes at offset off of the attestation equal the root at L. Uses rax, rcx, rdx, rsi, rdi, r8. */
-.macro KEEP_MATCHING off
-    lea     LIST_FIXED(%rbp), %rsi
-    mov     %rsi, %rdi
-    mov     LIST_COUNT(%rbp), %rcx
-    lea     (%rsi,%rcx,8), %rdx
-91: cmp     %rdx, %rsi
-    jae     93f
+/* Phase 0 target matching. Check the source epoch and room before
+ * reading the circular root. An empty source never needs a block root.
+ * Filter in one pass so an accessor failure leaves the output untouched. */
+.if (PendingAttestation_data + AttestationData_target + Checkpoint_root != 120) || (BeaconState_block_roots != 184)
+.error "unexpected Phase 0 root offsets"
+.endif
+.if SLOTS_PER_HISTORICAL_ROOT == 8192
+.set MT_BITS, 13
+.elseif SLOTS_PER_HISTORICAL_ROOT == 64
+.set MT_BITS, 6
+.else
+.error "unexpected historical root count"
+.endif
+SPEC_LEAF get_matching_target_attestations
+    mov     BeaconState_slot(%rdi), %rcx
+    shr     $LOG2_SLOTS_PER_EPOCH, %rcx
     mov     (%rsi), %rax
-    add     $8, %rsi
-    lea     (\off)(%rbx,%rax), %rcx
-    lea     L(%rsp), %r8
-    NE32    %rcx, %r8, 91b
-    mov     %rax, (%rdi)
-    add     $8, %rdi
-    jmp     91b
-93: sub     %rbp, %rdi
-    sub     $LIST_FIXED, %rdi
-    shr     $3, %rdi
-    mov     %rdi, LIST_COUNT(%rbp)
-.endm
-
-/* rbx state, rbp out, r12 epoch. Locals: L the epoch's block root (32). */
-SPEC_FUNCTION get_matching_target_attestations
-    ENTER 32
-    mov     %rdi, %rbx
-    mov     %rsi, %r12
-    mov     %rdx, %rbp
-    call    lantern_get_matching_source_attestations
-    test    %rax, %rax
-    jnz     7f
-    cmpq    $0, LIST_COUNT(%rbp)            # the spec reads the root inside the comprehension: none for no attestation
-    je      8f
-    mov     %rbx, %rdi                      # a.data.target.root == get_block_root(state, epoch)
-    mov     %r12, %rsi
-    lea     L(%rsp), %rdx
-    call    lantern_get_block_root
-    test    %rax, %rax
-    jnz     7f
-    KEEP_MATCHING (PendingAttestation_data + AttestationData_target + Checkpoint_root)
-8:  xor     %eax, %eax
-7:  LEAVE 32
+    lea     BeaconState_current_epoch_attestations(%rdi), %r8
+    cmp     %rcx, %rax
+    je      1f
+    ja      8f
+    sub     $1, %rcx
+    cmp     %rcx, %rax
+    jne     8f
+    sub     $16, %r8
+1:  mov     8(%r8), %rsi
+    lea     LIST_FIXED(,%rsi,8), %r11
+    cmp     %r11, LIST_SIZE(%rdx)
+    jb      9f
+    xor     %r10d, %r10d
+    test    %rsi, %rsi
+    jz      3f
+    shl     $LOG2_SLOTS_PER_EPOCH, %rax
+    cmp     BeaconState_slot(%rdi), %rax
+    jae     6f
+    mov     $-SLOTS_PER_HISTORICAL_ROOT, %r11
+    cmp     %r11, %rax
+    jae     7f
+    mov     $(SLOTS_PER_HISTORICAL_ROOT - 1), %r11d
+    and     %r11, %rax
+    shl     $5, %rax
+    lea     BeaconState_block_roots(%rdi,%rax), %rcx
+    mov     (%r8), %r8
+    xor     %r9d, %r9d
+2:  cmp     %rsi, %r9
+    jae     3f
+    mov     120(%rdi,%r8), %rax
+    cmp     0(%rcx), %rax
+    jne     5f
+    mov     128(%rdi,%r8), %rax
+    cmp     8(%rcx), %rax
+    jne     5f
+    mov     136(%rdi,%r8), %rax
+    cmp     16(%rcx), %rax
+    jne     5f
+    mov     144(%rdi,%r8), %rax
+    cmp     24(%rcx), %rax
+    jne     5f
+    mov     %r8, LIST_FIXED(%rdx,%r10,8)
+    add     $1, %r10
+5:  add     (%rdi,%r8), %r8
+    add     $1, %r9
+    jmp     2b
+3:  movq    $LIST_FIXED, LIST_OFFSET(%rdx)
+    mov     %r10, LIST_COUNT(%rdx)
+    xor     %eax, %eax
+    ret
+6:  mov     $LANTERN_INVALID_BLOCK_ROOT_SLOT, %eax
+    ret
+7:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
+8:  mov     $LANTERN_INVALID_PARTICIPATION_EPOCH, %eax
+    ret
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    ret
 SPEC_END get_matching_target_attestations
 
 /* rbx state, rbp out, r12 epoch, r13 cursor, r14 kept, r15 end, S7 the attestation's ref. Locals: L root (32). */

@@ -438,6 +438,8 @@ import Registered.X86_64.lantern_node_stream_list.Statement
 import Registered.X86_64.lantern_node_stream_list.Axioms
 import Registered.X86_64.lantern_node_column_count.Statement
 import Registered.X86_64.lantern_node_column_count.Axioms
+import Registered.X86_64.lantern_get_matching_target_attestations.Statement
+import Registered.X86_64.lantern_get_matching_target_attestations.Axioms
 import Registered.X86_64.lantern_get_matching_source_attestations.Statement
 import Registered.X86_64.lantern_get_matching_source_attestations.Axioms
 import Registered.X86_64.lantern_get_eligible_validator_indices.Statement

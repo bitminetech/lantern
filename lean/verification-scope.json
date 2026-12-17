@@ -7779,6 +7779,42 @@
           ]
         }
       },
+      "lantern_get_matching_target_attestations": {
+        "contract": "Lantern.Reference.GetMatchingTargetAttestations",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_get_matching_target_attestations.equal",
+          "step_bound": "Lantern.X86_64.lantern_get_matching_target_attestations.stepBound",
+          "machine": "Lantern.X86_64.lantern_get_matching_target_attestations.machine",
+          "public_trace": "Lantern.X86_64.lantern_get_matching_target_attestations.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_get_matching_target_attestations.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_get_matching_target_attestations.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_get_matching_target_attestations.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_get_matching_target_attestations.equal",
+          "step_bound": "Lantern.ARM64.lantern_get_matching_target_attestations.stepBound",
+          "machine": "Lantern.ARM64.lantern_get_matching_target_attestations.machine",
+          "public_trace": "Lantern.ARM64.lantern_get_matching_target_attestations.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_get_matching_target_attestations.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_get_matching_target_attestations.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_get_matching_target_attestations.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_get_matching_target_attestations.equal",
+          "step_bound": "Lantern.RISCV64.lantern_get_matching_target_attestations.stepBound",
+          "machine": "Lantern.RISCV64.lantern_get_matching_target_attestations.machine",
+          "public_trace": "Lantern.RISCV64.lantern_get_matching_target_attestations.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_get_matching_target_attestations.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_get_matching_target_attestations.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_get_matching_target_attestations.Equal"
+          ]
+        }
+      },
       "lantern_get_matching_source_attestations": {
         "contract": "Lantern.Reference.GetMatchingSourceAttestations",
         "x86_64": {
