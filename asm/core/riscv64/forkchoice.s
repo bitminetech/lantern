@@ -693,35 +693,57 @@ LOCAL_FUNCTION lantern_should_extend_payload
     LEAVE 192
 END_FUNCTION lantern_should_extend_payload
 
-/*
- * a0 = should_build_on_full(store a0, ForkChoiceNode a1, slot a2), for a node whose status is not
- * PAYLOAD_STATUS_PENDING. Locals: sp+0 the BlockNode.
- */
+/* Resolved Gloas head, requested slot and the two negative PTC results. */
 LOCAL_FUNCTION lantern_should_build_on_full
-    FRAME 208
-    ld      t0, 0(a1)                       # the node's index and payload status
-    ld      t1, 8(a1)
-    NODE    t2, a0, t0
-    ld      t3, BlockNode_slot(t2)          # store.blocks[head.root].slot + 1 != slot: whether it is full
-    addi    t3, t3, 1
-    beq     t3, a2, 1f
-    addi    t1, t1, -PAYLOAD_STATUS_FULL
-    seqz    a0, t1
-    UNFRAME 208
-1:  li      t3, PAYLOAD_STATUS_EMPTY
-    beq     t1, t3, 8f
-    sd      t2, 0(sp)
-    mv      a0, t2                          # payload_timeliness(store, head.root, timely=False)
-    CHECK_PTC 16, BlockNode_timeliness_set, 0
-    bnez    a0, 8f
-    ld      a0, 0(sp)                       # payload_data_availability(store, head.root, available=False)
-    CHECK_PTC 16, BlockNode_availability_set, 0
-    bnez    a0, 8f
-    li      a0, 1
-    UNFRAME 208
-8:  li      a0, 0
-    UNFRAME 208
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    addi    t0, t0, 1
+    beqz    t0, 9f
+    ld      t1, 8(a0)
+    ld      t2, 16(a0)
+    bne     t0, t1, 1f
+    ld      t3, 24(a0)
+    ld      t4, 32(a0)
+    or      t3, t3, t4
+    xori    t3, t3, 1
+    and     t2, t2, t3
+1:  sd      t2, 0(a1)
+    RETURN_OK
+9:  li      a0, LANTERN_INVALID_OVERFLOW
+    ret
+    .option pop
 END_FUNCTION lantern_should_build_on_full
+
+/* L+0 vote query, L+184 vote result, L+192 decision, L+232 answer, L+240 block pointer.
+ * The callers already resolved the block. Skip both votes outside the previous full slot.
+ */
+.macro BUILD_ON_FULL fail
+    sd      t2, 240(sp)
+    ld      t3, BlockNode_slot(t2)
+    sd      t3, 192(sp)
+    sd      a2, 200(sp)
+    sd      t1, 208(sp)
+    sd      zero, 216(sp)
+    sd      zero, 224(sp)
+    addi    t3, t3, 1
+    beqz    t3, 81f
+    bne     t3, a2, 81f
+    beqz    t1, 81f
+    ld      a0, 240(sp)
+    CHECK_PTC 0, BlockNode_timeliness_set, 0
+    sd      a0, 216(sp)
+    bnez    a0, 81f
+    ld      a0, 240(sp)
+    CHECK_PTC 0, BlockNode_availability_set, 0
+    sd      a0, 224(sp)
+81: addi    a0, sp, 192
+    addi    a1, sp, 232
+    call    lantern_should_build_on_full
+    bnez    a0, \fail
+    ld      a0, 232(sp)
+.endm
 
 .endif
 

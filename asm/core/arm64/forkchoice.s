@@ -672,35 +672,53 @@ LOCAL_FUNCTION lantern_should_extend_payload
     LEAVE 192
 END_FUNCTION lantern_should_extend_payload
 
-/*
- * x0 = should_build_on_full(store x0, ForkChoiceNode x1, slot x2), for a node whose status is not
- * PAYLOAD_STATUS_PENDING. Locals: sp+16 the BlockNode.
- */
+/* Resolved Gloas head, requested slot and the two negative PTC results. */
 LOCAL_FUNCTION lantern_should_build_on_full
-    FRAME 208
-    ldp     x3, x4, [x1]                    /* the node's index and payload status */
-    NODE    x5, x0, x3
-    ldr     x6, [x5, #BlockNode_slot]       /* store.blocks[head.root].slot + 1 != slot: whether it is full */
-    add     x6, x6, #1
-    cmp     x6, x2
-    b.eq    1f
-    cmp     x4, #PAYLOAD_STATUS_FULL
-    cset    x0, eq
-    UNFRAME 208
-1:  cmp     x4, #PAYLOAD_STATUS_EMPTY
-    b.eq    8f
-    str     x5, [sp, #16]
-    mov     x0, x5                          /* payload_timeliness(store, head.root, timely=False) */
-    CHECK_PTC 32, BlockNode_timeliness_set, 0
-    cbnz    x0, 8f
-    ldr     x0, [sp, #16]                   /* payload_data_availability(store, head.root, available=False) */
-    CHECK_PTC 32, BlockNode_availability_set, 0
-    cbnz    x0, 8f
-    mov     x0, #1
-    UNFRAME 208
-8:  mov     x0, #0
-    UNFRAME 208
+    UNWIND_END_PROLOGUE
+    ldr     x2, [x0]
+    adds    x2, x2, #1
+    b.cs    9f
+    ldr     x3, [x0, #8]
+    ldr     x4, [x0, #16]
+    cmp     x2, x3
+    b.ne    1f
+    ldr     x5, [x0, #24]
+    ldr     x6, [x0, #32]
+    orr     x5, x5, x6
+    bic     x4, x4, x5
+1:  str     x4, [x1]
+    RETURN_OK
+9:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
 END_FUNCTION lantern_should_build_on_full
+
+/* L+0 vote query, L+184 vote result, L+192 decision, L+232 answer, L+240 block pointer.
+ * The callers already resolved the block. Skip both votes outside the previous full slot.
+ */
+.macro BUILD_ON_FULL fail
+    str     x5, [sp, #336]
+    ldr     x6, [x5, #BlockNode_slot]
+    stp     x6, x2, [sp, #288]
+    stp     x4, xzr, [sp, #304]
+    str     xzr, [sp, #320]
+    adds    x6, x6, #1
+    b.cs    81f
+    cmp     x6, x2
+    b.ne    81f
+    cbz     x4, 81f
+    ldr     x0, [sp, #336]
+    CHECK_PTC 96, BlockNode_timeliness_set, 0
+    str     x0, [sp, #312]
+    cbnz    x0, 81f
+    ldr     x0, [sp, #336]
+    CHECK_PTC 96, BlockNode_availability_set, 0
+    str     x0, [sp, #320]
+81: add     x0, sp, #288
+    add     x1, sp, #328
+    bl      lantern_should_build_on_full
+    cbnz    x0, \fail
+    ldr     x0, [sp, #328]
+.endm
 
 .endif
 

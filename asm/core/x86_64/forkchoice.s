@@ -675,39 +675,57 @@ LOCAL_FUNCTION lantern_should_extend_payload
     LEAVE 192
 END_FUNCTION lantern_should_extend_payload
 
-/*
- * rax = should_build_on_full(store rdi, ForkChoiceNode rsi, slot rdx), for a node whose status is not
- * PAYLOAD_STATUS_PENDING. Locals: rsp+0 the BlockNode.
- */
+/* Resolved Gloas head, requested slot and the two negative PTC results. */
 LOCAL_FUNCTION lantern_should_build_on_full
-    FRAME 208
-    mov     (%rsi), %rcx                    # the node's index and payload status
-    mov     8(%rsi), %r8
-    NODE    %r9, %rdi, %rcx
-    mov     BlockNode_slot(%r9), %rax       # store.blocks[head.root].slot + 1 != slot: whether it is full
-    inc     %rax
-    cmp     %rdx, %rax
-    je      1f
-    xor     %eax, %eax
-    cmp     $PAYLOAD_STATUS_FULL, %r8
-    sete    %al
-    UNFRAME 208
-1:  cmp     $PAYLOAD_STATUS_EMPTY, %r8
-    je      8f
-    mov     %r9, (%rsp)
-    mov     %r9, %rdi                       # payload_timeliness(store, head.root, timely=False)
-    CHECK_PTC 16, BlockNode_timeliness_set, 0
-    test    %rax, %rax
-    jnz     8f
-    mov     (%rsp), %rdi                    # payload_data_availability(store, head.root, available=False)
-    CHECK_PTC 16, BlockNode_availability_set, 0
-    test    %rax, %rax
-    jnz     8f
-    mov     $1, %eax
-    UNFRAME 208
-8:  xor     %eax, %eax
-    UNFRAME 208
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    add     $1, %rax
+    jc      9f
+    mov     16(%rdi), %rcx
+    cmp     8(%rdi), %rax
+    jne     1f
+    mov     24(%rdi), %rdx
+    or      32(%rdi), %rdx
+    xor     $1, %rdx
+    and     %rdx, %rcx
+1:  mov     %rcx, (%rsi)
+    RETURN_OK
+9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
 END_FUNCTION lantern_should_build_on_full
+
+/* L+0 vote query, L+184 vote result, L+192 decision, L+232 answer, L+240 block pointer.
+ * The callers already resolved the block. Skip both votes outside the previous full slot.
+ */
+.macro BUILD_ON_FULL fail
+    mov     %r9, 272(%rsp)
+    mov     BlockNode_slot(%r9), %rax
+    mov     %rax, 224(%rsp)
+    mov     %rdx, 232(%rsp)
+    mov     %r8, 240(%rsp)
+    movq    $0, 248(%rsp)
+    movq    $0, 256(%rsp)
+    add     $1, %rax
+    jc      81f
+    cmp     %rax, %rdx
+    jne     81f
+    test    %r8, %r8
+    jz      81f
+    mov     272(%rsp), %rdi
+    CHECK_PTC 32, BlockNode_timeliness_set, 0
+    mov     %rax, 248(%rsp)
+    test    %rax, %rax
+    jnz     81f
+    mov     272(%rsp), %rdi
+    CHECK_PTC 32, BlockNode_availability_set, 0
+    mov     %rax, 256(%rsp)
+81: lea     224(%rsp), %rdi
+    lea     264(%rsp), %rsi
+    call    lantern_should_build_on_full
+    test    %rax, %rax
+    jnz     \fail
+    mov     264(%rsp), %rax
+.endm
 
 .endif
 

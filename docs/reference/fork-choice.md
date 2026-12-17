@@ -2457,42 +2457,76 @@ lantern_ptc_vote(node, ptc, vote, count) -> status
 
 ## Function `lantern_should_build_on_full`
 
-should_build_on_full of the gloas fork choice.
+Gloas proposer decision for a resolved, nonpending head. The [EthLib operation](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/ForkChoice/PayloadVotes.lean) is `Store.shouldBuildOnFull`.
 
 ### Signature
 
 ```
-lantern_should_build_on_full(store, head, slot) -> flag
+lantern_should_build_on_full(query, answer) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `store` | input | [`Store`](fork-choice.md#type-store) |
-| `head` | input | [`ForkChoiceNode`](fork-choice.md#type-forkchoicenode), its payload status not `PAYLOAD_STATUS_PENDING` |
-| `slot` | input | u64 in a register |
+| `query` | input | Five little-endian u64 words in order, head block slot, requested slot, payload status, late vote result and missing data vote result |
+| `answer` | output | u64 flag |
+
+### Caller must
+
+- Supply a stable 40-byte query and an exclusive disjoint writable eight-byte answer. Align both to eight bytes and keep both extents in address space. The initial answer bytes are arbitrary.
+- Resolve the head block in the store. Pass its slot and status, empty (0) or full (1). Both slot words accept the entire u64 range.
+- Pass Boolean vote results as 0 or 1. For a full head at the previous slot, use [payload vote](#function-lantern_payload_vote) for negative timeliness and, unless already late, negative data availability. Ignored flags can take either value.
+- Establish the core entry, return, stack and image conditions. All query fields and addresses are public.
+
+### Returns
+
+- `LANTERN_INVALID_OVERFLOW` if the head slot is the maximum u64. The answer stays unchanged.
+- `LANTERN_OK` otherwise.
 
 ### Function does
 
-- Returns 1 when a proposer at `slot` builds on the full head, else 0: for a head whose slot + 1 is not `slot`, whether its status is full; else whether it is full and neither payload_timeliness(timely=False) nor payload_data_availability(available=False) holds (lantern_payload_vote).
+- Checks the successor of the block slot. Writes 1 for a full head unless the successor is the requested slot and either vote rejects the payload. Writes 0 for all other successful cases.
 
 ### Function never
 
-- Writes memory but its own stack.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Reads the old answer, modifies the query or writes outside the answer.
+- Calls another function or the OS, or retains a pointer.
 
 ### Limits
 
-- Stack of its own: 224 bytes on x86-64 (return address included), 224 bytes on ARM64, 224 bytes on RISC-V.
+The stack bound is eight bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
-- Role: L1.
-- Symbol: `lantern_should_build_on_full`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `store`, `head`, `slot`.
+The local L0 symbol `lantern_should_build_on_full` uses the core pointer arguments `query`, `answer` in that order and returns a status.
+
+### Reference
+
+The [reference and agreement theorem](../../lean/Reference/LanternReference/ShouldBuildOnFull.lean) use EthLib's checked addition. For a known head and a nonpending status, `agrees` proves equivalence to `Store.shouldBuildOnFull` given the requested vote results. It needs no vote lookup for a different slot or an empty head, and no data availability lookup after a late vote.
+
+### Proofs
+
+- The `equal` proofs cover the status, the answer, preservation on failure, the core ABI, effects, accesses and a bound of 16 modeled instructions. The registered statements include non-vacuity and the public memory and control traces for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_should_build_on_full/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_should_build_on_full/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_should_build_on_full/Statement.lean).
+- The [linked checker](../../tests/runner/check_should_build_on_full_linked.py) binds the full body and the query and answer addresses, call destination, status branch and answer load in node proposal and bid compatibility. The [vote checker](../../tests/runner/check_payload_vote_linked.py) binds both negative committee calls in each caller and the two affirmative calls for payload extension. The loader must preserve those transfers and code bytes.
+- Caller proofs remain separate. Each caller resolves the correct block, supplies the public query and establishes the entry conditions. The RISC-V model requires code and data in scalar Sail RAM. The ABI harness supplements modeled state with x87 control word and ARM64 FPCR checks. The traces make no physical timing claim.
+
+### Test vectors
+
+The [generator](../../tests/generator/should_build_on_full.py) exercises all eight flag combinations for 50 slot pairs, including maximum and wrapped values. The [Lean runner](../../tests/runner/lean/ShouldBuildOnFullVectors.lean) checks the 400 outcomes. The [ABI harness](../../tests/runner/should_build_on_full.c) runs the linked body with guarded input and output pages at three placements, checking preservation on overflow.
+
+### Performance
+
+The interface revision adds a fixed query and answer to caller stack storage. The following measurements include query preparation and the changed status handling in `lantern_gloas_node_build_on_full`. The previous flag-returning interface was faster on this workload. Results are median nanoseconds per call with observed ranges from 12 warmed pairs in alternating order on Linux x86-64, core 12, using the mainnet scalar build and 100,000 calls per sample. The head slot was 32. The next slot was 33 except for the first row, which used 34.
+
+| Case | Previous interface | Pointer and status interface |
+|---|---|---|
+| Full, different slot | 2.103 (2.098–2.231) | 2.485 (2.483–2.539) |
+| Empty | 2.293 (2.291–2.299) | 2.682 (2.674–2.794) |
+| Full, unverified payload | 11.622 (11.528–11.682) | 13.947 (13.566–14.198) |
+| Full, all late | 11.681 (11.486–11.733) | 13.939 (13.842–14.233) |
+| Full, all data missing | 21.810 (21.678–21.988) | 24.677 (24.311–24.876) |
+| Full, no votes | 21.713 (21.461–21.963) | 24.558 (24.244–24.763) |
 
 ## Function `lantern_should_extend_payload`
 

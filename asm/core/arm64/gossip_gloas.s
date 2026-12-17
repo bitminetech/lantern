@@ -152,7 +152,7 @@ END_FUNCTION lantern_get_max_payload_gas_limit
  * x19 store, x20 bid, x21 head, x22 the head's BlockNode, x23 builds_on_parent_block, x24 builds_on_parent_payload.
  */
 LOCAL_FUNCTION lantern_is_bid_compatible_with_head
-    ENTER 0
+    ENTER 256
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -185,10 +185,10 @@ LOCAL_FUNCTION lantern_is_bid_compatible_with_head
 3:  add     x14, x20, #ExecutionPayloadBid_parent_block_root   /* bid.parent_block_root != head_node.root: False */
     add     x15, x22, #BlockNode_root
     NE32    x14, x15, 8f
-    mov     x0, x19                         /* should_build_on_full(store, head_node, bid.slot) */
-    mov     x1, x21
+    mov     x5, x22
+    ldr     x4, [x21, #8]
     ldr     x2, [x20, #ExecutionPayloadBid_slot]
-    bl      lantern_should_build_on_full
+    BUILD_ON_FULL 8f
     cbz     x0, 4f
     add     x14, x20, #ExecutionPayloadBid_parent_block_hash   /* builds_on_head_payload */
     add     x15, x22, #BlockNode_block_hash
@@ -199,7 +199,7 @@ LOCAL_FUNCTION lantern_is_bid_compatible_with_head
 8:  mov     x0, #0
     b       7f
 9:  mov     x0, #1
-7:  LEAVE 0
+7:  LEAVE 256
 END_FUNCTION lantern_is_bid_compatible_with_head
 
 /* ---------------------------------------------------------------- Gossip: execution_payload */

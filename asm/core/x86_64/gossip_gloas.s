@@ -159,7 +159,7 @@ END_FUNCTION lantern_get_max_payload_gas_limit
  * rbx store, rbp bid, r12 head, r13 the head's BlockNode, r14 builds_on_parent_block, r15 builds_on_parent_payload.
  */
 LOCAL_FUNCTION lantern_is_bid_compatible_with_head
-    ENTER 0
+    ENTER 256
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -190,10 +190,10 @@ LOCAL_FUNCTION lantern_is_bid_compatible_with_head
 3:  lea     ExecutionPayloadBid_parent_block_root(%rbp), %rax  # bid.parent_block_root != head_node.root: False
     lea     BlockNode_root(%r13), %rcx
     NE32    %rax, %rcx, 8f
-    mov     %rbx, %rdi                      # should_build_on_full(store, head_node, bid.slot)
-    mov     %r12, %rsi
+    mov     %r13, %r9
+    mov     8(%r12), %r8
     mov     ExecutionPayloadBid_slot(%rbp), %rdx
-    call    lantern_should_build_on_full
+    BUILD_ON_FULL 8f
     test    %rax, %rax
     jz      4f
     lea     ExecutionPayloadBid_parent_block_hash(%rbp), %rax  # builds_on_head_payload
@@ -205,7 +205,7 @@ LOCAL_FUNCTION lantern_is_bid_compatible_with_head
 8:  xor     %eax, %eax
     jmp     7f
 9:  mov     $1, %eax
-7:  LEAVE 0
+7:  LEAVE 256
 END_FUNCTION lantern_is_bid_compatible_with_head
 
 /* ---------------------------------------------------------------- Gossip: execution_payload */

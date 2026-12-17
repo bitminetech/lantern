@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind all four PTC queries against the linked vote function."""
+"""Bind all six PTC queries against the linked vote function."""
 import argparse
 from functools import cache
 import hashlib
@@ -19,7 +19,8 @@ from check_sha256_short_linked import symbol_addresses
 
 
 EXTEND = "lantern_should_extend_payload"
-CALLERS = {"lantern_payload_vote": (EXTEND, "lantern_should_build_on_full")}
+DECISION_CALLERS = ("lantern_gloas_node_build_on_full", "lantern_is_bid_compatible_with_head")
+CALLERS = {"lantern_payload_vote": (EXTEND, *DECISION_CALLERS)}
 
 
 @cache
@@ -44,8 +45,8 @@ def wrapper(isa, preset, caller, which):
         return struct.pack("<I", v)
 
     if isa == "x86_64":
-        base = 32 if yes else 16
-        start = hx("4889ef" if yes else ("488b3c24" if which else "4c89cf"))
+        base = 32
+        start = hx("4889ef" if yes else "488bbc2410010000")
         args = hx("488d7c24") + bytes([base]) + hx("488db424") + word(base+184)
         reload = hx("488b8424") + word(base+184)
         masks = [hx("48b8") + struct.pack("<Q", (2**64-1)//z) for z in (3, 5, 17, 257)]
@@ -53,8 +54,8 @@ def wrapper(isa, preset, caller, which):
         inverse = zero if yes else hx("48c7c0ffffffff")
         threshold = hx("48c7c0") + word(4*length)
     elif isa == "arm64":
-        base = 96 if yes else 32
-        start = hx("e00314aa" if yes else ("e00b40f9" if which else "e00305aa"))
+        base = 96
+        start = hx("e00314aa" if yes else "e0ab40f9")
         args = word(0x910003e0 | base << 10) + word(0x910003e1 | (base+184) << 10)
         reload = word(0xf94003e0 | (base+184) << 7)
         masks = [hx(s) for s in ("e9f300b2", "e9e700b2", "e9cf00b2", "e99f00b2")]
@@ -62,10 +63,10 @@ def wrapper(isa, preset, caller, which):
         inverse = zero if yes else hx("09008092")
         threshold = word(0xd2800009 | length << 7)
     else:
-        base = 0 if yes else 16
-        start = hx("4a85" if yes else ("0265" if which else "1e85"))
-        args = hx("0a852c19" if yes else "0808ac01")
-        reload = hx("6a75" if yes else "2e65")
+        base = 0
+        start = hx("4a85" if yes else "4e75")
+        args = hx("0a852c19")
+        reload = hx("6a75")
         masks = [hx(s) for s in (
             "b752550593825255b20293825255b20293825255b20293825255",
             "b732330393823233b20293823233b20293823233b20293823233",
@@ -103,6 +104,10 @@ def wrapper(isa, preset, caller, which):
 
 
 def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=False):
+    return check_gloas(directory, target, nm, bodies, all_binaries, CALLERS, image, wrapper, 2, "payload-vote")
+
+
+def check_gloas(directory, target, nm, bodies, all_binaries, callers, body_image, setup, count, stem):
     os_name, isa = target.split("-")
     reports = []
     get_object = cache(archive_object)
@@ -132,16 +137,16 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     return named(symbol)
                 return named(prefix + anchor) + obj.functions[symbol].offset - obj.functions[anchor].offset
 
-            for name in CALLERS:
+            for name in callers:
                 leaf = address(name)
                 sites = []
-                for caller in CALLERS[name]:
+                for caller in callers[name]:
                     start = address(caller)
                     text = read(start, obj.functions[caller].size)
                     positions = slot.decoded_calls(isa, text, start, leaf)
-                    ac.require(len(positions) == 2, f"{path}: wrong {caller} sites {positions}")
+                    ac.require(len(positions) == count, f"{path}: wrong {caller} sites {positions}")
                     for which, off in enumerate(sorted(positions)):
-                        before, after = wrapper(isa, preset, caller, which)
+                        before, after = setup(isa, preset, caller, which)
                         site = start + off
                         resume = site + slot.CALL_BYTES[isa]
                         dest, disp, operand = signed_call(isa, read, site, int(isa == "x86_64"))
@@ -151,7 +156,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                                    read(resume, len(after)) == after, f"{path}: wrong {caller} setup or reload")
                         sites.append(dict(caller=caller, entry=start, site=site, resume=resume,
                                           displacement=disp, operand=operand.hex()))
-                body = image(target, preset, name)
+                body = body_image(target, preset, name)
                 ac.require(read(leaf, len(body)) == body, f"{path}: {prefix}{name} bytes differ")
                 bias = 0
                 if isa == "riscv64":
@@ -163,11 +168,10 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 if isa == "x86_64":
                     ac.require(0 < leaf < 2**47 - len(body), f"{path}: noncanonical entry")
                 if bodies and app:
-                    stem = "payload-vote"
                     (directory / f"{stem}-{preset}-{profile}.bin").write_bytes(body)
                 entries.append(dict(name=name, profile=profile, address=leaf, bias=bias, calls=sites, member=member,
                                     body_sha256=hashlib.sha256(body).hexdigest()))
-        for name in CALLERS:
+        for name in callers:
             if name in syms:
                 ac.require({x["address"] for x in entries if x["name"] == name} == syms[name],
                            f"{path}: unbound {name}")

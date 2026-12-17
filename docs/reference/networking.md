@@ -3864,7 +3864,7 @@ lantern_is_bid_compatible_with_head(store, bid, head) -> flag
 
 - Returns 1 when the bid builds on the head branch, else 0, by the steps of the spec.
 - The head's bid fields are those of its node: `block_hash` and `parent_block_hash`.
-- is_head_late: the attestation bit of the node's `timely` is 0. is_proposer_equivocation: lantern_is_proposer_equivocation. should_build_on_full: lantern_should_build_on_full.
+- is_head_late: the attestation bit of the node's `timely` is 0. is_proposer_equivocation: lantern_is_proposer_equivocation. For the [full-head decision](fork-choice.md#function-lantern_should_build_on_full), prepares the query from the resolved block and negative votes. If the decision reports slot overflow the bid is incompatible.
 
 ### Function never
 
@@ -3874,7 +3874,7 @@ lantern_is_bid_compatible_with_head(store, bid, head) -> flag
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 352 bytes on x86-64 (return address included), 352 bytes on ARM64, 352 bytes on RISC-V.
 
 ### ABI
 

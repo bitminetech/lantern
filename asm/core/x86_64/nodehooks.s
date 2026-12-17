@@ -324,18 +324,21 @@ SPEC_END node_payload_attributes
  * epoch is before GLOAS_FORK_EPOCH; else should_build_on_full(store, head, slot).
  */
 SPEC_FUNCTION node_build_on_full
-    FRAME 0
+    FRAME 288
     mov     (%rsi), %rcx
-    NODE    %rcx, %rdi, %rcx
-    mov     BlockNode_slot(%rcx), %rax
+    NODE    %r9, %rdi, %rcx
+    mov     BlockNode_slot(%r9), %rax
     shr     $LOG2_SLOTS_PER_EPOCH, %rax
     cmp     (Store_config + CONFIG_GLOAS_FORK_EPOCH)(%rdi), %rax
     jb      1f
+    mov     8(%rsi), %r8
     mov     (%rdx), %rdx
-    call    lantern_should_build_on_full
-    UNFRAME 0
+    BUILD_ON_FULL 8f
+    UNFRAME 288
+8:  xor     %eax, %eax
+    UNFRAME 288
 1:  mov     $1, %eax
-    UNFRAME 0
+    UNFRAME 288
 SPEC_END node_build_on_full
 
 /*

@@ -1347,16 +1347,16 @@ lantern_node_build_on_full(store, head, slot) -> flag
 ### Function does
 
 - A head whose block's epoch is before `GLOAS_FORK_EPOCH`: 1, its payload is in its block.
-- Else should_build_on_full(store, head, slot) of gloas `fork-choice.md` (lantern_should_build_on_full).
+- Otherwise prepares the [Gloas decision query](fork-choice.md#function-lantern_should_build_on_full) from the resolved block and negative vote results. Returns the answer on success and 0 on slot overflow.
 
 ### Function never
 
 - Makes an OS call.
-- Writes memory.
+- Writes outside its own stack and the stack of its callees.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 304 bytes on x86-64 (return address included), 352 bytes on ARM64, 272 bytes on RISC-V.
 
 ### ABI
 

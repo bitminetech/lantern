@@ -285,6 +285,7 @@ import LanternModels.X86_64.lantern_set_or_append_listImage
 import LanternModels.X86_64.lantern_settle_builder_paymentImage
 import LanternModels.X86_64.lantern_sha256_atImage
 import LanternModels.X86_64.lantern_sha256_shortImage
+import LanternModels.X86_64.lantern_should_build_on_fullImage
 import LanternModels.X86_64.lantern_sidecar_timeImage
 import LanternModels.X86_64.lantern_sr_cleanImage
 import LanternModels.X86_64.lantern_sr_levels_usedImage
@@ -1446,6 +1447,7 @@ import LanternProofs.X86_64.lantern_sha256_at.Equal
 import LanternProofs.X86_64.lantern_sha256_at.Guards
 import LanternProofs.X86_64.lantern_sha256_at.Linked
 import LanternProofs.X86_64.lantern_sha256_short.Equal
+import LanternProofs.X86_64.lantern_should_build_on_full.Equal
 import LanternProofs.X86_64.lantern_sidecar_time.Equal
 import LanternProofs.X86_64.lantern_sidecar_time.Execution
 import LanternProofs.X86_64.lantern_sidecar_time.Ops
