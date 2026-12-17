@@ -598,62 +598,41 @@ LOCAL_FUNCTION lantern_verify_signed
 7:  UNFRAME 80
 END_FUNCTION lantern_verify_signed
 
-/*
- * rax = the valid of an entry of the SigTable of PubkeyCache rdi (or 0) with rcx keys, the first at rsi
- * and each rdx bytes after the one before, the 32 byte message at r8 and the signature at r9, all the
- * same bytes; else -1. rbx the entry, rbp the end, r12 its keys, r13 its bytes, r14 its valid, r15 a key.
- */
+/* Look up (count, root, signature, contiguous keys) in the packed SigTable.
+ * Compare 128 + 48*count bytes after the 40-byte entry prefix. The first
+ * known answer wins. A miss writes UINT64_MAX. Both return LANTERN_OK. */
 LOCAL_FUNCTION lantern_sig_find
-    ENTER 0
-    test    %rdi, %rdi
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rcx
+    add     $16, %rdi
+1:  test    %rcx, %rcx
     jz      9f
-    lea     (PUBKEY_SIGS + SigTable_entries)(%rdi), %rbx
-    mov     (PUBKEY_SIGS + SigTable_used)(%rdi), %rbp
-    add     %rbx, %rbp
-1:  cmp     %rbp, %rbx
-    jae     9f
-    mov     SigEntry_keys(%rbx), %r12
-    imul    $48, %r12, %r13
-    add     $SigEntry_key, %r13             # the entry's bytes
-    cmp     %rcx, %r12
+    mov     8(%rdi), %rax
+    imul    $48, %rax, %r8
+    add     $128, %r8
+    cmp     (%rsi), %rax
     jne     8f
-    mov     SigEntry_valid(%rbx), %r14
-    cmp     $1, %r14
+    mov     (%rdi), %r9
+    cmp     $1, %r9
     ja      8f
-    xor     %r10d, %r10d                    # the signature
-2:  mov     SigEntry_signature(%rbx,%r10), %r11
-    cmp     (%r9,%r10), %r11
+    xor     %r10d, %r10d
+2:  mov     40(%rdi,%r10), %r11
+    cmp     8(%rsi,%r10), %r11
     jne     8f
     add     $8, %r10
-    cmp     $96, %r10
+    cmp     %r8, %r10
     jb      2b
-    xor     %r10d, %r10d                    # the message
-3:  mov     (SigEntry_message + 24)(%rbx,%r10), %r11
-    cmp     (%r8,%r10), %r11
-    jne     8f
-    add     $8, %r10
-    cmp     $32, %r10
-    jb      3b
-    lea     SigEntry_key(%rbx), %r10        # each key
-    mov     %rsi, %r11
-    xor     %r15d, %r15d
-4:  cmp     %rcx, %r15
-    jae     7f
-    .irp o, 0, 8, 16, 24, 32, 40
-    mov     \o(%r10), %rax
-    cmp     \o(%r11), %rax
-    jne     8f
-    .endr
-    add     $48, %r10
-    add     %rdx, %r11
-    inc     %r15
-    jmp     4b
-7:  mov     %r14, %rax
-    LEAVE 0
-8:  add     %r13, %rbx
+    mov     %r9, (%rdx)
+    xor     %eax, %eax
+    ret
+8:  add     $40, %r8
+    add     %r8, %rdi
+    sub     %r8, %rcx
     jmp     1b
-9:  mov     $-1, %rax
-    LEAVE 0
+9:  mov     $-1, %r9
+    mov     %r9, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_sig_find
 
 /*
@@ -661,9 +640,11 @@ END_FUNCTION lantern_sig_find
  * and the signature when it holds them, else bls.Verify. Locals: rsp+0 domain type, rsp+8 epoch,
  * rsp+16 domain (32), rsp+48 type, object, key, cache, rsp+80 the root buffer (56: a ByteList header,
  * then the root).
+ * For a non-null cache, the header holds the answer and key count
+ * before fallback. The copied signature and key follow the signing root.
  */
 LOCAL_FUNCTION lantern_verify_signed_cached
-    FRAME 144
+    FRAME 288
     mov     %rax, 72(%rsp)
     mov     %esi, 0(%rsp)
     mov     %rdx, 8(%rsp)
@@ -672,7 +653,7 @@ LOCAL_FUNCTION lantern_verify_signed_cached
     mov     %r9, 64(%rsp)
     mov     %rsp, %rsi
     lea     8(%rsp), %rdx
-    mov     (144 + 16 + 8)(%rsp), %rcx      # the scratch
+    mov     (288 + 16 + 8)(%rsp), %rcx      # the scratch
     lea     16(%rsp), %r8
     call    lantern_get_domain
     test    %rax, %rax
@@ -680,29 +661,41 @@ LOCAL_FUNCTION lantern_verify_signed_cached
     mov     48(%rsp), %rdi                  # the signing root
     mov     56(%rsp), %rsi
     lea     16(%rsp), %rdx
-    mov     (144 + 16 + 8)(%rsp), %rcx
+    mov     (288 + 16 + 8)(%rsp), %rcx
     lea     (80 + 24)(%rsp), %r8
     call    lantern_compute_signing_root
     test    %rax, %rax
     jnz     7f
     mov     72(%rsp), %rdi
-    mov     64(%rsp), %rsi
-    mov     $48, %edx
-    mov     $1, %ecx
-    lea     (80 + 24)(%rsp), %r8
-    mov     (144 + 16)(%rsp), %r9
+    test    %rdi, %rdi
+    jz      1f
+    add     $PUBKEY_SIGS, %rdi
+    movq    $1, 96(%rsp)
+    mov     (288 + 16)(%rsp), %r9
+    .irp o, 0, 16, 32, 48, 64, 80
+    movdqu  \o(%r9), %xmm0
+    movdqu  %xmm0, (136 + \o)(%rsp)
+    .endr
+    mov     64(%rsp), %r9
+    .irp o, 0, 16, 32
+    movdqu  \o(%r9), %xmm0
+    movdqu  %xmm0, (232 + \o)(%rsp)
+    .endr
+    lea     96(%rsp), %rsi
+    lea     80(%rsp), %rdx
     call    lantern_sig_find
     test    %rax, %rax
+    jnz     7f
+    mov     80(%rsp), %rdx
+    test    %rdx, %rdx
     js      1f
-    mov     %rax, %rdx                      # the table's answer
-    xor     %eax, %eax
     jmp     7f
 1:  mov     64(%rsp), %rdi                  # bls.Verify
-    mov     (144 + 16)(%rsp), %rsi
+    mov     (288 + 16)(%rsp), %rsi
     lea     80(%rsp), %rdx
-    mov     (144 + 16 + 8)(%rsp), %rcx
+    mov     (288 + 16 + 8)(%rsp), %rcx
     call    lantern_verify_root_signature
-7:  UNFRAME 144
+7:  UNFRAME 288
 END_FUNCTION lantern_verify_signed_cached
 
 /* dst = &state.validators[idx] of state st; branch to fail when idx is not below the count. Uses r11. */

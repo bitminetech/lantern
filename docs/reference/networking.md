@@ -4968,49 +4968,56 @@ lantern_verify_signed(state, domain_type, epoch, type, object, pubkey, signature
 
 ## Function `lantern_sig_find`
 
-The SigTable's answer for a check of keys, a message and a signature.
+Looks up a signature check by its complete input bytes.
 
 ### Signature
 
 ```
-lantern_sig_find(cache, keys, stride, count, message, signature) -> valid
+lantern_sig_find(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `cache` | input | [`PubkeyCache`](block-processing.md#type-pubkeycache), or 0 |
-| `keys` | input | the first key of 48 bytes |
-| `stride` | input | u64 in a register: the bytes from one key to the next |
-| `count` | input | u64 in a register: the keys |
-| `message` | input | 32 bytes |
-| `signature` | input | 96 bytes |
+| `table` | input | [SigTable](block-processing.md#type-sigtable), through its used entries |
+| `query` | input | u64 key count, 32-byte message, 96-byte signature, then the ordered 48-byte keys |
+| `out` | output | u64 answer |
 
 ### Returns
 
-- The `valid` of the first entry of the cache's SigTable whose keys, message and signature are those bytes and whose `valid` is 0 or 1; or 2^64 - 1 when none is, or `cache` is 0.
+- `LANTERN_OK`. The answer is the first matching 0 or 1, or 2^64 − 1 for a miss.
+
+### Caller must
+
+- Supply 8-byte aligned, non-wrapping buffers and keep the output separate from both inputs.
+- Establish both readable extents independently. The table has a 16-byte header followed by exactly `used` bytes of complete entries of `168 + 48 * keys` bytes each. The query occupies `136 + 48 * count` bytes. Keep both inputs stable through return.
+- The caller supplies public cache entries and public signature inputs. It owns the accuracy of any cached answer. A null cache bypasses the lookup.
 
 ### Function does
 
-- Compares the signature, then the message, then each key, byte for byte.
+- Skip entries with a different key count or a validity word above one. Compare the message, signature and keys byte for byte. Ignore the stored message descriptor. Stop at the first known match.
 
 ### Function never
 
-- Makes an OS call.
-- Writes memory.
+- Writes outside `out`, calls another function, performs an OS operation or retains a pointer.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most `8 * (used + 3)` modeled instructions.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_sig_find`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- A leaf on ARM64 and RISC-V.
-- Argument order: `cache`, `keys`, `stride`, `count`, `message`, `signature`.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [ETHLIB word decoding and first-match lookup](../../lean/Reference/LanternReference/SigFind.lean), [guarded vectors](../../tests/generator/sig_find.py) and [linked caller checks](../../tests/runner/check_sig_find_linked.py).
+- The [shared proof](../../lean/Proofs/LanternProofs/SigFind.lean) bounds both loops. See the `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_sig_find/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_sig_find/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_sig_find/Statement.lean).
 
 ## Function `lantern_verify_signed_cached`
 
@@ -5043,7 +5050,7 @@ lantern_verify_signed_cached(state, domain_type, epoch, type, object, key, signa
 ### Function does
 
 - get_domain(state, domain_type, epoch) and compute_signing_root(object, domain), as lantern_verify_signed.
-- With lantern_sig_find of `cache` for the key, the root and the signature not 2^64 - 1: that answer. Else bls.Verify of them (lantern_verify_root_signature).
+- For a nonzero cache, pack a count of one, the signing root, signature and key into 184 bytes. Pass its SigTable and this query to [lantern_sig_find](#function-lantern_sig_find) and propagate any error before reading the answer. Return a known answer directly. On a miss or with no cache, call lantern_verify_root_signature.
 - Gives the result of lantern_verify_signed for every input: an entry answers only for the same bytes.
 
 ### Function never
@@ -5052,7 +5059,7 @@ lantern_verify_signed_cached(state, domain_type, epoch, type, object, key, signa
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own: 304 bytes on x86-64 (return address included), 320 bytes on ARM64, 320 bytes on RISC-V.
 
 ### ABI
 

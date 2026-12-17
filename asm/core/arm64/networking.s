@@ -617,76 +617,44 @@ LOCAL_FUNCTION lantern_verify_signed
 7:  UNFRAME 96
 END_FUNCTION lantern_verify_signed
 
-/*
- * x0 = the valid of an entry of the SigTable of PubkeyCache x0 (or 0) with x3 keys, the first at x1
- * and each x2 bytes after the one before, the 32 byte message at x4 and the signature at x5,
- * all the same bytes; else -1. A leaf; uses x6-x17.
- */
+/* Look up (count, root, signature, contiguous keys) in the packed SigTable.
+ * Compare 128 + 48*count bytes after the 40-byte entry prefix. The first
+ * known answer wins. A miss writes UINT64_MAX. Both return LANTERN_OK. */
 LOCAL_FUNCTION lantern_sig_find
     UNWIND_END_PROLOGUE
-    cbz     x0, 9f
-    add     x6, x0, #PUBKEY_SIGS
-    ldr     x7, [x6, #SigTable_used]
-    add     x6, x6, #SigTable_entries
-    add     x7, x6, x7
-1:  cmp     x6, x7
-    b.hs    9f
-    ldr     x8, [x6, #SigEntry_keys]
-    mov     x9, #48
-    mul     x10, x8, x9
-    add     x10, x10, #SigEntry_key         /* the entry's bytes */
-    cmp     x8, x3
+    ldr     x3, [x0]
+    add     x0, x0, #16
+1:  cbz     x3, 9f
+    ldr     x4, [x0, #8]
+    mov     x5, #48
+    mul     x5, x4, x5
+    add     x5, x5, #128
+    ldr     x6, [x1]
+    cmp     x4, x6
     b.ne    8f
-    ldr     x11, [x6, #SigEntry_valid]
-    cmp     x11, #1
+    ldr     x7, [x0]
+    cmp     x7, #1
     b.hi    8f
-    mov     x12, #0                         /* the signature */
-2:  add     x13, x6, x12
-    ldr     x14, [x13, #SigEntry_signature]
-    ldr     x15, [x5, x12]
-    cmp     x14, x15
+    mov     x8, #0
+2:  add     x9, x0, x8
+    ldr     x9, [x9, #40]
+    add     x10, x1, x8
+    ldr     x10, [x10, #8]
+    cmp     x9, x10
     b.ne    8f
-    add     x12, x12, #8
-    cmp     x12, #96
+    add     x8, x8, #8
+    cmp     x8, x5
     b.lo    2b
-    mov     x12, #0                         /* the message */
-3:  add     x13, x6, x12
-    ldr     x14, [x13, #(SigEntry_message + 24)]
-    ldr     x15, [x4, x12]
-    cmp     x14, x15
-    b.ne    8f
-    add     x12, x12, #8
-    cmp     x12, #32
-    b.lo    3b
-    mov     x12, #0                         /* each key */
-    add     x13, x6, #SigEntry_key
-    mov     x9, x1
-4:  cmp     x12, x3
-    b.hs    7f
-    ldp     x14, x15, [x13]
-    ldp     x16, x17, [x9]
-    cmp     x14, x16
-    ccmp    x15, x17, #0, eq
-    b.ne    8f
-    ldp     x14, x15, [x13, #16]
-    ldp     x16, x17, [x9, #16]
-    cmp     x14, x16
-    ccmp    x15, x17, #0, eq
-    b.ne    8f
-    ldp     x14, x15, [x13, #32]
-    ldp     x16, x17, [x9, #32]
-    cmp     x14, x16
-    ccmp    x15, x17, #0, eq
-    b.ne    8f
-    add     x13, x13, #48
-    add     x9, x9, x2
-    add     x12, x12, #1
-    b       4b
-7:  mov     x0, x11
+    str     x7, [x2]
+    mov     x0, #0
     ret
-8:  add     x6, x6, x10
+8:  add     x5, x5, #40
+    add     x0, x0, x5
+    sub     x3, x3, x5
     b       1b
-9:  mov     x0, #-1
+9:  mov     x7, #-1
+    str     x7, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_sig_find
 
@@ -695,9 +663,11 @@ END_FUNCTION lantern_sig_find
  * the signing root and the signature when it holds them, else bls.Verify. Locals: sp+16 domain type,
  * sp+24 epoch, sp+32 domain (32), sp+64 type, object, key, signature, scratch, cache, sp+112 the root
  * buffer (56: a ByteList header, then the root).
+ * For a non-null cache, the header holds the answer and key count
+ * before fallback. The copied signature and key follow the signing root.
  */
 LOCAL_FUNCTION lantern_verify_signed_cached
-    FRAME 160
+    FRAME 304
     str     w1, [sp, #16]
     str     x2, [sp, #24]
     stp     x3, x4, [sp, #64]
@@ -716,21 +686,31 @@ LOCAL_FUNCTION lantern_verify_signed_cached
     bl      lantern_compute_signing_root
     cbnz    x0, 7f
     ldr     x0, [sp, #104]
-    ldr     x1, [sp, #80]
-    mov     x2, #48
+    cbz     x0, 1f
+    add     x0, x0, #PUBKEY_SIGS
     mov     x3, #1
-    add     x4, sp, #(112 + 24)
-    ldr     x5, [sp, #88]
+    str     x3, [sp, #128]
+    ldp     x3, x4, [sp, #80]
+    .irp o, 0, 16, 32, 48, 64, 80
+    ldp     x5, x6, [x4, #\o]
+    stp     x5, x6, [sp, #(168 + \o)]
+    .endr
+    .irp o, 0, 16, 32
+    ldp     x5, x6, [x3, #\o]
+    stp     x5, x6, [sp, #(264 + \o)]
+    .endr
+    add     x1, sp, #128
+    add     x2, sp, #112
     bl      lantern_sig_find
-    tbnz    x0, #63, 1f
-    mov     x1, x0                          /* the table's answer */
-    mov     x0, #LANTERN_OK
+    cbnz    x0, 7f
+    ldr     x1, [sp, #112]
+    tbnz    x1, #63, 1f
     b       7f
 1:  ldp     x0, x1, [sp, #80]               /* bls.Verify */
     add     x2, sp, #112
     ldr     x3, [sp, #96]
     bl      lantern_verify_root_signature
-7:  UNFRAME 160
+7:  UNFRAME 304
 END_FUNCTION lantern_verify_signed_cached
 
 /* dst = &state.validators[idx] of state st; branch to fail when idx is not below the count. Uses x16, x17. */

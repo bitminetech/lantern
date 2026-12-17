@@ -454,6 +454,8 @@ import Registered.ARM64.lantern_app_dv_datagram.Statement
 import Registered.ARM64.lantern_app_dv_datagram.Axioms
 import Registered.ARM64.lantern_committee_key.Statement
 import Registered.ARM64.lantern_committee_key.Axioms
+import Registered.ARM64.lantern_sig_find.Statement
+import Registered.ARM64.lantern_sig_find.Axioms
 import Registered.ARM64.lantern_seen_init.Statement
 import Registered.ARM64.lantern_seen_init.Axioms
 import Registered.ARM64.lantern_db_init.Statement
