@@ -12238,34 +12238,62 @@ LOCAL_FUNCTION lantern_node_notice
 59: LEAVE (NODE_FORK_LOCALS + (96 + 16) + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_notice
 
-/* x0 = the WAKEUP time of the libp2p actions in the ByteList x0, after their application notices, of the libp2p state x1. x21 an action, x22 the end, x25 the time, x26 the state. */
+/* One action of the notice fold. The three input words are kind, first
+ * payload word and previous wakeup. Write dispatch and next wakeup. */
 LOCAL_FUNCTION lantern_node_p2p_notices
-    ENTER 0
-    mov     x26, x1
-    ldp     x9, x10, [x0, #8]
-    add     x21, x0, x9
-    add     x22, x21, x10
-    mov     x25, #-1
-1:  cmp     x21, x22
-    b.hs    9f
-    ldr     x9, [x21, #LIBP2P_ACT_KIND]
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    ldr     x11, [x0, #16]
     cmp     x9, #LIBP2P_ACTION_WAKEUP
-    b.ne    2f
-    ldr     x25, [x21, #LIBP2P_ACT_TIME]
-    b       3f
-2:  cmp     x9, #LIBP2P_ACTION_PEER_CONNECTED
-    b.lo    3f
+    csel    x10, x10, x11, eq
+    mov     x11, #1
+    cmp     x9, #LIBP2P_ACTION_PEER_CONNECTED
+    csel    x11, x11, xzr, hs
     cmp     x9, #LIBP2P_ACTION_SEND_DATAGRAM
-    b.hs    3f
-    mov     x0, x21
-    mov     x1, x26
-    bl      lantern_node_notice
-3:  ldr     x9, [x21]
-    add     x21, x21, x9
-    b       1b
-9:  mov     x0, x25
-    LEAVE 0
+    csel    x11, x11, xzr, lo
+    str     x11, [x1]
+    str     x10, [x1, #8]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_p2p_notices
+
+/* Each pinned libp2p action has a length, kind and at least one payload
+ * word. Reuse the inactive slot and fork areas for the view, result and
+ * action bounds. The step owns all calls that mutate the node. */
+.macro NODE_P2P_NOTICES
+    mov     x9, #-1
+    str     x9, [sp, #(L + 80)]
+    ldp     x9, x10, [x0, #8]
+    add     x9, x0, x9
+    add     x10, x9, x10
+    str     x10, [sp, #(L + 256)]
+981:
+    ldr     x10, [sp, #(L + 256)]
+    cmp     x9, x10
+    b.hs    983f
+    str     x9, [sp, #(L + 248)]
+    ldp     x10, x11, [x9, #LIBP2P_ACT_KIND]
+    stp     x10, x11, [sp, #(L + 208)]
+    ldr     x10, [sp, #(L + 80)]
+    str     x10, [sp, #(L + 224)]
+    add     x0, sp, #(L + 208)
+    add     x1, sp, #(L + 232)
+    bl      lantern_node_p2p_notices
+    cbnz    x0, 983f
+    ldp     x9, x10, [sp, #(L + 232)]
+    str     x10, [sp, #(L + 80)]
+    cbz     x9, 982f
+    ldr     x0, [sp, #(L + 248)]
+    ldr     x1, [sp, #(L + 16)]
+    bl      lantern_node_notice
+982:
+    ldr     x9, [sp, #(L + 248)]
+    ldr     x10, [x9]
+    add     x9, x9, x10
+    b       981b
+983:
+.endm
 
 /* (events, lengths, queue) -> status. The enclosing scan supplies both byte
  * counts. Check free space before copying any aligned inner event words. */
@@ -13212,9 +13240,7 @@ FUNCTION lantern_node_step
     sub     x10, x10, x9
     str     x10, [x24]
     ldr     x0, [sp, #(L + 96)]
-    ldr     x1, [sp, #(L + 16)]
-    bl      lantern_node_p2p_notices
-    str     x0, [sp, #(L + 80)]
+    NODE_P2P_NOTICES
     ldr     x9, [sp, #(L + 72)]
     ldr     x10, [x24]
     add     x10, x10, x9
@@ -13473,9 +13499,7 @@ FUNCTION lantern_node_step
     add     x1, sp, #(L + 88)
     bl      lantern_node_out_consume
     ldr     x0, [sp, #(L + 96)]
-    ldr     x1, [sp, #(L + 16)]
-    bl      lantern_node_p2p_notices
-    str     x0, [sp, #(L + 80)]
+    NODE_P2P_NOTICES
     b       32b
 40: P2P_OUT x9                              /* events left, or a stream that waits: the next step is due now */
     ldr     x9, [x9, #16]

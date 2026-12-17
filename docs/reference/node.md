@@ -191,7 +191,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_out_handle`](#function-lantern_node_out_handle): queues a libp2p event of a handle.
 - [`lantern_node_p2p_append`](#function-lantern_node_p2p_append): queues the libp2p events of a range of P2P events.
 - [`lantern_node_p2p_left`](#function-lantern_node_p2p_left): the P2P events libp2p did not take.
-- [`lantern_node_p2p_notices`](#function-lantern_node_p2p_notices): acts on the application notices of libp2p actions.
+- [`lantern_node_p2p_notices`](#function-lantern_node_p2p_notices): selects application notices and updates the libp2p wakeup time.
 - [`lantern_node_p2p_round`](#function-lantern_node_p2p_round): one libp2p_step whose actions go in a P2P_LIST action.
 - [`lantern_node_justified`](#function-lantern_node_justified): selects the justified checkpoint work and computes the pending flag.
 - [`lantern_node_payload_retry`](#function-lantern_node_payload_retry): sends a block whose payload call failed back to wait.
@@ -537,6 +537,8 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 - The shell keeps the Beacon API's connections: it reads each request with lantern_http_request and passes it in a `NODE_EV_API`, one request of a connection at a time, and writes the bytes of each `NODE_ACT_API_SEND` to its connection. A connection is a u64 the shell gives.
 
 ### Function does
+
+- Walk the pinned libp2p actions in record order for each completed round. Start with wakeup 2^64 − 1 and use [lantern_node_p2p_notices](#function-lantern_node_p2p_notices) to update the time and select each application notice. Deliver selected records to [lantern_node_notice](#function-lantern_node_notice) before advancing by the record size.
 
 - From Fulu, when the store epoch plus one exceeds `custody_epoch`, use [lantern_node_custody_due](#function-lantern_node_custody_due) on the proposer expiries. On a match with a held finalized post-state, publish the marker in `custody_epoch` and submit `NODE_WORK_CUSTODY` for that state.
 
@@ -10013,42 +10015,58 @@ lantern_node_p2p_left(first, bytes, taken, out) -> status
 
 ## Function `lantern_node_p2p_notices`
 
-Acts on the application notices of libp2p actions.
+Selects application notices and updates the libp2p wakeup time for one action.
 
 ### Signature
 
 ```
-lantern_node_p2p_notices(actions, p2p) -> time
+lantern_node_p2p_notices(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `actions` | input | ByteList: libp2p actions |
-| `p2p` | input | the libp2p state |
+| `view` | input | Three little-endian u64 words containing the action kind, first payload word and previous wakeup time |
+| `out` | output | Two little-endian u64 words containing the dispatch bit and next wakeup time |
+
+### Returns
+
+- Returns `OK` (0).
+
+### Caller must
+
+- Lend a readable public 24-byte view and a disjoint, exclusively writable 16-byte output, both aligned to 8 bytes. Hold both regions for the duration of the call.
+- Start each list with wakeup 2^64 − 1. For each subsequent call pass the preceding result. Supply the action time as the payload word for a WAKEUP.
 
 ### Function does
 
-- Calls lantern_node_notice for each application notice.
-- Returns the WAKEUP time of the actions.
+- Select an application notice exactly for action kinds 7 through 22 in the pinned libp2p interface. Write one for those kinds and zero for all others.
+- Replace the wakeup with the supplied time for WAKEUP (6). Preserve the previous wakeup for every other kind.
 
 ### Function never
 
-- Makes an OS call.
+- Reads old output, modifies the input, retains a pointer, calls a function or delivers a notice.
+
+### Effects
+
+- Writes both output words. No OS effects.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Uses 8 stack bytes on x86-64 including the return address and none on ARM64 or RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_p2p_notices`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `actions`, `p2p`.
+- L0, local to the core object. The section 6 argument order is `view`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodeP2pNotices.ref` uses ETHLIB little-endian words and the action numbers from the pinned libp2p interface. The theorem `lastWake` identifies the last WAKEUP in a list or the initial value if there was none.
+
+### Proofs
+
+- `Lantern.<ISA>.lantern_node_p2p_notices.equal` covers a single fold step. The linked checks bind both list walks in the step function and their conditional calls to [lantern_node_notice](#function-lantern_node_notice).
 
 ## Function `lantern_node_p2p_round`
 

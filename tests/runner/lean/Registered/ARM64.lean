@@ -528,6 +528,8 @@ import Registered.ARM64.lantern_node_archive_queue.Statement
 import Registered.ARM64.lantern_node_archive_queue.Axioms
 import Registered.ARM64.lantern_node_custody_due.Statement
 import Registered.ARM64.lantern_node_custody_due.Axioms
+import Registered.ARM64.lantern_node_p2p_notices.Statement
+import Registered.ARM64.lantern_node_p2p_notices.Axioms
 import Registered.ARM64.lantern_seen_init.Statement
 import Registered.ARM64.lantern_seen_init.Axioms
 import Registered.ARM64.lantern_db_init.Statement

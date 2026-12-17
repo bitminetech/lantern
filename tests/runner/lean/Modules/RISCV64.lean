@@ -244,6 +244,7 @@ import LanternModels.RISCV64.lantern_node_out_consumeImage
 import LanternModels.RISCV64.lantern_node_out_countImage
 import LanternModels.RISCV64.lantern_node_p2p_appendImage
 import LanternModels.RISCV64.lantern_node_p2p_leftImage
+import LanternModels.RISCV64.lantern_node_p2p_noticesImage
 import LanternModels.RISCV64.lantern_node_payload_parentImage
 import LanternModels.RISCV64.lantern_node_payload_retryImage
 import LanternModels.RISCV64.lantern_node_peer_roomImage
@@ -1779,6 +1780,9 @@ import LanternProofs.RISCV64.lantern_node_p2p_append.Equal
 import LanternProofs.RISCV64.lantern_node_p2p_append.Program
 import LanternProofs.RISCV64.lantern_node_p2p_append.Replay
 import LanternProofs.RISCV64.lantern_node_p2p_left.Equal
+import LanternProofs.RISCV64.lantern_node_p2p_notices.Equal
+import LanternProofs.RISCV64.lantern_node_p2p_notices.Program
+import LanternProofs.RISCV64.lantern_node_p2p_notices.Replay
 import LanternProofs.RISCV64.lantern_node_payload_parent.Equal
 import LanternProofs.RISCV64.lantern_node_payload_retry.Equal
 import LanternProofs.RISCV64.lantern_node_peer_room.Equal

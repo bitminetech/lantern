@@ -12481,35 +12481,65 @@ LOCAL_FUNCTION lantern_node_notice
 59: LEAVE (NODE_FORK_LOCALS + 96 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_notice
 
-/* rax = the WAKEUP time of the libp2p actions in the ByteList rdi, after their application notices, of the libp2p state rsi. r12 an action, r13 the end, S7 the time, S8 the state. */
+/* One action of the notice fold. The three input words are kind, first
+ * payload word and previous wakeup. Write dispatch and next wakeup. */
 LOCAL_FUNCTION lantern_node_p2p_notices
-    ENTER 0
-    mov     %rsi, S8(%rsp)
-    mov     8(%rdi), %r12
-    add     %rdi, %r12
-    mov     16(%rdi), %r13
-    add     %r12, %r13
-    movq    $-1, S7(%rsp)
-1:  cmp     %r13, %r12
-    jae     9f
-    mov     LIBP2P_ACT_KIND(%r12), %rax
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    xor     %r8d, %r8d
+    mov     16(%rdi), %r9
     cmp     $LIBP2P_ACTION_WAKEUP, %rax
-    jne     2f
-    mov     LIBP2P_ACT_TIME(%r12), %rax
-    mov     %rax, S7(%rsp)
-    jmp     3f
-2:  cmp     $LIBP2P_ACTION_PEER_CONNECTED, %rax
-    jb      3f
+    cmovne  %r9, %rcx
+    mov     $1, %r9d
+    cmp     $LIBP2P_ACTION_PEER_CONNECTED, %rax
+    cmovb   %r8, %r9
     cmp     $LIBP2P_ACTION_SEND_DATAGRAM, %rax
-    jae     3f
-    mov     %r12, %rdi
-    mov     S8(%rsp), %rsi
-    call    lantern_node_notice
-3:  add     (%r12), %r12
-    jmp     1b
-9:  mov     S7(%rsp), %rax
-    LEAVE 0
+    cmovae  %r8, %r9
+    mov     %r9, (%rsi)
+    mov     %rcx, 8(%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_p2p_notices
+
+/* Each pinned libp2p action has a length, kind and at least one payload
+ * word. Reuse the inactive slot and fork areas for the view, result and
+ * action bounds. The step owns all calls that mutate the node. */
+.macro NODE_P2P_NOTICES
+    movq    $-1, (L + 80)(%rsp)
+    mov     8(%rdi), %rax
+    add     %rdi, %rax
+    mov     16(%rdi), %rcx
+    add     %rax, %rcx
+    mov     %rcx, (L + 288)(%rsp)
+981:
+    cmp     (L + 288)(%rsp), %rax
+    jae     983f
+    mov     %rax, (L + 280)(%rsp)
+    mov     LIBP2P_ACT_KIND(%rax), %rcx
+    mov     %rcx, (L + 240)(%rsp)
+    mov     LIBP2P_ACT_TIME(%rax), %rcx
+    mov     %rcx, (L + 248)(%rsp)
+    mov     (L + 80)(%rsp), %rcx
+    mov     %rcx, (L + 256)(%rsp)
+    lea     (L + 240)(%rsp), %rdi
+    lea     (L + 264)(%rsp), %rsi
+    call    lantern_node_p2p_notices
+    test    %rax, %rax
+    jnz     983f
+    mov     (L + 272)(%rsp), %rax
+    mov     %rax, (L + 80)(%rsp)
+    cmpq    $(0), (L + 264)(%rsp)
+    je      982f
+    mov     (L + 280)(%rsp), %rdi
+    mov     (L + 16)(%rsp), %rsi
+    call    lantern_node_notice
+982:
+    mov     (L + 280)(%rsp), %rax
+    add     (%rax), %rax
+    jmp     981b
+983:
+.endm
 
 /* (events, lengths, queue) -> status. The enclosing scan supplies both byte
  * counts. Check free space before copying any aligned inner event words. */
@@ -13392,9 +13422,7 @@ FUNCTION lantern_node_step
 29: mov     (L + 72)(%rsp), %rax            # the notices keep the room of the step's events
     sub     %rax, (%r15)
     mov     (L + 96)(%rsp), %rdi
-    mov     (L + 16)(%rsp), %rsi
-    call    lantern_node_p2p_notices
-    mov     %rax, (L + 80)(%rsp)
+    NODE_P2P_NOTICES
     mov     (L + 72)(%rsp), %rax
     add     %rax, (%r15)
 30: call    lantern_node_prune                      # at a new finalized epoch, the prune; then each event, in order
@@ -13646,9 +13674,7 @@ FUNCTION lantern_node_step
     lea     (L + 88)(%rsp), %rsi
     call    lantern_node_out_consume
     mov     (L + 96)(%rsp), %rdi
-    mov     (L + 16)(%rsp), %rsi
-    call    lantern_node_p2p_notices
-    mov     %rax, (L + 80)(%rsp)
+    NODE_P2P_NOTICES
     jmp     32b
 40: P2P_OUT %rax                            # events left, or a stream that waits: the next step is due now
     mov     16(%rax), %rax

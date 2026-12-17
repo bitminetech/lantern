@@ -265,6 +265,7 @@ import LanternReference.NodeOutConsume
 import LanternReference.NodeOutCount
 import LanternReference.NodeP2pAppend
 import LanternReference.NodeP2pLeft
+import LanternReference.NodeP2pNotices
 import LanternReference.NodePayloadParent
 import LanternReference.NodePayloadRetry
 import LanternReference.NodePeerRoom
