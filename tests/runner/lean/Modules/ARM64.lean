@@ -213,6 +213,7 @@ import LanternModels.ARM64.lantern_node_engine_consumeImage
 import LanternModels.ARM64.lantern_node_enr_pairImage
 import LanternModels.ARM64.lantern_node_entry_servingImage
 import LanternModels.ARM64.lantern_node_envelope_dropImage
+import LanternModels.ARM64.lantern_node_envelope_eventImage
 import LanternModels.ARM64.lantern_node_envelope_importImage
 import LanternModels.ARM64.lantern_node_envelope_import_eventImage
 import LanternModels.ARM64.lantern_node_eth1_block_dropImage
@@ -1190,6 +1191,7 @@ import LanternProofs.ARM64.lantern_node_engine_consume.Equal
 import LanternProofs.ARM64.lantern_node_enr_pair.Equal
 import LanternProofs.ARM64.lantern_node_entry_serving.Equal
 import LanternProofs.ARM64.lantern_node_envelope_drop.Equal
+import LanternProofs.ARM64.lantern_node_envelope_event.Equal
 import LanternProofs.ARM64.lantern_node_envelope_import.Equal
 import LanternProofs.ARM64.lantern_node_envelope_import_event.Equal
 import LanternProofs.ARM64.lantern_node_eth1_block_drop.Equal

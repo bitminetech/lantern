@@ -127,7 +127,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_entry_serving`](#function-lantern_node_entry_serving): whether a stream that serves still lists the bytes or the envelope of a block entry.
 - [`lantern_node_envelope_done`](#function-lantern_node_envelope_done): ends the import of a block's envelope.
 - [`lantern_node_envelope_drop`](#function-lantern_node_envelope_drop): rejects the envelope of a block entry.
-- [`lantern_node_envelope_event`](#function-lantern_node_envelope_event): joins the envelope of a `NODE_EV_ENVELOPE` to its block entry.
+- [`lantern_node_envelope_event`](#function-lantern_node_envelope_event): selects the envelope status and availability for a matched event.
 - [`lantern_node_envelope_fetch`](#function-lantern_node_envelope_fetch): asks a peer for the envelopes waiting blocks need.
 - [`lantern_node_envelope_go`](#function-lantern_node_envelope_go): moves a waiting envelope on once its block is imported.
 - [`lantern_node_envelope_gossip`](#function-lantern_node_envelope_gossip): joins a valid envelope from gossip to its block entry.
@@ -6759,40 +6759,59 @@ lantern_node_envelope_drop(view, released) -> status
 
 ## Function `lantern_node_envelope_event`
 
-Joins the envelope of a `NODE_EV_ENVELOPE` to its block entry.
+Selects the envelope status and availability for a matched event.
 
 ### Signature
 
 ```
-lantern_node_envelope_event(event)
+lantern_node_envelope_event(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `event` | input | `NodeEvent` |
+| `view` | input | Four little-endian u64 words containing block status, envelope status, fork number and event availability |
+| `out` | output | Two little-endian u64 words containing the admission status and availability |
+
+### Returns
+
+- Returns `OK` (0) for every query, including ignored events.
+
+### Caller must
+
+- Lend a public 32-byte readable view and a disjoint exclusively writable 16-byte output, both 8-byte aligned, for the call.
+- For an event, supply the statuses for the matched block and its fork at the block slot. The decision is defined for all word values.
 
 ### Function does
 
-- The rule of `NODE_EV_ENVELOPE` in lantern_node_step, then lantern_node_envelope_go of the block.
+- Write `NODE_ENVELOPE_WAITING` and the event availability if the block is not invalid, has no envelope and the fork number is at least Gloas.
+- Write two zero words in every other case.
 
 ### Function never
 
-- Makes an OS call.
+- Reads previous output, changes the input or node, retains an address, calls another function or stores envelope bytes.
+
+### Effects
+
+- Writes both words without OS or resource effects.
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 144 bytes on ARM64, 176 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
+- Takes 18 instructions on x86-64, 17 on ARM64 and 16 on RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_envelope_event`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the scratch in x23, r14, s5; the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `event`.
+- L0, local to the core object. The section 6 argument order is `view`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodeEnvelopeEvent.ref` uses ETHLIB little-endian words. The theorem `available` relates the numeric fork bound to ETHLIB's `GossipMessage.executionPayloadEnvelope` requirement.
+
+### Proofs
+
+- The `equal` statements cover admission for the matched block on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_envelope_event/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_envelope_event/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_envelope_event/Statement.lean). Linked checks bind the caller's lookup, status guard and publication sequence.
 
 ## Function `lantern_node_envelope_fetch`
 
@@ -7560,6 +7579,9 @@ lantern_node_event(event)
 | `event` | input | `NodeEvent` |
 
 ### Function does
+
+- For a received envelope event, require at least 180 bytes and message offset 100. Match the root at offset 116 against the block table. Ignore unknown roots. Query the fork at the block slot and pass the block and envelope statuses, fork and event availability to [lantern_node_envelope_event](#function-lantern_node_envelope_event).
+- On success with a waiting result, retain the bytes and record the ID, length, join time and both returned words. Call [lantern_node_envelope_go](#function-lantern_node_envelope_go) with the saved index. Otherwise leave the block unchanged.
 
 - After a successful block import, call [lantern_node_votes](#function-lantern_node_votes) on the event counts. Submit one `NODE_WORK_BLOCK_ATTESTATION` per selected index, then one `NODE_WORK_BLOCK_SLASHING` per selected slashing index. Supply the block data ID to both and the justified post-state ID, or zero if absent, to the slashings.
 

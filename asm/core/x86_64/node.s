@@ -1829,51 +1829,28 @@ LOCAL_FUNCTION lantern_node_import_now
     LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_import_now
 
-/*
- * NODE_EV_ENVELOPE rdi (node.md): its envelope joins the entry of its beacon_block_root, a gloas
- * block the node holds that is not invalid and has no envelope; else it is dropped. Its bytes
- * are kept, data_available is the event's, then lantern_node_envelope_go. r12 the ByteList, r13
- * the entry. Locals: L the event, L+8 the index.
- */
+/* Matched ENVELOPE. Return the waiting status and event availability
+ * for an eligible first envelope, or two zeros to ignore it. */
 LOCAL_FUNCTION lantern_node_envelope_event
-    ENTER (NODE_FORK_LOCALS + 16)
-    mov     %rdi, L(%rsp)
-    lea     NodeEvent_bytes(%rdi), %r12
-    cmpq    $(100 + 80), 16(%r12)           # SignedExecutionPayloadEnvelope: its message at 100, the message's beacon_block_root 16 on
-    jb      9f
-    mov     8(%r12), %rax
-    add     %r12, %rax
-    cmpl    $100, (%rax)
-    jne     9f
-    lea     (100 + 16)(%rax), %rdi
-    call    lantern_node_find_block
-    cmp     $-1, %rax
-    je      9f
-    mov     %rax, (L + 8)(%rsp)
-    mov     %rdx, %r13
-    cmpq    $0, NodeBlock_envelope_status(%r13)
-    jne     9f
-    cmpq    $NODE_BLOCK_INVALID, NodeBlock_status(%r13)
-    je      9f
-    mov     NodeBlock_slot(%r13), %rdi
-    lea     Node_config(%rbx), %rsi
-    NODE_FORK (L + 16)
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    xor     %r8d, %r8d
+    mov     $NODE_ENVELOPE_WAITING, %r9d
+    cmp     $NODE_BLOCK_INVALID, %rax
+    cmove   %r8, %r9
+    mov     8(%rdi), %rcx
+    test    %rcx, %rcx
+    cmovne  %r8, %r9
+    mov     16(%rdi), %rax
     cmp     $FORK_GLOAS, %rax
-    jb      9f
-    mov     %r12, %rdi
-    call    lantern_node_put
-    mov     %rax, NodeBlock_envelope_id(%r13)
-    mov     16(%r12), %rax
-    mov     %rax, NodeBlock_envelope_length(%r13)
-    mov     Node_time_ms(%rbx), %rax        # when it joined (producePayloadAttestationData)
-    mov     %rax, NodeBlock_envelope_ms(%r13)
-    mov     L(%rsp), %rax
-    mov     16(%rax), %rax
-    mov     %rax, NodeBlock_data_available(%r13)
-    movq    $NODE_ENVELOPE_WAITING, NodeBlock_envelope_status(%r13)
-    mov     (L + 8)(%rsp), %rdi
-    call    lantern_node_envelope_go
-9:  LEAVE (NODE_FORK_LOCALS + 16)
+    cmovb   %r8, %r9
+    mov     24(%rdi), %rcx
+    test    %r9, %r9
+    cmove   %r8, %rcx
+    mov     %r9, (%rsi)
+    mov     %rcx, 8(%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_envelope_event
 
 /*
@@ -6045,9 +6022,50 @@ LOCAL_FUNCTION lantern_node_event
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 475: cmp    $NODE_EV_ENVELOPE, %rax
     jne     476f
-    mov     %r12, %rdi                      # ENVELOPE: to its block's entry
+    mov     16(%r12), %rax
+    mov     %rax, (L + 24)(%rsp)
+    lea     NodeEvent_bytes(%r12), %r12
+    cmpq    $(100 + 80), 16(%r12)           # SignedExecutionPayloadEnvelope: its message at 100, the message's beacon_block_root 16 on
+    jb      978f
+    mov     8(%r12), %rax
+    add     %r12, %rax
+    cmpl    $100, (%rax)
+    jne     978f
+    lea     (100 + 16)(%rax), %rdi
+    call    lantern_node_find_block
+    cmp     $-1, %rax
+    je      978f
+    mov     %rax, (L + 48)(%rsp)
+    mov     %rdx, %r13
+    mov     NodeBlock_slot(%r13), %rdi
+    lea     Node_config(%rbx), %rsi
+    NODE_FORK (L + (48 + NODE_CURRENT_SLOT_BYTES))
+    mov     %rax, (L + 16)(%rsp)
+    mov     NodeBlock_status(%r13), %rax
+    mov     %rax, L(%rsp)
+    mov     NodeBlock_envelope_status(%r13), %rax
+    mov     %rax, (L + 8)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 32)(%rsp), %rsi
     call    lantern_node_envelope_event
-    LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
+    test    %rax, %rax
+    jne     978f
+    cmpq    $0, (L + 32)(%rsp)
+    je      978f
+    mov     %r12, %rdi
+    call    lantern_node_put
+    mov     %rax, NodeBlock_envelope_id(%r13)
+    mov     16(%r12), %rax
+    mov     %rax, NodeBlock_envelope_length(%r13)
+    mov     Node_time_ms(%rbx), %rax        # when it joined (producePayloadAttestationData)
+    mov     %rax, NodeBlock_envelope_ms(%r13)
+    mov     (L + 40)(%rsp), %rax
+    mov     %rax, NodeBlock_data_available(%r13)
+    mov     (L + 32)(%rsp), %rax
+    mov     %rax, NodeBlock_envelope_status(%r13)
+    mov     (L + 48)(%rsp), %rdi
+    call    lantern_node_envelope_go
+978:  LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 476: cmp    $NODE_EV_PAYLOAD_ATTESTATION, %rax
     jne     50f
     add     $NodeEvent_bytes, %r12

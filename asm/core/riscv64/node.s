@@ -1890,58 +1890,29 @@ LOCAL_FUNCTION lantern_node_import_now
     LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_import_now
 
-/*
- * NODE_EV_ENVELOPE a0 (node.md): its envelope joins the entry of its beacon_block_root, a gloas
- * block the node holds that is not invalid and has no envelope; else it is dropped. Its bytes
- * are kept, data_available is the event's, then lantern_node_envelope_go. s3 the ByteList, s4
- * the entry. Locals: L the event, L+8 the index, L+16 the beacon_block_root (8-aligned).
- */
+/* Matched ENVELOPE. Return the waiting status and event availability
+ * for an eligible first envelope, or two zeros to ignore it. */
 LOCAL_FUNCTION lantern_node_envelope_event
-    ENTER (NODE_FORK_LOCALS + 48)
-    sd      a0, L(sp)
-    addi    s3, a0, NodeEvent_bytes
-    ld      t0, 16(s3)                      # SignedExecutionPayloadEnvelope: its message at 100, the message's beacon_block_root 16 on
-    li      t1, 100 + 80
-    bltu    t0, t1, 9f
-    ld      t1, 8(s3)
-    add     t1, s3, t1
-    lwu     t2, 0(t1)
-    li      t0, 100
-    bne     t2, t0, 9f
-    addi    t1, t1, 100 + 16                # the root at 4 mod 8: copied as words
-    addi    t0, sp, L + 16
-    COPY32W t0, t1
-    addi    a0, sp, L + 16
-    call    lantern_node_find_block
-    li      t0, -1
-    beq     a0, t0, 9f
-    sd      a0, (L + 8)(sp)
-    mv      s4, a1
-    ld      t0, NodeBlock_envelope_status(s4)
-    bnez    t0, 9f
-    ld      t0, NodeBlock_status(s4)
-    li      t1, NODE_BLOCK_INVALID
-    beq     t0, t1, 9f
-    ld      a0, NodeBlock_slot(s4)
-    addi    a1, s1, Node_config
-    NODE_FORK (L + 48)
-    li      t0, FORK_GLOAS
-    bltu    a0, t0, 9f
-    mv      a0, s3
-    call    lantern_node_put
-    sd      a0, NodeBlock_envelope_id(s4)
-    ld      t0, 16(s3)
-    sd      t0, NodeBlock_envelope_length(s4)
-    ld      t0, Node_time_ms(s1)            # when it joined (producePayloadAttestationData)
-    sd      t0, NodeBlock_envelope_ms(s4)
-    ld      t0, L(sp)
-    ld      t0, 16(t0)
-    sd      t0, NodeBlock_data_available(s4)
-    li      t0, NODE_ENVELOPE_WAITING
-    sd      t0, NodeBlock_envelope_status(s4)
-    ld      a0, (L + 8)(sp)
-    call    lantern_node_envelope_go
-9:  LEAVE (NODE_FORK_LOCALS + 48)
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    ld      t2, 16(a0)
+    addi    t0, t0, -NODE_BLOCK_INVALID
+    sltiu   t0, t0, 1
+    sltiu   t2, t2, FORK_GLOAS
+    or      t0, t0, t2
+    or      t0, t0, t1
+    ld      t1, 24(a0)
+    sltiu   t0, t0, 1
+    sub     t2, zero, t0
+    and     t1, t1, t2
+    sd      t0, 0(a1)
+    sd      t1, 8(a1)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_node_envelope_event
 
 /*
@@ -6236,9 +6207,54 @@ LOCAL_FUNCTION lantern_node_event
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 475: li     t1, NODE_EV_ENVELOPE
     bne     t0, t1, 476f
-    mv      a0, s3                          # ENVELOPE: to its block's entry
+    ld      t0, 16(s3)
+    sd      t0, (L + 24)(sp)
+    addi    s3, s3, NodeEvent_bytes
+    ld      t0, 16(s3)                      # SignedExecutionPayloadEnvelope: its message at 100, the message's beacon_block_root 16 on
+    li      t1, 100 + 80
+    bltu    t0, t1, 978f
+    ld      t1, 8(s3)
+    add     t1, s3, t1
+    lwu     t2, 0(t1)
+    li      t0, 100
+    bne     t2, t0, 978f
+    addi    t1, t1, 100 + 16                # the root at 4 mod 8: copied as words
+    addi    t0, sp, L + 56
+    COPY32W t0, t1
+    addi    a0, sp, L + 56
+    call    lantern_node_find_block
+    li      t0, -1
+    beq     a0, t0, 978f
+    sd      a0, (L + 48)(sp)
+    mv      s4, a1
+    ld      a0, NodeBlock_slot(s4)
+    addi    a1, s1, Node_config
+    NODE_FORK (L + (48 + NODE_CURRENT_SLOT_BYTES))
+    sd      a0, (L + 16)(sp)
+    ld      t0, NodeBlock_status(s4)
+    sd      t0, L(sp)
+    ld      t0, NodeBlock_envelope_status(s4)
+    sd      t0, (L + 8)(sp)
+    addi    a0, sp, L
+    addi    a1, sp, L + 32
     call    lantern_node_envelope_event
-    LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
+    bnez    a0, 978f
+    ld      t0, (L + 32)(sp)
+    beqz    t0, 978f
+    mv      a0, s3
+    call    lantern_node_put
+    sd      a0, NodeBlock_envelope_id(s4)
+    ld      t0, 16(s3)
+    sd      t0, NodeBlock_envelope_length(s4)
+    ld      t0, Node_time_ms(s1)            # when it joined (producePayloadAttestationData)
+    sd      t0, NodeBlock_envelope_ms(s4)
+    ld      t0, (L + 40)(sp)
+    sd      t0, NodeBlock_data_available(s4)
+    ld      t0, (L + 32)(sp)
+    sd      t0, NodeBlock_envelope_status(s4)
+    ld      a0, (L + 48)(sp)
+    call    lantern_node_envelope_go
+978:  LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 476: li     t1, NODE_EV_PAYLOAD_ATTESTATION
     bne     t0, t1, 50f
     addi    s3, s3, NodeEvent_bytes

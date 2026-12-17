@@ -213,6 +213,7 @@ import LanternModels.RISCV64.lantern_node_engine_consumeImage
 import LanternModels.RISCV64.lantern_node_enr_pairImage
 import LanternModels.RISCV64.lantern_node_entry_servingImage
 import LanternModels.RISCV64.lantern_node_envelope_dropImage
+import LanternModels.RISCV64.lantern_node_envelope_eventImage
 import LanternModels.RISCV64.lantern_node_envelope_importImage
 import LanternModels.RISCV64.lantern_node_envelope_import_eventImage
 import LanternModels.RISCV64.lantern_node_eth1_block_dropImage
@@ -1709,6 +1710,9 @@ import LanternProofs.RISCV64.lantern_node_entry_serving.Equal
 import LanternProofs.RISCV64.lantern_node_envelope_drop.Equal
 import LanternProofs.RISCV64.lantern_node_envelope_drop.Program
 import LanternProofs.RISCV64.lantern_node_envelope_drop.Replay
+import LanternProofs.RISCV64.lantern_node_envelope_event.Equal
+import LanternProofs.RISCV64.lantern_node_envelope_event.Program
+import LanternProofs.RISCV64.lantern_node_envelope_event.Replay
 import LanternProofs.RISCV64.lantern_node_envelope_import.Equal
 import LanternProofs.RISCV64.lantern_node_envelope_import.Program
 import LanternProofs.RISCV64.lantern_node_envelope_import.Replay

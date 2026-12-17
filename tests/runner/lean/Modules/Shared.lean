@@ -231,6 +231,7 @@ import LanternReference.NodeEngineConsume
 import LanternReference.NodeEnrPair
 import LanternReference.NodeEntryServing
 import LanternReference.NodeEnvelopeDrop
+import LanternReference.NodeEnvelopeEvent
 import LanternReference.NodeEnvelopeImport
 import LanternReference.NodeEnvelopeImportEvent
 import LanternReference.NodeEth1BlockDrop
