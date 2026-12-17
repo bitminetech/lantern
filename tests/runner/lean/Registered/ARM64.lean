@@ -488,6 +488,8 @@ import Registered.ARM64.lantern_app_api_due.Statement
 import Registered.ARM64.lantern_app_api_due.Axioms
 import Registered.ARM64.lantern_app_api_note.Statement
 import Registered.ARM64.lantern_app_api_note.Axioms
+import Registered.ARM64.lantern_node_vote_counts.Statement
+import Registered.ARM64.lantern_node_vote_counts.Axioms
 import Registered.ARM64.lantern_seen_init.Statement
 import Registered.ARM64.lantern_seen_init.Axioms
 import Registered.ARM64.lantern_db_init.Statement

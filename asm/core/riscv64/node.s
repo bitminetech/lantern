@@ -13686,10 +13686,19 @@ FUNCTION lantern_node_run
 972: bnez   a0, 973f                        # valid: the counts of its votes
     ld      t0, NodeEvent_result(s7)
     bnez    t0, 973f
+    mv      a0, s5                          # count attestations, then attester slashings
+    li      a1, 1
+    li      a2, -1
+    call    lantern_node_body_item
+    sd      a0, (L + 8)(sp)
     mv      a0, s5
-    mv      a1, s7
+    li      a1, 0
+    li      a2, -1
+    call    lantern_node_body_item
+    sd      a0, L(sp)
+    addi    a0, sp, L
+    addi    a1, s7, NodeEvent_root
     call    lantern_node_vote_counts
-    li      a0, LANTERN_OK
 973: LEAVE (NODE_FORK_LOCALS + 208 + NODE_CURRENT_SLOT_BYTES)
 18: li      t0, LANTERN_INVALID_ENCODING
     sd      t0, NodeEvent_result(s7)
@@ -15335,29 +15344,25 @@ FUNCTION lantern_node_run
     LEAVE (NODE_FORK_LOCALS + 208 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_run
 
-/* The counts of the votes of the block in data a0, at NodeEvent_index and NodeEvent_root of the event a1. Locals: sp+0 data, sp+8 event. */
+/* Normalize both list-reader results into the event view at NodeEvent_root.
+ * The all-ones sentinel denotes an unavailable list. */
 LOCAL_FUNCTION lantern_node_vote_counts
-    FRAME 16
-    sd      a0, 0(sp)
-    sd      a1, 8(sp)
-    li      a1, 1
-    li      a2, -1
-    call    lantern_node_body_item
-    li      t0, -1
-    bne     a0, t0, 1f
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    sltiu   t2, t0, -1
+    sub     t2, zero, t2
+    and     t0, t0, t2
+    sltiu   t2, t1, -1
+    sub     t2, zero, t2
+    and     t1, t1, t2
+    sd      t0, 0(a1)
+    sd      t1, (NodeEvent_index - NodeEvent_root)(a1)
     li      a0, 0
-1:  ld      t1, 8(sp)
-    sd      a0, NodeEvent_index(t1)
-    ld      a0, 0(sp)
-    li      a1, 0
-    li      a2, -1
-    call    lantern_node_body_item
-    li      t0, -1
-    bne     a0, t0, 2f
-    li      a0, 0
-2:  ld      t1, 8(sp)
-    sd      a0, NodeEvent_root(t1)
-    UNFRAME 16
+    ret
+    .option pop
 END_FUNCTION lantern_node_vote_counts
 
 /*

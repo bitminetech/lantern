@@ -253,6 +253,7 @@ import LanternModels.ARM64.lantern_node_stream_listImage
 import LanternModels.ARM64.lantern_node_subnets_wantImage
 import LanternModels.ARM64.lantern_node_sync_valuesImage
 import LanternModels.ARM64.lantern_node_syncnets_wantImage
+import LanternModels.ARM64.lantern_node_vote_countsImage
 import LanternModels.ARM64.lantern_node_windowImage
 import LanternModels.ARM64.lantern_on_tick_per_slotImage
 import LanternModels.ARM64.lantern_parent_roomImage
@@ -1251,6 +1252,7 @@ import LanternProofs.ARM64.lantern_node_stream_list.Equal
 import LanternProofs.ARM64.lantern_node_subnets_want.Equal
 import LanternProofs.ARM64.lantern_node_sync_values.Equal
 import LanternProofs.ARM64.lantern_node_syncnets_want.Equal
+import LanternProofs.ARM64.lantern_node_vote_counts.Equal
 import LanternProofs.ARM64.lantern_node_window.Equal
 import LanternProofs.ARM64.lantern_on_tick_per_slot.Equal
 import LanternProofs.ARM64.lantern_parent_room.Builders

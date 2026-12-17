@@ -13310,10 +13310,19 @@ FUNCTION lantern_node_run
 972: cbnz   x0, 973f                        /* valid: the counts of its votes */
     ldr     x9, [x25, #NodeEvent_result]
     cbnz    x9, 973f
+    mov     x0, x23                         /* count attestations, then attester slashings */
+    mov     x1, #1
+    mov     x2, #-1
+    bl      lantern_node_body_item
+    str     x0, [sp, #(L + 8)]
     mov     x0, x23
-    mov     x1, x25
+    mov     x1, #0
+    mov     x2, #-1
+    bl      lantern_node_body_item
+    str     x0, [sp, #L]
+    add     x0, sp, #L
+    add     x1, x25, #NodeEvent_root
     bl      lantern_node_vote_counts
-    mov     x0, #LANTERN_OK
 973: LEAVE (NODE_FORK_LOCALS + (208 + 16) + NODE_CURRENT_SLOT_BYTES)
 18: mov     x9, #LANTERN_INVALID_ENCODING
     str     x9, [x25, #NodeEvent_result]
@@ -14910,26 +14919,20 @@ FUNCTION lantern_node_run
     LEAVE (NODE_FORK_LOCALS + (208 + 16) + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_run
 
-/* The counts of the votes of the block in data x0, at NodeEvent_index and NodeEvent_root of the event x1. */
+/* Normalize both list-reader results into the event view at NodeEvent_root.
+ * The all-ones sentinel denotes an unavailable list. */
 LOCAL_FUNCTION lantern_node_vote_counts
-    FRAME 16
-    stp     x0, x1, [sp, #16]
-    mov     x1, #1
-    mov     x2, #-1
-    bl      lantern_node_body_item
-    cmn     x0, #1
-    csel    x0, xzr, x0, eq
-    ldr     x9, [sp, #24]
-    str     x0, [x9, #NodeEvent_index]
-    ldr     x0, [sp, #16]
-    mov     x1, #0
-    mov     x2, #-1
-    bl      lantern_node_body_item
-    cmn     x0, #1
-    csel    x0, xzr, x0, eq
-    ldr     x9, [sp, #24]
-    str     x0, [x9, #NodeEvent_root]
-    UNFRAME 16
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    cmn     x9, #1
+    csel    x9, xzr, x9, eq
+    cmn     x10, #1
+    csel    x10, xzr, x10, eq
+    str     x9, [x1]
+    str     x10, [x1, #(NodeEvent_index - NodeEvent_root)]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_vote_counts
 
 /*

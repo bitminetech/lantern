@@ -1059,6 +1059,7 @@ lantern_node_run(node, store, seen, work, state_a, state_b, state_c, data, setti
   - getPoolPayloadAttestations with `data` 0, a pass's end: with a count, the item, the SSZ bytes of the `PayloadAttestation` of the bits, the target and the signature, in a ByteList at the end of `scratch` after a zero JsonCursor; then the next becomes the target, or with none the pass is the last; the rest of the fold is zero. As JSON the first chunk has the head and `{"version":"<fork>","data":[`, the fork `fork`; as SSZ, the head. Then the item: as SSZ its bytes; as JSON after `,` when `API_STREAM_ITEMS` is set, its JSON by lantern_node_json of the fork `fork` and `NODE_JSON_PAYLOAD_ATTESTATION`, then `API_STREAM_ITEMS`. After the last pass, as JSON `]}`, and `API_STREAM_DONE`. A pass with no item that is not the last gives no bytes. The answer, whole after the first chunk or not, as a JSON answer; the first chunk's room holds the head and an item as JSON (the build checks it).
   - Without `API_STREAM_FOLD`: the answer from `data`, as getBlockV2's: as SSZ its bytes with `Content-Length`; as JSON the head and `{"version":"<fork>","data":`, the JSON by lantern_node_json of the fork `fork` and `NODE_JSON_ATTESTATION` from `cursor`, and `}`; produceSyncCommitteeContribution: `{"data":`, `NODE_JSON_SYNC_CONTRIBUTION`, and no `Eth-Consensus-Version`. `data` 0 gives the result `LANTERN_INVALID_ENCODING`.
 - Bytes too short for their type give the result `LANTERN_INVALID_ENCODING`.
+- On a successful block import, obtain both list-reader results from [lantern_node_body_item](#function-lantern_node_body_item). Pass the slashing and attestation results and the event view at `NodeEvent_root` to [lantern_node_vote_counts](#function-lantern_node_vote_counts) and propagate its status.
 
 ### Function never
 
@@ -12685,39 +12686,54 @@ lantern_node_validation(handle, result)
 
 ## Function `lantern_node_vote_counts`
 
-The vote counts of a block for its event.
+Record the vote counts of an imported block in its event.
 
 ### Signature
 
 ```
-lantern_node_vote_counts(data, event)
+lantern_node_vote_counts(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `data` | input | ByteList: the SignedBeaconBlock |
-| `event` | output | `NodeEvent` |
+| `view` | input | pointer to the u64 list-reader results for attester slashings and attestations, in that order |
+| `out` | state | pointer to 40 bytes of the event from `NodeEvent_root` through `NodeEvent_index` |
+
+### Returns
+
+- `LANTERN_OK` on every admitted call.
+
+### Caller must
+
+- Supply disjoint, 8-byte aligned extents of 16 and 40 bytes without address wrap. Keep the input stable for reading. Hold the event view exclusively, with the words at offsets 0 and 32 writable and separate from code and the return address. All fields are public.
+- Obtain the counts for lists 0 and 1 from [lantern_node_body_item](#function-lantern_node_body_item) with the item index set to the all-ones u64. Check or propagate status on return.
 
 ### Function does
 
-- Writes the count of the block's attestations at `index` of the event and the count of its attester slashings at `root`; 0 for a list the bytes do not hold.
+- Map each all-ones result to zero and preserve every other count. Write the slashing count at `NodeEvent_root` and the attestation count at `NodeEvent_index`. Preserve every other byte, including the 24 bytes between the two words.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the previous counts, parses a block, retains pointers, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 11 instructions on x86-64, 10 on ARM64, 12 on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_vote_counts`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `data`, `event`.
+- Argument order: `view`, `out`.
+
+### Reference
+
+- [ETHLIB decoding and count normalization](../../lean/Reference/LanternReference/NodeVoteCounts.lean), [guarded vectors](../../tests/generator/node_vote_counts.py) and [linked reader and caller checks](../../tests/runner/check_node_vote_counts_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_vote_counts/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_vote_counts/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_vote_counts/Statement.lean).
 
 ## Function `lantern_node_vote_due`
 

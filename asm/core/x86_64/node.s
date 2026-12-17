@@ -13499,9 +13499,20 @@ FUNCTION lantern_node_run
     mov     S8(%rsp), %rsi
     cmpq    $0, NodeEvent_result(%rsi)
     jne     973f
+    mov     %r14, %rdi                      # count attestations, then attester slashings
+    mov     $1, %esi
+    mov     $-1, %rdx
+    call    lantern_node_body_item
+    mov     %rax, (L + 8)(%rsp)
     mov     %r14, %rdi
+    xor     %esi, %esi
+    mov     $-1, %rdx
+    call    lantern_node_body_item
+    mov     %rax, L(%rsp)
+    lea     L(%rsp), %rdi
+    mov     S8(%rsp), %rsi
+    lea     NodeEvent_root(%rsi), %rsi
     call    lantern_node_vote_counts
-    xor     %eax, %eax
 973: LEAVE (NODE_FORK_LOCALS + (208 + 16) + NODE_CURRENT_SLOT_BYTES)
 18: mov     S8(%rsp), %rcx
     movq    $LANTERN_INVALID_ENCODING, NodeEvent_result(%rcx)
@@ -15264,29 +15275,21 @@ FUNCTION lantern_node_run
     LEAVE (NODE_FORK_LOCALS + (208 + 16) + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_run
 
-/* The counts of the votes of the block in data rdi, at NodeEvent_index and NodeEvent_root of the event rsi. Locals: rsp+0 data, rsp+8 event. */
+/* Normalize both list-reader results into the event view at NodeEvent_root.
+ * The all-ones sentinel denotes an unavailable list. */
 LOCAL_FUNCTION lantern_node_vote_counts
-    FRAME 16
-    mov     %rdi, 0(%rsp)
-    mov     %rsi, 8(%rsp)
-    mov     $1, %esi
-    mov     $-1, %rdx
-    call    lantern_node_body_item
-    xor     %ecx, %ecx
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    xor     %r8d, %r8d
     cmp     $-1, %rax
-    cmove   %rcx, %rax
-    mov     8(%rsp), %rsi
-    mov     %rax, NodeEvent_index(%rsi)
-    mov     0(%rsp), %rdi
-    xor     %esi, %esi
-    mov     $-1, %rdx
-    call    lantern_node_body_item
-    xor     %ecx, %ecx
-    cmp     $-1, %rax
-    cmove   %rcx, %rax
-    mov     8(%rsp), %rsi
-    mov     %rax, NodeEvent_root(%rsi)
-    UNFRAME 16
+    cmove   %r8, %rax
+    cmp     $-1, %rcx
+    cmove   %r8, %rcx
+    mov     %rax, (%rsi)
+    mov     %rcx, (NodeEvent_index - NodeEvent_root)(%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_vote_counts
 
 /*
