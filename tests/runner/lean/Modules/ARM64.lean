@@ -8,6 +8,7 @@ import LanternModels.ARM64.lantern_api_builder_statusImage
 import LanternModels.ARM64.lantern_api_pending_kindImage
 import LanternModels.ARM64.lantern_app_api_dueImage
 import LanternModels.ARM64.lantern_app_api_noteImage
+import LanternModels.ARM64.lantern_app_api_roomImage
 import LanternModels.ARM64.lantern_app_api_slotImage
 import LanternModels.ARM64.lantern_app_arg_pathImage
 import LanternModels.ARM64.lantern_app_buf_findImage
@@ -812,6 +813,7 @@ import LanternProofs.ARM64.lantern_api_pending_kind.Execution
 import LanternProofs.ARM64.lantern_api_pending_kind.Replay
 import LanternProofs.ARM64.lantern_app_api_due.Equal
 import LanternProofs.ARM64.lantern_app_api_note.Equal
+import LanternProofs.ARM64.lantern_app_api_room.Equal
 import LanternProofs.ARM64.lantern_app_api_slot.Equal
 import LanternProofs.ARM64.lantern_app_arg_path.Equal
 import LanternProofs.ARM64.lantern_app_buf_find.Equal

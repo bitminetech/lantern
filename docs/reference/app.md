@@ -406,6 +406,7 @@ lantern_app_api_action(action)
 - Drops an action of a connection that is no longer open.
 - Pass the view at slot offset 32 to [lantern_app_api_due](#function-lantern_app_api_due). On success with a nonzero flag, queue NODE_EV_API_SENT for that connection.
 - Encode the connection notification with [lantern_app_api_note](#function-lantern_app_api_note) and submit the 24-byte event to [lantern_app_event_put](#function-lantern_app_event_put) on success.
+- Pass payload capacity, used length and request size to [lantern_app_api_room](#function-lantern_app_api_room). Only on success, flush if the offset changed and reserve the bytes at the returned offset.
 
 ### Function never
 
@@ -442,6 +443,7 @@ lantern_app_api_close(connection)
 ### Function does
 
 - Queues a CLOSE of the connection while it is open; its slot waits for the shell's CLOSED.
+- Pass payload capacity, used length and request size to [lantern_app_api_room](#function-lantern_app_api_room). Only on success, flush if the offset changed and reserve the bytes at the returned offset.
 
 ### Function never
 
@@ -610,6 +612,7 @@ lantern_app_api_poll()
 - Then the shell actions go out.
 - Pass the view at slot offset 32 to [lantern_app_api_due](#function-lantern_app_api_due). On success with a nonzero flag, queue NODE_EV_API_SENT for that connection.
 - Encode the connection notification with [lantern_app_api_note](#function-lantern_app_api_note) and submit the 24-byte event to [lantern_app_event_put](#function-lantern_app_event_put) on success.
+- Pass payload capacity, used length and request size to [lantern_app_api_room](#function-lantern_app_api_room). Only on success, flush if the offset changed and reserve the bytes at the returned offset.
 
 ### Function never
 
@@ -665,39 +668,55 @@ lantern_app_api_read(slot)
 
 ## Function `lantern_app_api_room`
 
-Room for a shell action at the end of the Beacon API's actions.
+Choose the payload offset for a Beacon API shell action.
 
 ### Signature
 
 ```
-lantern_app_api_room(bytes) -> action
+lantern_app_api_room(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `bytes` | input | u64 in a register |
+| `view` | input | pointer to three u64 words giving payload capacity, bytes used and bytes requested |
+| `out` | output | pointer to a u64 byte offset within the payload |
+
+### Returns
+
+- `LANTERN_BUFFER_TOO_SMALL` if the request exceeds capacity. Ignore the output.
+- `LANTERN_OK` otherwise. The offset is the used length if the request fits in the remaining space, or zero if a flush is needed.
+
+### Caller must
+
+- Supply disjoint, 8-byte aligned extents of 24 and 8 bytes without address wrap. Keep the input stable and reserve the output exclusively for writing, clear of code and the return address. All fields are public.
+- Exclude the 24-byte list header from capacity. For a live reservation, keep the action list exclusive, with its used length within capacity. On success flush if the offset changed, then set the used length to offset plus request and fill the action at that offset. Leave the list unchanged on failure.
 
 ### Function does
 
-- Returns room for a shell action of `bytes` bytes, its bytes counted, after a flush when the actions are full; 0 when it never fits.
+- Compare the request to the capacity and compare the used length to the difference. On success, the sum of the returned offset and the requested size is within capacity even for lengths near the u64 limit.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the previous output, writes outside the output, retains pointers, changes the list, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 13 instructions on x86-64, 11 on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_api_room`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `bytes`.
+- Argument order: `view`, `out`.
+
+### Reference
+
+- [ETHLIB word decoding and action reservation](../../lean/Reference/LanternReference/AppApiRoom.lean), [guarded vectors](../../tests/generator/app_api_room.py) and [linked caller checks](../../tests/runner/check_app_api_room_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_api_room/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_api_room/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_api_room/Statement.lean).
 
 ## Function `lantern_app_api_slot`
 

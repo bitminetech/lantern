@@ -492,6 +492,8 @@ import Registered.X86_64.lantern_node_vote_counts.Statement
 import Registered.X86_64.lantern_node_vote_counts.Axioms
 import Registered.X86_64.lantern_app_met_delay.Statement
 import Registered.X86_64.lantern_app_met_delay.Axioms
+import Registered.X86_64.lantern_app_api_room.Statement
+import Registered.X86_64.lantern_app_api_room.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

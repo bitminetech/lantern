@@ -5936,31 +5936,49 @@ LOCAL_FUNCTION lantern_app_api_flush
 9:  UNFRAME 0
 END_FUNCTION lantern_app_api_flush
 
-/* x0 = room for a shell action of x0 bytes at the end of the Beacon API's actions, its bytes counted, after a flush when they are full; 0 when it never fits. Locals: x0. */
+/* (capacity, used, request) -> payload offset. Status 1 if too large. */
 LOCAL_FUNCTION lantern_app_api_room
-    FRAME 16
-    str     x0, [sp, #16]
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    ldr     x11, [x0, #16]
+    mov     x12, #1
+    subs    x9, x9, x11
+    csel    x12, x12, xzr, lo
+    cmp     x9, x10
+    csel    x10, xzr, x10, lo
+    str     x10, [x1]
+    add     x0, x12, #0
+    ret
+END_FUNCTION lantern_app_api_room
+
+/* Scratch holds the three inputs and one output. Flush only for a
+ * successful reservation that restarts a nonempty action list. */
+.macro APP_API_RESERVE loc, miss
     ldr     x9, [x19, #APP_API_ACT]
     ldr     x10, [x9]
     sub     x10, x10, #24
-    cmp     x0, x10
-    b.hi    8f
     ldr     x11, [x9, #16]
-    add     x11, x11, x0
-    cmp     x11, x10
-    b.ls    1f
+    str     x0, [sp, #(\loc + 16)]
+    add     x0, sp, #\loc
+    stp     x10, x11, [x0]
+    add     x1, x0, #24
+    bl      lantern_app_api_room
+    cbnz    x0, \miss
+    ldr     x9, [sp, #(\loc + 8)]
+    ldr     x10, [sp, #(\loc + 24)]
+    cmp     x9, x10
+    b.eq    771f
     bl      lantern_app_api_flush
-1:  ldr     x9, [x19, #APP_API_ACT]
-    ldr     x10, [x9, #16]
-    ldr     x11, [sp, #16]
+771:
+    ldr     x9, [x19, #APP_API_ACT]
+    ldr     x10, [sp, #(\loc + 24)]
+    ldr     x11, [sp, #(\loc + 16)]
     add     x11, x10, x11
     str     x11, [x9, #16]
     add     x0, x9, #24
     add     x0, x0, x10
-    UNFRAME 16
-8:  mov     x0, #0
-    UNFRAME 16
-END_FUNCTION lantern_app_api_room
+.endm
 
 /* A CLOSE of the connection x0, while it is open; its slot waits for the shell's CLOSED. Locals: x0. */
 LOCAL_FUNCTION lantern_app_api_close
@@ -5970,8 +5988,7 @@ LOCAL_FUNCTION lantern_app_api_close
     mov     x9, #APP_API_CLOSING
     str     x9, [x0, #8]
     mov     x0, #LIBP2P_ACT_CLOSE_SIZE
-    bl      lantern_app_api_room
-    cbz     x0, 9f
+    APP_API_RESERVE 32, 9f
     mov     x9, #LIBP2P_ACT_CLOSE_SIZE
     mov     x10, #LIBP2P_ACTION_CLOSE
     stp     x9, x10, [x0]
@@ -6088,8 +6105,7 @@ LOCAL_FUNCTION lantern_app_api_action
 1:  ldr     x9, [x20, #48]                  /* SEND: size, kind, connection, count, the bytes */
     add     x0, x9, #(LIBP2P_ACT_SEND_DATA + 7)
     and     x0, x0, #~7
-    bl      lantern_app_api_room
-    cbz     x0, 98f
+    APP_API_RESERVE L, 98f
     mov     x23, x0
     ldr     x9, [x20, #48]
     add     x10, x9, #(LIBP2P_ACT_SEND_DATA + 7)
@@ -6281,8 +6297,7 @@ LOCAL_FUNCTION lantern_app_api_poll
     add     x10, x10, #1
     b       2b
 21: mov     x0, #LIBP2P_ACT_REFUSE_SIZE
-    bl      lantern_app_api_room
-    cbz     x0, 79f
+    APP_API_RESERVE L, 79f
     mov     x9, #LIBP2P_ACT_REFUSE_SIZE
     mov     x11, #LIBP2P_ACTION_REFUSE
     stp     x9, x11, [x0]
@@ -6299,8 +6314,7 @@ LOCAL_FUNCTION lantern_app_api_poll
     str     xzr, [x22, #48]
     orr     x24, x10, x11, lsl #32
     mov     x0, #LIBP2P_ACT_ADOPT_SIZE
-    bl      lantern_app_api_room
-    cbz     x0, 79f
+    APP_API_RESERVE L, 79f
     mov     x9, #LIBP2P_ACT_ADOPT_SIZE
     mov     x11, #LIBP2P_ACTION_ADOPT
     stp     x9, x11, [x0]

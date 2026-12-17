@@ -6027,30 +6027,51 @@ LOCAL_FUNCTION lantern_app_api_flush
 9:  UNFRAME 0
 END_FUNCTION lantern_app_api_flush
 
-/* rax = room for a shell action of rdi bytes at the end of the Beacon API's actions, its bytes counted, after a flush when they are full; 0 when it never fits. Locals: rdi. */
+/* (capacity, used, request) -> payload offset. Status 1 if too large. */
 LOCAL_FUNCTION lantern_app_api_room
-    FRAME 16
-    mov     %rdi, (%rsp)
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    mov     16(%rdi), %rdx
+    xor     %r8d, %r8d
+    mov     $1, %r9d
+    sub     %rdx, %rax
+    cmovb   %r9, %r8
+    xor     %r9d, %r9d
+    cmp     %rcx, %rax
+    cmovb   %r9, %rcx
+    mov     %rcx, (%rsi)
+    mov     %r8, %rax
+    ret
+END_FUNCTION lantern_app_api_room
+
+/* Scratch holds the three inputs and one output. Flush only for a
+ * successful reservation that restarts a nonempty action list. */
+.macro APP_API_RESERVE loc, miss
     mov     APP_API_ACT(%rbx), %rax
     mov     (%rax), %rcx
     sub     $24, %rcx
-    cmp     %rcx, %rdi
-    ja      8f
     mov     16(%rax), %rdx
-    add     %rdi, %rdx
-    cmp     %rcx, %rdx
-    jbe     1f
+    mov     %rcx, \loc(%rsp)
+    mov     %rdx, (\loc + 8)(%rsp)
+    mov     %rdi, (\loc + 16)(%rsp)
+    lea     \loc(%rsp), %rdi
+    lea     (\loc + 24)(%rsp), %rsi
+    call    lantern_app_api_room
+    test    %rax, %rax
+    jnz     \miss
+    mov     (\loc + 8)(%rsp), %rcx
+    cmp     (\loc + 24)(%rsp), %rcx
+    je      771f
     call    lantern_app_api_flush
-1:  mov     APP_API_ACT(%rbx), %rax
-    mov     16(%rax), %rcx
-    mov     (%rsp), %rdx
+771:
+    mov     APP_API_ACT(%rbx), %rax
+    mov     (\loc + 24)(%rsp), %rcx
+    mov     (\loc + 16)(%rsp), %rdx
     add     %rcx, %rdx
     mov     %rdx, 16(%rax)
     lea     24(%rax,%rcx), %rax
-    UNFRAME 16
-8:  xor     %eax, %eax
-    UNFRAME 16
-END_FUNCTION lantern_app_api_room
+.endm
 
 /* A CLOSE of the connection rdi, while it is open; its slot waits for the shell's CLOSED. Locals: rdi. */
 LOCAL_FUNCTION lantern_app_api_close
@@ -6059,9 +6080,7 @@ LOCAL_FUNCTION lantern_app_api_close
     APP_LOOKUP_SLOT lantern_app_api_slot, 1, (0 + 16), 9f
     movq    $APP_API_CLOSING, 8(%rax)
     mov     $LIBP2P_ACT_CLOSE_SIZE, %edi
-    call    lantern_app_api_room
-    test    %rax, %rax
-    jz      9f
+    APP_API_RESERVE 16, 9f
     movq    $LIBP2P_ACT_CLOSE_SIZE, (%rax)
     movq    $LIBP2P_ACTION_CLOSE, 8(%rax)
     mov     (%rsp), %rcx
@@ -6176,9 +6195,7 @@ LOCAL_FUNCTION lantern_app_api_action
 1:  mov     48(%rbp), %rdi                  # SEND: size, kind, connection, count, the bytes
     add     $(LIBP2P_ACT_SEND_DATA + 7), %rdi
     and     $-8, %rdi
-    call    lantern_app_api_room
-    test    %rax, %rax
-    jz      98f
+    APP_API_RESERVE L, 98f
     mov     %rax, %r13
     mov     48(%rbp), %rcx
     lea     (LIBP2P_ACT_SEND_DATA + 7)(%rcx), %rax
@@ -6371,9 +6388,7 @@ LOCAL_FUNCTION lantern_app_api_poll
     inc     %r14
     jmp     2b
 21: mov     $LIBP2P_ACT_REFUSE_SIZE, %edi
-    call    lantern_app_api_room
-    test    %rax, %rax
-    jz      79f
+    APP_API_RESERVE L, 79f
     movq    $LIBP2P_ACT_REFUSE_SIZE, (%rax)
     movq    $LIBP2P_ACTION_REFUSE, 8(%rax)
     mov     LIBP2P_EV_TOKEN(%rbp), %rcx
@@ -6393,9 +6408,7 @@ LOCAL_FUNCTION lantern_app_api_poll
     shl     $32, %r15
     or      %r14, %r15
     mov     $LIBP2P_ACT_ADOPT_SIZE, %edi
-    call    lantern_app_api_room
-    test    %rax, %rax
-    jz      79f
+    APP_API_RESERVE L, 79f
     movq    $LIBP2P_ACT_ADOPT_SIZE, (%rax)
     movq    $LIBP2P_ACTION_ADOPT, 8(%rax)
     mov     LIBP2P_EV_TOKEN(%rbp), %rcx
