@@ -94,7 +94,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_block_entry`](#function-lantern_node_block_entry): the root entry of a BLOCK event.
 - [`lantern_node_body_item`](#function-lantern_node_body_item): an item of a list of a block's body.
 - [`lantern_node_checkpoint_state`](#function-lantern_node_checkpoint_state): the state id of a checkpoint state.
-- [`lantern_node_children`](#function-lantern_node_children): imports the blocks that wait for a block.
+- [`lantern_node_children`](#function-lantern_node_children): finds the first child with a given parent root and status.
 - [`lantern_node_early`](#function-lantern_node_early): imports the waiting blocks whose slot began at a tick.
 - [`lantern_node_el_hash`](#function-lantern_node_el_hash): the execution block hash of a store node for engine_forkchoiceUpdated.
 - [`lantern_node_column_count`](#function-lantern_node_column_count): the columns the node samples.
@@ -5268,39 +5268,56 @@ lantern_node_el_hash(node, query, out) -> status
 
 ## Function `lantern_node_children`
 
-Imports the blocks that wait for a block.
+Find the first block with a given parent root and status in a suffix of the block table.
 
 ### Signature
 
 ```
-lantern_node_children(entry)
+lantern_node_children(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `entry` | input | the `NodeBlock` |
+| `table` | input | pointer to the first row's `parent_root` |
+| `query` | input | pointer to a 32-byte parent root and three u64 words for count, byte stride and requested status |
+| `out` | output | pointer to a u64 index relative to the suffix |
+
+### Returns
+
+- `LANTERN_OK` on every admitted call, including a search with no match.
+
+### Caller must
+
+- Supply 8-byte aligned, nonwrapping extents. Keep the 56-byte query and table readable and stable. Hold the 8-byte output exclusively, separate from both inputs, code and the return address. All data is public.
+- Obtain the count and stride from the owner of the table before writing the query. For a nonempty table the stride is a multiple of eight of at least 64 bytes and the extent from the first parent root is at least `(count - 1) * stride + 64` bytes. For an empty table supply a zero extent and an aligned stride.
+- For import scheduling use the `NodeBlock` stride of 248 bytes and `NODE_BLOCK_WAITING` (1). Check status before consuming the index.
 
 ### Function does
 
-- Runs the import of each waiting block whose parent is the block.
+- Search in increasing index order. Compare all 32 bytes of each parent root and the status word 56 bytes after the start of that root. Write the first matching relative index, or 2^64 - 1 if none match.
 
 ### Function never
 
-- Makes an OS call.
+- Reads an empty table or prior output, retains pointers, starts an import, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most `20 * count + 7` instructions on x86-64, `28 * count + 8` on ARM64 and `26 * count + 7` on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_children`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `entry`.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [ETHLIB root and status search](../../lean/Reference/LanternReference/NodeChildren.lean), [guarded vectors](../../tests/generator/node_children.py) and [linked import loops](../../tests/runner/check_node_children_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_children/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_children/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_children/Statement.lean).
 
 ## Function `lantern_node_column_count`
 
@@ -6556,8 +6573,9 @@ lantern_node_envelope_done(index, result)
 
 ### Function does
 
-- When the envelope is `NODE_ENVELOPE_IMPORTING`, a failed import calls lantern_node_envelope_drop. On `LANTERN_VALID` set the state to `NODE_ENVELOPE_IMPORTED` and check subscriptions for `API_TOPIC_EXECUTION_PAYLOAD` followed by `API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE`. For each subscribed topic call [lantern_node_envelope_import_event](#function-lantern_node_envelope_import_event) and on success queue `NODE_WORK_API_EVENT` with its `data` and `arg` and zero for the remaining work fields. Finally call lantern_node_children for the block.
+- When the envelope is `NODE_ENVELOPE_IMPORTING`, a failed import calls lantern_node_envelope_drop. On `LANTERN_VALID` set the state to `NODE_ENVELOPE_IMPORTED` and check subscriptions for `API_TOPIC_EXECUTION_PAYLOAD` followed by `API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE`. For each subscribed topic call [lantern_node_envelope_import_event](#function-lantern_node_envelope_import_event) and on success queue `NODE_WORK_API_EVENT` with its `data` and `arg` and zero for the remaining work fields.
 - On envelope rejection pass the ID and status words to [lantern_node_envelope_drop](#function-lantern_node_envelope_drop). Check its status and issue `NODE_ACT_BYTES_FREE` for a nonzero returned ID on success.
+- After successful envelope import, query [lantern_node_children](#function-lantern_node_children) with the imported block's root and `NODE_BLOCK_WAITING`. Stop on failure or a missing index. Add the suffix start to each match, call [lantern_node_try_import](#function-lantern_node_try_import) with that absolute index and resume at the next row, reloading the table and count.
 
 ### Function never
 
@@ -6565,7 +6583,7 @@ lantern_node_envelope_done(index, result)
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
@@ -7415,6 +7433,7 @@ lantern_node_event(event)
 
 - Does what node.md says the step does for the event's kind.
 - On envelope rejection pass the ID and status words to [lantern_node_envelope_drop](#function-lantern_node_envelope_drop). Check its status and issue `NODE_ACT_BYTES_FREE` for a nonzero returned ID on success.
+- After successful block import, query [lantern_node_children](#function-lantern_node_children) with the imported block's root and `NODE_BLOCK_WAITING`. Stop on failure or a missing index. Add the suffix start to each match, call [lantern_node_try_import](#function-lantern_node_try_import) with that absolute index and resume at the next row, reloading the table and count.
 
 ### Function never
 

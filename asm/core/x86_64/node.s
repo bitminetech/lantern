@@ -1959,13 +1959,50 @@ LOCAL_FUNCTION lantern_node_envelope_import
     ret
 END_FUNCTION lantern_node_envelope_import
 
+/* Preserve the root across import calls. Reload the table and count on each suffix. */
+.macro NODE_IMPORT_CHILDREN
+    mov     0(%r13), %rax
+    mov     %rax, (L + 0)(%rsp)
+    mov     8(%r13), %rax
+    mov     %rax, (L + 8)(%rsp)
+    mov     16(%r13), %rax
+    mov     %rax, (L + 16)(%rsp)
+    mov     24(%r13), %rax
+    mov     %rax, (L + 24)(%rsp)
+    movq    $NodeBlock__mem, (L + 40)(%rsp)
+    movq    $NODE_BLOCK_WAITING, (L + 48)(%rsp)
+    movq    $(0), S7(%rsp)
+775:
+    mov     (Node_blocks + 8)(%rbx), %rcx
+    sub     S7(%rsp), %rcx
+    jbe     776f
+    mov     %rcx, (L + 32)(%rsp)
+    imul    $NodeBlock__mem, S7(%rsp), %rdi
+    add     Node_blocks(%rbx), %rdi
+    lea     NodeBlock_parent_root(%rbx,%rdi), %rdi
+    lea     L(%rsp), %rsi
+    lea     (L + 56)(%rsp), %rdx
+    call    lantern_node_children
+    test    %rax, %rax
+    jnz     776f
+    mov     (L + 56)(%rsp), %rdi
+    cmp     $-1, %rdi
+    je      776f
+    add     S7(%rsp), %rdi
+    lea     1(%rdi), %rax
+    mov     %rax, S7(%rsp)
+    call    lantern_node_try_import
+    jmp     775b
+776:
+.endm
+
 /*
  * The IMPORT_ENVELOPE of the block of index rdi is done with the result rsi: if
  * NODE_ENVELOPE_IMPORTING, valid makes it NODE_ENVELOPE_IMPORTED and tries the waiting children
  * of the block (lantern_node_try_import); else lantern_node_envelope_drop. r12 index, r13 entry.
  */
 LOCAL_FUNCTION lantern_node_envelope_done
-    ENTER 32
+    ENTER 64
     mov     %rdi, %r12
     PART    %r13, %rax, %rbx, Node_blocks
     cmp     %rax, %r12
@@ -2015,9 +2052,8 @@ LOCAL_FUNCTION lantern_node_envelope_done
     mov     (L + 16)(%rsp), %r9
     call    lantern_node_work
 973:
-    mov     %r13, %rdi
-    call    lantern_node_children
-    LEAVE 32
+    NODE_IMPORT_CHILDREN
+    LEAVE 64
 8:  mov     %r13, %rdi
     lea     NodeBlock_envelope_id(%rdi), %rdi
     lea     L(%rsp), %rsi
@@ -2031,7 +2067,7 @@ LOCAL_FUNCTION lantern_node_envelope_done
     xor     %edx, %edx
     call    lantern_node_ids
 974:
-9:  LEAVE 32
+9:  LEAVE 64
 END_FUNCTION lantern_node_envelope_done
 
 /* Encode data and arg for an imported envelope event. The caller checks
@@ -3014,25 +3050,34 @@ LOCAL_FUNCTION lantern_node_engine_read
     LEAVE (160 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_engine_read
 
-/* The import of each waiting block whose parent is the block of the entry rdi. r12 the root, r13 index. */
+/* Find the first row in a suffix with matching parent root and status. */
 LOCAL_FUNCTION lantern_node_children
-    ENTER 0
-    mov     %rdi, %r12
-    xor     %r13d, %r13d
-1:  cmp     (Node_blocks + 8)(%rbx), %r13
-    jae     9f
-    PART    %rdi, %rax, %rbx, Node_blocks
-    imul    $NodeBlock__mem, %r13, %rax
-    add     %rax, %rdi
-    cmpq    $NODE_BLOCK_WAITING, NodeBlock_status(%rdi)
-    jne     2f
-    lea     NodeBlock_parent_root(%rdi), %rax
-    NE32    %rax, %r12, 2f
-    mov     %r13, %rdi
-    call    lantern_node_try_import
-2:  inc     %r13
+    UNWIND_END_PROLOGUE
+    xor     %eax, %eax
+1:  cmp     32(%rsi), %rax
+    jae     2f
+    mov     (%rdi), %rcx
+    xor     (%rsi), %rcx
+    mov     8(%rdi), %r8
+    xor     8(%rsi), %r8
+    or      %r8, %rcx
+    mov     16(%rdi), %r8
+    xor     16(%rsi), %r8
+    or      %r8, %rcx
+    mov     24(%rdi), %r8
+    xor     24(%rsi), %r8
+    or      %r8, %rcx
+    mov     56(%rdi), %r8
+    xor     48(%rsi), %r8
+    or      %r8, %rcx
+    je      3f
+    add     40(%rsi), %rdi
+    add     $(1), %rax
     jmp     1b
-9:  LEAVE 0
+2:  mov     $-1, %rax
+3:  mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_children
 
 /*
@@ -5985,8 +6030,7 @@ LOCAL_FUNCTION lantern_node_event
     mov     NodeEvent_index(%r12), %rsi
     mov     NodeEvent_root(%r12), %rdx
     call    lantern_node_votes
-    mov     %r13, %rdi
-    call    lantern_node_children
+    NODE_IMPORT_CHILDREN
     mov     NodeAction_target(%r12), %rdi   # gloas: its envelope
     call    lantern_node_envelope_go
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)

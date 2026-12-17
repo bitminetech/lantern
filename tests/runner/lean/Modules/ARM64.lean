@@ -195,6 +195,7 @@ import LanternModels.ARM64.lantern_node_attnets_setImage
 import LanternModels.ARM64.lantern_node_blob_heldImage
 import LanternModels.ARM64.lantern_node_blobs_heldImage
 import LanternModels.ARM64.lantern_node_buildersImage
+import LanternModels.ARM64.lantern_node_childrenImage
 import LanternModels.ARM64.lantern_node_column_countImage
 import LanternModels.ARM64.lantern_node_columns_heldImage
 import LanternModels.ARM64.lantern_node_custodyImage
@@ -546,6 +547,7 @@ import LanternProofs.ARM64.Helpers
 import LanternProofs.ARM64.NextForkEpoch
 import LanternProofs.ARM64.NodeBlobHeld
 import LanternProofs.ARM64.NodeBlobsHeld
+import LanternProofs.ARM64.NodeChildren
 import LanternProofs.ARM64.NodeColumnCount
 import LanternProofs.ARM64.NodeColumnsHeld
 import LanternProofs.ARM64.NodeCustody
@@ -1149,6 +1151,7 @@ import LanternProofs.ARM64.lantern_node_builders.Execution
 import LanternProofs.ARM64.lantern_node_builders.Facts
 import LanternProofs.ARM64.lantern_node_builders.Placement
 import LanternProofs.ARM64.lantern_node_builders.Replay
+import LanternProofs.ARM64.lantern_node_children.Equal
 import LanternProofs.ARM64.lantern_node_column_count.Equal
 import LanternProofs.ARM64.lantern_node_columns_held.Equal
 import LanternProofs.ARM64.lantern_node_custody.Equal

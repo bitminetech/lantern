@@ -2034,13 +2034,53 @@ LOCAL_FUNCTION lantern_node_envelope_import
     .option pop
 END_FUNCTION lantern_node_envelope_import
 
+/* Preserve the root across import calls. Reload the table and count on each suffix. */
+.macro NODE_IMPORT_CHILDREN
+    ld      t0, 0(s4)
+    sd      t0, (L + 0)(sp)
+    ld      t0, 8(s4)
+    sd      t0, (L + 8)(sp)
+    ld      t0, 16(s4)
+    sd      t0, (L + 16)(sp)
+    ld      t0, 24(s4)
+    sd      t0, (L + 24)(sp)
+    li      t0, NodeBlock__mem
+    sd      t0, (L + 40)(sp)
+    li      t0, NODE_BLOCK_WAITING
+    sd      t0, (L + 48)(sp)
+    li      s7, 0
+775:
+    ld      t0, (Node_blocks + 8)(s1)
+    bgeu    s7, t0, 776f
+    sub     t0, t0, s7
+    sd      t0, (L + 32)(sp)
+    ld      t0, Node_blocks(s1)
+    add     a0, s1, t0
+    li      t1, NodeBlock__mem
+    mul     t1, t1, s7
+    add     a0, a0, t1
+    addi    a0, a0, NodeBlock_parent_root
+    addi    a1, sp, L
+    addi    a2, sp, (L + 56)
+    call    lantern_node_children
+    bnez    a0, 776f
+    ld      a0, (L + 56)(sp)
+    li      t0, -1
+    beq     a0, t0, 776f
+    add     a0, a0, s7
+    addi    s7, a0, 1
+    call    lantern_node_try_import
+    j       775b
+776:
+.endm
+
 /*
  * The IMPORT_ENVELOPE of the block of index a0 is done with the result a1: if
  * NODE_ENVELOPE_IMPORTING, valid makes it NODE_ENVELOPE_IMPORTED and tries the waiting children
  * of the block (lantern_node_try_import); else lantern_node_envelope_drop. s3 index, s4 entry.
  */
 LOCAL_FUNCTION lantern_node_envelope_done
-    ENTER 32
+    ENTER 64
     mv      s3, a0
     PART    s4, t0, s1, Node_blocks
     bgeu    s3, t0, 9f
@@ -2087,9 +2127,8 @@ LOCAL_FUNCTION lantern_node_envelope_done
     ld      a5, (L + 16)(sp)
     call    lantern_node_work
 973:
-    mv      a0, s4
-    call    lantern_node_children
-    LEAVE 32
+    NODE_IMPORT_CHILDREN
+    LEAVE 64
 8:  mv      a0, s4
     addi    a0, a0, NodeBlock_envelope_id
     addi    a1, sp, L
@@ -2101,7 +2140,7 @@ LOCAL_FUNCTION lantern_node_envelope_done
     li      a2, 0
     call    lantern_node_ids
 974:
-9:  LEAVE 32
+9:  LEAVE 64
 END_FUNCTION lantern_node_envelope_done
 
 /* Encode data and arg for an imported envelope event. The caller checks
@@ -3157,27 +3196,52 @@ LOCAL_FUNCTION lantern_node_early
 9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_early
 
-/* The import of each waiting block whose parent is the block of the entry a0. s3 the root, s4 index. */
+/* Find the first row in a suffix with matching parent root and status. */
 LOCAL_FUNCTION lantern_node_children
-    ENTER 0
-    mv      s3, a0
-    li      s4, 0
-1:  ld      t0, (Node_blocks + 8)(s1)
-    bgeu    s4, t0, 9f
-    PART    t0, t1, s1, Node_blocks
-    li      t1, NodeBlock__mem
-    mul     t1, s4, t1
-    add     t0, t0, t1
-    ld      t1, NodeBlock_status(t0)
-    li      t2, NODE_BLOCK_WAITING
-    bne     t1, t2, 2f
-    addi    t1, t0, NodeBlock_parent_root
-    NE32    t1, s3, 2f
-    mv      a0, s4
-    call    lantern_node_try_import
-2:  addi    s4, s4, 1
-    j       1b
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    li      t0, 0
+1:  ld      t1, 32(a1)
+    bltu    t0, t1, 2f
+    li      t0, -1
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    xor     t1, t1, t2
+    ld      t2, 8(a0)
+    ld      t3, 8(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 16(a0)
+    ld      t3, 16(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 24(a0)
+    ld      t3, 24(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 56(a0)
+    ld      t3, 48(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    bne     t1, zero, 3f
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+3:  ld      t1, 40(a1)
+    add     a0, a0, t1
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_node_children
 
 /* Reserve the first free block or append one. Clear it and publish its index through out. */
@@ -6120,8 +6184,7 @@ LOCAL_FUNCTION lantern_node_event
     ld      a1, NodeEvent_index(s3)
     ld      a2, NodeEvent_root(s3)
     call    lantern_node_votes
-    mv      a0, s4
-    call    lantern_node_children
+    NODE_IMPORT_CHILDREN
     ld      a0, NodeAction_target(s3)       # gloas: its envelope
     call    lantern_node_envelope_go
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)

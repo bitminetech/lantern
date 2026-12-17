@@ -213,6 +213,7 @@ import LanternReference.NodeBlobHeld
 import LanternReference.NodeBlobsHeld
 import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness
+import LanternReference.NodeChildren
 import LanternReference.NodeColumnCount
 import LanternReference.NodeColumnsHeld
 import LanternReference.NodeCustody
