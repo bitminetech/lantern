@@ -137,7 +137,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_eth1_answer`](#function-lantern_node_eth1_answer): handles the answer of the eth1 call in flight.
 - [`lantern_node_eth1_block_add`](#function-lantern_node_eth1_block_add): adds an Eth1Block to the follower's blocks.
 - [`lantern_node_eth1_block_drop`](#function-lantern_node_eth1_block_drop): drops the lowest of the follower's blocks.
-- [`lantern_node_eth1_check_due`](#function-lantern_node_eth1_check_due): queues the ETH1_CHECK work of the head.
+- [`lantern_node_eth1_check_due`](#function-lantern_node_eth1_check_due): computes the next ETH1_CHECK marker for a store slot.
 - [`lantern_node_eth1_next`](#function-lantern_node_eth1_next): starts the follower's next eth1 call.
 - [`lantern_node_eth1_period`](#function-lantern_node_eth1_period): the start of the voting period of the store's slot.
 - [`lantern_node_eth1_reach`](#function-lantern_node_eth1_reach): the follow reach of the config.
@@ -537,6 +537,8 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 - The shell keeps the Beacon API's connections: it reads each request with lantern_http_request and passes it in a `NODE_EV_API`, one request of a connection at a time, and writes the bytes of each `NODE_ACT_API_SEND` to its connection. A connection is a u64 the shell gives.
 
 ### Function does
+
+- After the head update, when both `NODE_FLAG_ENGINE` and `NODE_FLAG_ETH1` are set, pass the store slot and last check marker to [lantern_node_eth1_check_due](#function-lantern_node_eth1_check_due). On success with a nonzero result, find the head. Only when its post-state ID is nonzero, publish that marker to `eth1_check_epoch` and queue `NODE_WORK_ETH1_CHECK` with that ID.
 
 - Room: `actions` has the event bytes + 512 per event + `NODE_ACT_WORK_SIZE` per vote of each `NODE_EV_WORK_DONE` of a valid `NODE_WORK_IMPORT_BLOCK` (its `NodeEvent_index` + `NodeEvent_root` counts) + 384 per known block + 160 per `NodeBlob` entry + 32 per `NodeCheckpoint` entry + 2048 bytes free (the crossing of a fork boundary takes 208), with an engine_getPayload in flight the bytes `engine_in` holds + 1072 more (the `NODE_ACT_BYTES_PUT` of its result), with `eth1_state` 1 the bytes of an `Eth1Snapshot` of the follower + 2048 more (the snapshot and the eth1 call), and `LIBP2P_ACTIONS_MIN` + 40 more with `p2p`; with `p2p`, `p2p_out` has room for the libp2p events of the `NODE_EV_P2P` events, and `scratch` holds as many bytes again and `LIBP2P_SCRATCH_SIZE`; the blocks part has an entry free per `NODE_EV_BLOCK` and per `NODE_EV_WORK_DONE` of `NODE_WORK_GOSSIP` or `NODE_WORK_PUBLISH_CHECK`, and `NODE_SYNC_BATCH` more with `p2p`; the blobs part has an entry free per `NODE_EV_WORK_DONE` of `NODE_WORK_GOSSIP` or `NODE_WORK_PUBLISH_SIDECAR`, and with `p2p` `NODE_SYNC_BATCH` times the largest of `MAX_BLOBS_PER_BLOCK`, `MAX_BLOBS_PER_BLOCK_ELECTRA` and the count of `columns` more; the checkpoints part has 2 free per `NODE_EV_WORK_DONE`, and 2; the pow blocks part has an entry free per `NODE_EV_POW_BLOCK`; `engine_in` has room for the bytes of the `NODE_EV_ENGINE` events; `scratch` has `LANTERN_SCRATCH_FIXED` + 64 + 16 bytes per store node + 8 per `NodeBlock` entry, and `DISCV5_ENR_SIZE` + `DISCV5_ENR_SCRATCH` more with a `NODE_EV_ENR`, and `NODE_API_SCRATCH` (8192) + 4 bytes per byte of the `query` and 16 per byte of the `body` of the largest request more with a `NODE_EV_API`; `actions` has 2048 more, and 16 per byte of its `body`, per `NODE_EV_API`; the api part has an entry free per `NODE_EV_API`; `scratch` has `NODE_API_SCRATCH` more, and `actions` 2048 more, per `NODE_EV_WORK_DONE` of `NODE_WORK_API_LOOKUP`; `actions` has 1024 more per event for each `NodeApi` entry of eventstream, and 2 times `NODE_ACT_WORK_SIZE` more, and `NODE_ACT_WORK_SIZE` more for each pool entry; per `NODE_EV_WORK_DONE` of `NODE_WORK_API_SUBMIT`, `NODE_WORK_PUBLISH_CHECK` or `NODE_WORK_PUBLISH_SIDECAR`, `actions` has 2048 more and, of `LANTERN_VALID`, its bytes once more and `NODE_ACT_WORK_SIZE` more per valid payload attestation message, and the api part an entry free; with `NODE_FLAG_SUBSCRIBED` and `p2p`, `p2p_out` has room for 2 times its bytes and 512 more per operation, and `scratch` the largest of `SNAPPY_SCRATCH_COMPRESS` + 192 + its bytes more; per such `NODE_WORK_API_SUBMIT` of `LANTERN_VALID` of publishExecutionPayloadBid or submitProposerPreferences, `actions` has 4096 more and `NODE_ACT_WORK_SIZE` + 64 more per record, and the messages part an entry free per record; per `NODE_EV_WORK_DONE` of a `NODE_WORK_GOSSIP` of a local message, `actions` has 2048 more, and of `LANTERN_VALID` its ByteList at `NodeEvent_chunk` is inside the event, and with `NODE_FLAG_SUBSCRIBED` and `p2p` `p2p_out` has room for 2 times its bytes and 512 more and `scratch` the largest of `SNAPPY_SCRATCH_COMPRESS` + 192 + its bytes more; the pool part asks for no room: a full pool keeps no more operations, and those still go out.
 - For the first libp2p round the step passes the validated outer extent and the sum of inner P2P lengths to `lantern_node_p2p_append` with the queue pointer. It checks the status before invoking libp2p. The room check already reserves the full append.
@@ -7152,32 +7154,57 @@ lantern_node_eth1_block_drop(blocks, length) -> status
 
 ## Function `lantern_node_eth1_check_due`
 
-Queues the ETH1_CHECK work of the head.
+Computes the next ETH1_CHECK marker for a store slot.
 
 ### Signature
 
 ```
-lantern_node_eth1_check_due()
+lantern_node_eth1_check_due(slot, previous, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `slot` | input | Store slot as a little-endian u64 |
+| `previous` | input | Little-endian u64 holding the previous one-based epoch marker, initially zero |
+| `out` | output | Little-endian u64 for the proposed marker, zero when no check is due |
+
+### Returns
+
+- Returns `OK` (0).
+
+### Caller must
+
+- Lend three public, 8-byte aligned words for the call. The first two are readable and the last is writable and disjoint from both.
 
 ### Function does
 
-- With `NODE_FLAG_ENGINE` and `NODE_FLAG_ETH1`, after the head: when the store's epoch + 1 is above `eth1_check_epoch` and the head's post-state is held, an ETH1_CHECK work of it.
+- Compute the epoch of the slot for the active preset and add one. Write this value if it exceeds the previous marker. Otherwise write zero.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the old output, changes the inputs, retains pointers, calls another function or queues work.
+
+### Effects
+
+- Writes exactly one output word. No OS effects.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Uses 8 stack bytes on x86-64 including the return address and none on ARM64 or RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_eth1_check_due`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- L0, local to the core object. The section 6 argument order is `slot`, `previous`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodeEth1CheckDue.ref` uses ETHLIB’s `computeEpochAtSlot`. The theorem `representable` proves the increment fits a u64 for both presets.
+
+### Proofs
+
+- `Lantern.<ISA>.lantern_node_eth1_check_due.equal` covers the marker decision. The linked checks bind the flag checks, current-slot call, argument setup, status test, head lookup, publication and work submission in the step. The head lookup and work queue have separate contracts.
 
 ## Function `lantern_node_eth1_next`
 

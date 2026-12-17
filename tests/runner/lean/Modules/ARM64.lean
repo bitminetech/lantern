@@ -215,6 +215,7 @@ import LanternModels.ARM64.lantern_node_envelope_importImage
 import LanternModels.ARM64.lantern_node_envelope_import_eventImage
 import LanternModels.ARM64.lantern_node_eth1_block_dropImage
 import LanternModels.ARM64.lantern_node_eth1_checkImage
+import LanternModels.ARM64.lantern_node_eth1_check_dueImage
 import LanternModels.ARM64.lantern_node_eth1_periodImage
 import LanternModels.ARM64.lantern_node_eth1_reachImage
 import LanternModels.ARM64.lantern_node_eth1_snapshot_sizeImage
@@ -592,6 +593,7 @@ import LanternProofs.ARM64.NodeEntryServing.Test
 import LanternProofs.ARM64.NodeEntryServing.Trace
 import LanternProofs.ARM64.NodeEntryServing.Witness
 import LanternProofs.ARM64.NodeEth1BlockDrop
+import LanternProofs.ARM64.NodeEth1CheckDue
 import LanternProofs.ARM64.NodeEth1Period
 import LanternProofs.ARM64.NodeFindHandle
 import LanternProofs.ARM64.NodeFindOpening
@@ -1192,6 +1194,7 @@ import LanternProofs.ARM64.lantern_node_eth1_check.Leave
 import LanternProofs.ARM64.lantern_node_eth1_check.Placement
 import LanternProofs.ARM64.lantern_node_eth1_check.Publish
 import LanternProofs.ARM64.lantern_node_eth1_check.Select
+import LanternProofs.ARM64.lantern_node_eth1_check_due.Equal
 import LanternProofs.ARM64.lantern_node_eth1_period.Equal
 import LanternProofs.ARM64.lantern_node_eth1_reach.Equal
 import LanternProofs.ARM64.lantern_node_eth1_snapshot_size.Body

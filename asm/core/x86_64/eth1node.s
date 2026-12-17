@@ -6,39 +6,24 @@
  * actions from r15.
  */
 
-/*
- * With NODE_FLAG_ENGINE and NODE_FLAG_ETH1, after the head: when the store's epoch + 1 is above
- * eth1_check_epoch and the head's post-state is held, an ETH1_CHECK work of it. r12 the epoch + 1.
- */
+/* One-based store epoch if it advances the last check marker, zero otherwise. */
 LOCAL_FUNCTION lantern_node_eth1_check_due
-    ENTER (0 + NODE_CURRENT_SLOT_BYTES)
-    testq   $NODE_FLAG_ENGINE, Node_flags(%rbx)
-    jz      9f
-    testq   $NODE_FLAG_ETH1, Node_flags(%rbx)
-    jz      9f
-    mov     %rbp, %rdi
-    NODE_CURRENT_SLOT (L + 0)
-    xor     %edx, %edx
-    mov     $SLOTS_PER_EPOCH, %ecx
-    div     %rcx
-    lea     1(%rax), %r12
-    cmp     Node_eth1_check_epoch(%rbx), %r12
-    jbe     9f
-    lea     Node_head_root(%rbx), %rdi
-    call    lantern_node_find_block
-    cmp     $-1, %rax
-    je      9f
-    mov     NodeBlock_state_id(%rdx), %rsi
-    test    %rsi, %rsi
-    jz      9f
-    mov     %r12, Node_eth1_check_epoch(%rbx)
-    mov     $NODE_WORK_ETH1_CHECK, %edi
-    xor     %edx, %edx
-    xor     %ecx, %ecx
-    xor     %r8d, %r8d
-    xor     %r9d, %r9d
-    call    lantern_node_work
-9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %r8
+    mov     (%rsi), %r9
+    xor     %eax, %eax
+.if SLOTS_PER_EPOCH == 32
+    shr     $5, %r8
+.elseif SLOTS_PER_EPOCH == 8
+    shr     $3, %r8
+.else
+.error "unsupported eth1 check preset"
+.endif
+    cmp     %r9, %r8
+    lea     1(%r8), %r8
+    cmovb   %rax, %r8
+    mov     %r8, (%rdx)
+    ret
 END_FUNCTION lantern_node_eth1_check_due
 
 /* Vote period start, checked in milliseconds before conversion to seconds.

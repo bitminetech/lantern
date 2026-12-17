@@ -6,37 +6,28 @@
  * actions from s6.
  */
 
-# With NODE_FLAG_ENGINE and NODE_FLAG_ETH1, after the head: when the store's epoch + 1 is above
-# eth1_check_epoch and the head's post-state is held, an ETH1_CHECK work of it. s3 the epoch + 1.
+/* One-based store epoch if it advances the last check marker, zero otherwise. */
 LOCAL_FUNCTION lantern_node_eth1_check_due
-    ENTER (0 + NODE_CURRENT_SLOT_BYTES)
-    ld      t0, Node_flags(s1)
-    andi    t1, t0, NODE_FLAG_ENGINE
-    beqz    t1, 9f
-    li      t1, NODE_FLAG_ETH1
-    and     t1, t0, t1
-    beqz    t1, 9f
-    mv      a0, s2
-    NODE_CURRENT_SLOT (L + 0)
-    li      t0, SLOTS_PER_EPOCH
-    divu    s3, a0, t0
-    addi    s3, s3, 1
-    LDQ     t0, s1, Node_eth1_check_epoch
-    bleu    s3, t0, 9f
-    addi    a0, s1, Node_head_root
-    call    lantern_node_find_block
-    li      t0, -1
-    beq     a0, t0, 9f
-    ld      a1, NodeBlock_state_id(a1)
-    beqz    a1, 9f
-    STQ     s3, s1, Node_eth1_check_epoch
-    li      a0, NODE_WORK_ETH1_CHECK
-    li      a2, 0
-    li      a3, 0
-    li      a4, 0
-    li      a5, 0
-    call    lantern_node_work
-9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 0(a1)
+.if SLOTS_PER_EPOCH == 32
+    srli    t0, t0, 5
+.elseif SLOTS_PER_EPOCH == 8
+    srli    t0, t0, 3
+.else
+.error "unsupported eth1 check preset"
+.endif
+    sltu    t3, t0, t1
+    addi    t0, t0, 1
+    addi    t3, t3, -1
+    and     t0, t0, t3
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
 END_FUNCTION lantern_node_eth1_check_due
 
 /* Vote period start, checked in milliseconds before conversion to seconds.

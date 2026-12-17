@@ -233,6 +233,7 @@ import LanternReference.NodeEnvelopeImport
 import LanternReference.NodeEnvelopeImportEvent
 import LanternReference.NodeEth1BlockDrop
 import LanternReference.NodeEth1Check
+import LanternReference.NodeEth1CheckDue
 import LanternReference.NodeEth1CheckWitness
 import LanternReference.NodeEth1Period
 import LanternReference.NodeEth1Reach

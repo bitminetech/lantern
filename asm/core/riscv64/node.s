@@ -13690,7 +13690,37 @@ FUNCTION lantern_node_step
     j       6b
 9:  call    lantern_node_head
     call    lantern_node_publish_poll               # the answers of the published blocks whose import ended
-    call    lantern_node_eth1_check_due             # the eth1 follower's check, each store epoch
+    /* Check the head once per store epoch when both followers are enabled. */
+    ld      t0, Node_flags(s1)
+    andi    t1, t0, NODE_FLAG_ENGINE
+    beqz    t1, 790f
+    li      t1, NODE_FLAG_ETH1
+    and     t1, t0, t1
+    beqz    t1, 790f
+    mv      a0, s2
+    NODE_CURRENT_SLOT (L + 224)
+    addi    a0, sp, (L + 224)
+    ADDQ    a1, s1, Node_eth1_check_epoch
+    addi    a2, sp, (L + 232)
+    call    lantern_node_eth1_check_due
+    bnez    a0, 790f
+    ld      t0, (L + 232)(sp)
+    beqz    t0, 790f
+    addi    a0, s1, Node_head_root
+    call    lantern_node_find_block
+    li      t0, -1
+    beq     a0, t0, 790f
+    ld      a1, NodeBlock_state_id(a1)
+    beqz    a1, 790f
+    ld      t0, (L + 232)(sp)
+    STQ     t0, s1, Node_eth1_check_epoch
+    li      a0, NODE_WORK_ETH1_CHECK
+    li      a2, 0
+    li      a3, 0
+    li      a4, 0
+    li      a5, 0
+    call    lantern_node_work
+790:
     call    lantern_node_custody_due                # validator custody's check, each store epoch
     call    lantern_node_engine_next
     call    lantern_node_shed                       # the post-states the node can rebuild go

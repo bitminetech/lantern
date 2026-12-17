@@ -13253,7 +13253,36 @@ FUNCTION lantern_node_step
     b       6b
 9:  bl      lantern_node_head
     bl      lantern_node_publish_poll               /* the answers of the published blocks whose import ended */
-    bl      lantern_node_eth1_check_due             /* the eth1 follower's check, each store epoch */
+    /* Check the head once per store epoch when both followers are enabled. */
+    ldr     x9, [x19, #Node_flags]
+    tst     x9, #NODE_FLAG_ENGINE
+    b.eq    790f
+    tst     x9, #NODE_FLAG_ETH1
+    b.eq    790f
+    mov     x0, x20
+    NODE_CURRENT_SLOT (L + 208)
+    add     x0, sp, #(L + 208)
+    ADDQ    x1, x19, Node_eth1_check_epoch
+    add     x2, sp, #(L + 216)
+    bl      lantern_node_eth1_check_due
+    cbnz    x0, 790f
+    ldr     x9, [sp, #(L + 216)]
+    cbz     x9, 790f
+    add     x0, x19, #Node_head_root
+    bl      lantern_node_find_block
+    cmn     x0, #1
+    b.eq    790f
+    ldr     x1, [x1, #NodeBlock_state_id]
+    cbz     x1, 790f
+    ldr     x9, [sp, #(L + 216)]
+    STQ     x9, x19, Node_eth1_check_epoch
+    mov     x0, #NODE_WORK_ETH1_CHECK
+    mov     x2, #0
+    mov     x3, #0
+    mov     x4, #0
+    mov     x5, #0
+    bl      lantern_node_work
+790:
     bl      lantern_node_custody_due                /* validator custody's check, each store epoch */
     bl      lantern_node_engine_next
     bl      lantern_node_shed                       /* the post-states the node can rebuild go */
