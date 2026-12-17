@@ -202,6 +202,7 @@ import LanternModels.RISCV64.lantern_node_childrenImage
 import LanternModels.RISCV64.lantern_node_column_countImage
 import LanternModels.RISCV64.lantern_node_columns_heldImage
 import LanternModels.RISCV64.lantern_node_custodyImage
+import LanternModels.RISCV64.lantern_node_custody_dueImage
 import LanternModels.RISCV64.lantern_node_db_appendImage
 import LanternModels.RISCV64.lantern_node_db_envelopeImage
 import LanternModels.RISCV64.lantern_node_db_envelope_putImage
@@ -722,6 +723,9 @@ import LanternProofs.RISCV64.NodeColumnsHeld.Replay
 import LanternProofs.RISCV64.NodeCustody
 import LanternProofs.RISCV64.NodeCustody.Program
 import LanternProofs.RISCV64.NodeCustody.Replay
+import LanternProofs.RISCV64.NodeCustodyDue
+import LanternProofs.RISCV64.NodeCustodyDue.Program
+import LanternProofs.RISCV64.NodeCustodyDue.Replay
 import LanternProofs.RISCV64.NodeDbAppend
 import LanternProofs.RISCV64.NodeDbAppend.Program
 import LanternProofs.RISCV64.NodeDbAppend.Replay
@@ -1685,6 +1689,7 @@ import LanternProofs.RISCV64.lantern_node_children.Equal
 import LanternProofs.RISCV64.lantern_node_column_count.Equal
 import LanternProofs.RISCV64.lantern_node_columns_held.Equal
 import LanternProofs.RISCV64.lantern_node_custody.Equal
+import LanternProofs.RISCV64.lantern_node_custody_due.Equal
 import LanternProofs.RISCV64.lantern_node_db_append.Equal
 import LanternProofs.RISCV64.lantern_node_db_envelope.Equal
 import LanternProofs.RISCV64.lantern_node_db_envelope_put.Equal

@@ -9822,53 +9822,22 @@ FUNCTION lantern_node_reconstruct
     LEAVE 96
 END_FUNCTION lantern_node_reconstruct
 
-/*
- * Validator custody (node.md), from fulu: once each store epoch, with a NodeProposer entry whose
- * until_epoch is above the store's epoch and F's post-state held, a NODE_WORK_CUSTODY of it. r12
- * the epoch, r13 the epoch + 1.
- */
+/* First preparation whose exclusive expiry reaches the one-based epoch. */
 LOCAL_FUNCTION lantern_node_custody_due
-    ENTER (NODE_FORK_LOCALS + 0 + NODE_CURRENT_SLOT_BYTES)
-    mov     %rbp, %rdi
-    NODE_CURRENT_SLOT (L + 0)
-    mov     %rax, %r14
-    xor     %edx, %edx
-    mov     $SLOTS_PER_EPOCH, %ecx
-    div     %rcx
-    mov     %rax, %r12
-    lea     1(%rax), %r13
-    mov     %r14, %rdi
-    lea     Node_config(%rbx), %rsi
-    NODE_FORK (L + (0 + NODE_CURRENT_SLOT_BYTES))
-    cmp     $FORK_FULU, %rax
-    jb      9f
-    cmp     Node_custody_epoch(%rbx), %r13
-    jbe     9f
-    mov     Node_proposers(%rbx), %rcx      # a live preparation
-    add     %rbx, %rcx
-    mov     (Node_proposers + 8)(%rbx), %rdx
-1:  test    %rdx, %rdx
-    jz      9f
-    cmp     NodeProposer_until_epoch(%rcx), %r12
-    jb      2f
-    add     $NodeProposer__mem, %rcx
-    dec     %rdx
+    UNWIND_END_PROLOGUE
+    xor     %eax, %eax
+1:  cmp     8(%rsi), %rax
+    jae     2f
+    mov     (%rdi), %rcx
+    cmp     (%rsi), %rcx
+    jae     3f
+    add     16(%rsi), %rdi
+    add     $(1), %rax
     jmp     1b
-2:  lea     (Store_finalized_checkpoint + 8)(%rbp), %rdi
-    call    lantern_node_find_block
-    cmp     $-1, %rax
-    je      9f
-    mov     NodeBlock_state_id(%rdx), %rsi
-    test    %rsi, %rsi
-    jz      9f
-    mov     %r13, Node_custody_epoch(%rbx)
-    mov     $NODE_WORK_CUSTODY, %edi
-    xor     %edx, %edx
-    xor     %ecx, %ecx
-    xor     %r8d, %r8d
-    xor     %r9d, %r9d
-    call    lantern_node_work
-9:  LEAVE (NODE_FORK_LOCALS + 0 + NODE_CURRENT_SLOT_BYTES)
+2:  mov     $-1, %rax
+3:  mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_custody_due
 
 /*
@@ -12792,7 +12761,7 @@ END_FUNCTION lantern_node_block_entry
  * L+144 the POW_BLOCK events, L+224 the publishes of the pool POSTs, L+232 the records of local messages.
  */
 FUNCTION lantern_node_step
-    ENTER 288
+    ENTER (NODE_FORK_LOCALS + 288)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, (L + 16)(%rsp)
@@ -13483,7 +13452,52 @@ FUNCTION lantern_node_step
     xor     %r9d, %r9d
     call    lantern_node_work
 790:
-    call    lantern_node_custody_due                # validator custody's check, each store epoch
+    /* Validator custody at most once per store epoch from Fulu. */
+    mov     %rbp, %rdi
+    NODE_CURRENT_SLOT (L + 240)
+    mov     %rax, %rdi
+    lea     Node_config(%rbx), %rsi
+    NODE_FORK (L + 288)
+    cmp     $FORK_FULU, %rax
+    jb      791f
+    mov     (L + 240)(%rsp), %rax
+    xor     %edx, %edx
+    mov     $SLOTS_PER_EPOCH, %ecx
+    div     %rcx
+    inc     %rax
+    cmp     Node_custody_epoch(%rbx), %rax
+    jbe     791f
+    mov     (Node_proposers + 8)(%rbx), %rcx
+    test    %rcx, %rcx
+    jz      791f
+    mov     Node_proposers(%rbx), %rdi
+    lea     NodeProposer_until_epoch(%rbx,%rdi), %rdi
+    mov     %rax, (L + 240)(%rsp)
+    mov     %rcx, (L + 248)(%rsp)
+    movq    $NodeProposer__mem, (L + 256)(%rsp)
+    lea     (L + 240)(%rsp), %rsi
+    lea     (L + 264)(%rsp), %rdx
+    call    lantern_node_custody_due
+    test    %rax, %rax
+    jnz     791f
+    cmpq    $-1, (L + 264)(%rsp)
+    je      791f
+    lea     (Store_finalized_checkpoint + 8)(%rbp), %rdi
+    call    lantern_node_find_block
+    cmp     $-1, %rax
+    je      791f
+    mov     NodeBlock_state_id(%rdx), %rsi
+    test    %rsi, %rsi
+    jz      791f
+    mov     (L + 240)(%rsp), %rax
+    mov     %rax, Node_custody_epoch(%rbx)
+    mov     $NODE_WORK_CUSTODY, %edi
+    xor     %edx, %edx
+    xor     %ecx, %ecx
+    xor     %r8d, %r8d
+    xor     %r9d, %r9d
+    call    lantern_node_work
+791:
     call    lantern_node_engine_next
     call    lantern_node_shed                       # the post-states the node can rebuild go
     call    lantern_node_gossip_shed                # the proposer states of gossip no work uses go
@@ -13651,12 +13665,12 @@ FUNCTION lantern_node_step
     mov     (L + 80)(%rsp), %rax
     mov     %rax, NodeStepResult_wakeup(%rdi)
     xor     %eax, %eax
-    LEAVE 288
+    LEAVE (NODE_FORK_LOCALS + 288)
 14: mov     (L + 8)(%rsp), %rcx             # a status before any change
     mov     %rcx, (%r14)
-    LEAVE 288
+    LEAVE (NODE_FORK_LOCALS + 288)
 7:  mov     $LANTERN_INVALID_EVENT, %eax
-    LEAVE 288
+    LEAVE (NODE_FORK_LOCALS + 288)
 81: mov     $NODE_SHORT_ACTIONS, %ecx       # the buffer with too little room
     jmp     84f
 85: mov     $NodeRoom_blocks, %ecx          # a part of the node: the NodeRoom field of its capacity
@@ -13688,7 +13702,7 @@ FUNCTION lantern_node_step
 84: mov     S7(%rsp), %rdx
     mov     %rcx, NodeStepResult_short(%rdx)
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 288
+    LEAVE (NODE_FORK_LOCALS + 288)
 END_FUNCTION lantern_node_step
 
 /*

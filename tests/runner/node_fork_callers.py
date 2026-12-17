@@ -26,7 +26,7 @@ CALLERS = {
     "lantern_node_status_bytes": (1, (128, 200), (192, 224), (80, 208)),
     "lantern_node_attnets": (1, (112, 184), (176, 208), (80, 208)),
     "lantern_node_reconstruct_due": (1, (48, 184), (112, 208), (16, 208)),
-    "lantern_node_custody_due": (1, (80, 152), (144, 176), (48, 176)),
+    "lantern_node_step": (1, (320, 392), (352, 384), (272, 400)),
     "lantern_node_subscribe": (3, (112, 184), (176, 208), (80, 208)),
     "lantern_node_message": (2, (144, 216), (224, 256), (112, 240)),
     "lantern_node_message_run": (2, (80, 152), (144, 176), (48, 176)),

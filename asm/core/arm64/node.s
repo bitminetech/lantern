@@ -9645,47 +9645,25 @@ FUNCTION lantern_node_reconstruct
     LEAVE 64
 END_FUNCTION lantern_node_reconstruct
 
-/*
- * Validator custody (node.md), from fulu: once each store epoch, with a NodeProposer entry
- * whose until_epoch is above the store's epoch and F's post-state held, a NODE_WORK_CUSTODY of it.
- * x21 the epoch, x22 the epoch + 1.
- */
+/* First preparation whose exclusive expiry reaches the one-based epoch. */
 LOCAL_FUNCTION lantern_node_custody_due
-    ENTER (NODE_FORK_LOCALS + 0 + NODE_CURRENT_SLOT_BYTES)
-    mov     x0, x20
-    NODE_CURRENT_SLOT (L + 0)
-    mov     x9, #SLOTS_PER_EPOCH
-    udiv    x21, x0, x9
-    add     x1, x19, #Node_config
-    NODE_FORK (L + (0 + NODE_CURRENT_SLOT_BYTES))
-    cmp     x0, #FORK_FULU
-    b.lo    9f
-    add     x22, x21, #1
-    LDQ     x9, x19, Node_custody_epoch
-    cmp     x22, x9
-    b.ls    9f
-    PART    x9, x10, x19, Node_proposers    /* a live preparation */
-1:  cbz     x10, 9f
-    ldr     x11, [x9, #NodeProposer_until_epoch]
-    cmp     x11, x21
-    b.hi    2f
-    add     x9, x9, #NodeProposer__mem
-    sub     x10, x10, #1
+    UNWIND_END_PROLOGUE
+    mov     x9, #0
+1:  ldr     x10, [x1, #8]
+    cmp     x9, x10
+    b.hs    2f
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    cmp     x10, x11
+    b.hs    3f
+    ldr     x10, [x1, #16]
+    add     x0, x0, x10
+    add     x9, x9, #1
     b       1b
-2:  add     x0, x20, #(Store_finalized_checkpoint + 8)
-    bl      lantern_node_find_block
-    cmn     x0, #1
-    b.eq    9f
-    ldr     x1, [x1, #NodeBlock_state_id]
-    cbz     x1, 9f
-    STQ     x22, x19, Node_custody_epoch
-    mov     x0, #NODE_WORK_CUSTODY
-    mov     x2, #0
-    mov     x3, #0
-    mov     x4, #0
-    mov     x5, #0
-    bl      lantern_node_work
-9:  LEAVE (NODE_FORK_LOCALS + 0 + NODE_CURRENT_SLOT_BYTES)
+2:  mov     x9, #-1
+3:  str     x9, [x2]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_custody_due
 
 /*
@@ -12546,7 +12524,7 @@ END_FUNCTION lantern_node_block_entry
  * L+144 the POW_BLOCK events, L+192 the publishes of the pool POSTs, L+200 the records of local messages.
  */
 FUNCTION lantern_node_step
-    ENTER 256
+    ENTER (NODE_FORK_LOCALS + 256)
     mov     x19, x0
     mov     x20, x1
     stp     x2, x3, [sp, #(L + 16)]
@@ -13294,7 +13272,49 @@ FUNCTION lantern_node_step
     mov     x5, #0
     bl      lantern_node_work
 790:
-    bl      lantern_node_custody_due                /* validator custody's check, each store epoch */
+    /* Validator custody at most once per store epoch from Fulu. */
+    mov     x0, x20
+    NODE_CURRENT_SLOT (L + 208)
+    add     x1, x19, #Node_config
+    NODE_FORK (L + 256)
+    cmp     x0, #FORK_FULU
+    b.lo    791f
+    ldr     x9, [sp, #(L + 208)]
+    mov     x10, #SLOTS_PER_EPOCH
+    udiv    x9, x9, x10
+    add     x9, x9, #1
+    LDQ     x10, x19, Node_custody_epoch
+    cmp     x9, x10
+    b.ls    791f
+    str     x9, [sp, #(L + 208)]
+    PART    x9, x10, x19, Node_proposers
+    cbz     x10, 791f
+    add     x0, x9, #NodeProposer_until_epoch
+    str     x10, [sp, #(L + 216)]
+    mov     x9, #NodeProposer__mem
+    str     x9, [sp, #(L + 224)]
+    add     x1, sp, #(L + 208)
+    add     x2, sp, #(L + 232)
+    bl      lantern_node_custody_due
+    cbnz    x0, 791f
+    ldr     x9, [sp, #(L + 232)]
+    cmn     x9, #1
+    b.eq    791f
+    add     x0, x20, #(Store_finalized_checkpoint + 8)
+    bl      lantern_node_find_block
+    cmn     x0, #1
+    b.eq    791f
+    ldr     x1, [x1, #NodeBlock_state_id]
+    cbz     x1, 791f
+    ldr     x9, [sp, #(L + 208)]
+    STQ     x9, x19, Node_custody_epoch
+    mov     x0, #NODE_WORK_CUSTODY
+    mov     x2, #0
+    mov     x3, #0
+    mov     x4, #0
+    mov     x5, #0
+    bl      lantern_node_work
+791:
     bl      lantern_node_engine_next
     bl      lantern_node_shed                       /* the post-states the node can rebuild go */
     bl      lantern_node_gossip_shed                /* the proposer states of gossip no work uses go */
@@ -13470,12 +13490,12 @@ FUNCTION lantern_node_step
     ldr     x9, [sp, #(L + 80)]
     stp     x26, x9, [x25]
     mov     x0, #LANTERN_OK
-    LEAVE 256
+    LEAVE (NODE_FORK_LOCALS + 256)
 14: ldr     x9, [sp, #(L + 8)]              /* a status before any change */
     str     x9, [x23]
-    LEAVE 256
+    LEAVE (NODE_FORK_LOCALS + 256)
 7:  mov     x0, #LANTERN_INVALID_EVENT
-    LEAVE 256
+    LEAVE (NODE_FORK_LOCALS + 256)
 81: mov     x9, #NODE_SHORT_ACTIONS         /* the buffer with too little room */
     b       84f
 85: mov     x10, #NodeRoom_blocks           /* a part of the node: the NodeRoom field of its capacity */
@@ -13505,7 +13525,7 @@ FUNCTION lantern_node_step
 83: mov     x9, #NODE_SHORT_SCRATCH
 84: str     x9, [x25, #NodeStepResult_short]
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 256
+    LEAVE (NODE_FORK_LOCALS + 256)
 END_FUNCTION lantern_node_step
 
 /*

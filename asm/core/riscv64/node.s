@@ -9989,45 +9989,35 @@ FUNCTION lantern_node_reconstruct
     LEAVE 64
 END_FUNCTION lantern_node_reconstruct
 
-/*
- * Validator custody (node.md), from fulu: once each store epoch, with a NodeProposer entry whose
- * until_epoch is above the store's epoch and F's post-state held, a NODE_WORK_CUSTODY of it. s3
- * the epoch, s4 the epoch + 1.
- */
+/* First preparation whose exclusive expiry reaches the one-based epoch. */
 LOCAL_FUNCTION lantern_node_custody_due
-    ENTER (NODE_FORK_LOCALS + 0 + NODE_CURRENT_SLOT_BYTES)
-    mv      a0, s2
-    NODE_CURRENT_SLOT (L + 0)
-    li      t0, SLOTS_PER_EPOCH
-    divu    s3, a0, t0
-    addi    s4, s3, 1
-    addi    a1, s1, Node_config
-    NODE_FORK (L + (0 + NODE_CURRENT_SLOT_BYTES))
-    li      t0, FORK_FULU
-    bltu    a0, t0, 9f
-    LDQ     t0, s1, Node_custody_epoch
-    bleu    s4, t0, 9f
-    PART    t0, t1, s1, Node_proposers      # a live preparation
-1:  beqz    t1, 9f
-    ld      t2, NodeProposer_until_epoch(t0)
-    bgtu    t2, s3, 2f
-    addi    t0, t0, NodeProposer__mem
-    addi    t1, t1, -1
-    j       1b
-2:  addi    a0, s2, Store_finalized_checkpoint + 8
-    call    lantern_node_find_block
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    li      t0, 0
+1:  ld      t1, 8(a1)
+    bltu    t0, t1, 2f
     li      t0, -1
-    beq     a0, t0, 9f
-    ld      a1, NodeBlock_state_id(a1)
-    beqz    a1, 9f
-    STQ     s4, s1, Node_custody_epoch
-    li      a0, NODE_WORK_CUSTODY
-    li      a2, 0
-    li      a3, 0
-    li      a4, 0
-    li      a5, 0
-    call    lantern_node_work
-9:  LEAVE (NODE_FORK_LOCALS + 0 + NODE_CURRENT_SLOT_BYTES)
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    bltu    t1, t2, 3f
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+3:  ld      t1, 16(a1)
+    add     a0, a0, t1
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_node_custody_due
 
 /*
@@ -12975,7 +12965,7 @@ END_FUNCTION lantern_node_block_entry
  * L+144 the POW_BLOCK events, L+200 the publishes of the pool POSTs, L+208 the records of local messages.
  */
 FUNCTION lantern_node_step
-    ENTER 272
+    ENTER (NODE_FORK_LOCALS + 272)
     mv      s1, a0
     mv      s2, a1
     sd      a2, (L + 16)(sp)
@@ -13737,7 +13727,48 @@ FUNCTION lantern_node_step
     li      a5, 0
     call    lantern_node_work
 790:
-    call    lantern_node_custody_due                # validator custody's check, each store epoch
+    /* Validator custody at most once per store epoch from Fulu. */
+    mv      a0, s2
+    NODE_CURRENT_SLOT (L + 224)
+    addi    a1, s1, Node_config
+    NODE_FORK (L + 272)
+    li      t0, FORK_FULU
+    bltu    a0, t0, 791f
+    ld      t0, (L + 224)(sp)
+    li      t1, SLOTS_PER_EPOCH
+    divu    t0, t0, t1
+    addi    t0, t0, 1
+    LDQ     t1, s1, Node_custody_epoch
+    bleu    t0, t1, 791f
+    sd      t0, (L + 224)(sp)
+    PART    t0, t1, s1, Node_proposers
+    beqz    t1, 791f
+    addi    a0, t0, NodeProposer_until_epoch
+    sd      t1, (L + 232)(sp)
+    li      t0, NodeProposer__mem
+    sd      t0, (L + 240)(sp)
+    addi    a1, sp, (L + 224)
+    addi    a2, sp, (L + 248)
+    call    lantern_node_custody_due
+    bnez    a0, 791f
+    ld      t0, (L + 248)(sp)
+    li      t1, -1
+    beq     t0, t1, 791f
+    addi    a0, s2, Store_finalized_checkpoint + 8
+    call    lantern_node_find_block
+    li      t0, -1
+    beq     a0, t0, 791f
+    ld      a1, NodeBlock_state_id(a1)
+    beqz    a1, 791f
+    ld      t0, (L + 224)(sp)
+    STQ     t0, s1, Node_custody_epoch
+    li      a0, NODE_WORK_CUSTODY
+    li      a2, 0
+    li      a3, 0
+    li      a4, 0
+    li      a5, 0
+    call    lantern_node_work
+791:
     call    lantern_node_engine_next
     call    lantern_node_shed                       # the post-states the node can rebuild go
     call    lantern_node_gossip_shed                # the proposer states of gossip no work uses go
@@ -13922,12 +13953,12 @@ FUNCTION lantern_node_step
     ld      t0, (L + 80)(sp)
     sd      t0, NodeStepResult_wakeup(s7)
     li      a0, LANTERN_OK
-    LEAVE 272
+    LEAVE (NODE_FORK_LOCALS + 272)
 14: ld      t0, (L + 8)(sp)                 # a status before any change
     sd      t0, 0(s5)
-    LEAVE 272
+    LEAVE (NODE_FORK_LOCALS + 272)
 7:  li      a0, LANTERN_INVALID_EVENT
-    LEAVE 272
+    LEAVE (NODE_FORK_LOCALS + 272)
 81: li      t0, NODE_SHORT_ACTIONS          # the buffer with too little room
     j       84f
 85: li      t0, NodeRoom_blocks             # a part of the node: the NodeRoom field of its capacity
@@ -13957,7 +13988,7 @@ FUNCTION lantern_node_step
 83: li      t0, NODE_SHORT_SCRATCH
 84: sd      t0, NodeStepResult_short(s7)
 8:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 272
+    LEAVE (NODE_FORK_LOCALS + 272)
 END_FUNCTION lantern_node_step
 
 /*

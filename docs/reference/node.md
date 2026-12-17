@@ -102,7 +102,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_columns_held`](#function-lantern_node_columns_held): whether the node holds every column it samples of a root.
 - [`lantern_node_cross`](#function-lantern_node_cross): brings a state copy across the fork boundaries up to a slot's fork.
 - [`lantern_node_custody_columns`](#function-lantern_node_custody_columns): the columns of a node's custody groups, as bits.
-- [`lantern_node_custody_due`](#function-lantern_node_custody_due): queues the validator custody work of the store's epoch.
+- [`lantern_node_custody_due`](#function-lantern_node_custody_due): finds the first live proposer preparation for validator custody.
 - [`lantern_node_db_append`](#function-lantern_node_db_append): queues a DB_APPEND action.
 - [`lantern_node_db_block`](#function-lantern_node_db_block): the NODE_DB_REF of a slot's block in the Db.
 - [`lantern_node_db_envelope`](#function-lantern_node_db_envelope): the NODE_DB_REF of a slot's envelope in the Db.
@@ -538,6 +538,8 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 
 ### Function does
 
+- From Fulu, when the store epoch plus one exceeds `custody_epoch`, use [lantern_node_custody_due](#function-lantern_node_custody_due) on the proposer expiries. On a match with a held finalized post-state, publish the marker in `custody_epoch` and submit `NODE_WORK_CUSTODY` for that state.
+
 - After the head update, when both `NODE_FLAG_ENGINE` and `NODE_FLAG_ETH1` are set, pass the store slot and last check marker to [lantern_node_eth1_check_due](#function-lantern_node_eth1_check_due). On success with a nonzero result, find the head. Only when its post-state ID is nonzero, publish that marker to `eth1_check_epoch` and queue `NODE_WORK_ETH1_CHECK` with that ID.
 
 - Room: `actions` has the event bytes + 512 per event + `NODE_ACT_WORK_SIZE` per vote of each `NODE_EV_WORK_DONE` of a valid `NODE_WORK_IMPORT_BLOCK` (its `NodeEvent_index` + `NodeEvent_root` counts) + 384 per known block + 160 per `NodeBlob` entry + 32 per `NodeCheckpoint` entry + 2048 bytes free (the crossing of a fork boundary takes 208), with an engine_getPayload in flight the bytes `engine_in` holds + 1072 more (the `NODE_ACT_BYTES_PUT` of its result), with `eth1_state` 1 the bytes of an `Eth1Snapshot` of the follower + 2048 more (the snapshot and the eth1 call), and `LIBP2P_ACTIONS_MIN` + 40 more with `p2p`; with `p2p`, `p2p_out` has room for the libp2p events of the `NODE_EV_P2P` events, and `scratch` holds as many bytes again and `LIBP2P_SCRATCH_SIZE`; the blocks part has an entry free per `NODE_EV_BLOCK` and per `NODE_EV_WORK_DONE` of `NODE_WORK_GOSSIP` or `NODE_WORK_PUBLISH_CHECK`, and `NODE_SYNC_BATCH` more with `p2p`; the blobs part has an entry free per `NODE_EV_WORK_DONE` of `NODE_WORK_GOSSIP` or `NODE_WORK_PUBLISH_SIDECAR`, and with `p2p` `NODE_SYNC_BATCH` times the largest of `MAX_BLOBS_PER_BLOCK`, `MAX_BLOBS_PER_BLOCK_ELECTRA` and the count of `columns` more; the checkpoints part has 2 free per `NODE_EV_WORK_DONE`, and 2; the pow blocks part has an entry free per `NODE_EV_POW_BLOCK`; `engine_in` has room for the bytes of the `NODE_EV_ENGINE` events; `scratch` has `LANTERN_SCRATCH_FIXED` + 64 + 16 bytes per store node + 8 per `NodeBlock` entry, and `DISCV5_ENR_SIZE` + `DISCV5_ENR_SCRATCH` more with a `NODE_EV_ENR`, and `NODE_API_SCRATCH` (8192) + 4 bytes per byte of the `query` and 16 per byte of the `body` of the largest request more with a `NODE_EV_API`; `actions` has 2048 more, and 16 per byte of its `body`, per `NODE_EV_API`; the api part has an entry free per `NODE_EV_API`; `scratch` has `NODE_API_SCRATCH` more, and `actions` 2048 more, per `NODE_EV_WORK_DONE` of `NODE_WORK_API_LOOKUP`; `actions` has 1024 more per event for each `NodeApi` entry of eventstream, and 2 times `NODE_ACT_WORK_SIZE` more, and `NODE_ACT_WORK_SIZE` more for each pool entry; per `NODE_EV_WORK_DONE` of `NODE_WORK_API_SUBMIT`, `NODE_WORK_PUBLISH_CHECK` or `NODE_WORK_PUBLISH_SIDECAR`, `actions` has 2048 more and, of `LANTERN_VALID`, its bytes once more and `NODE_ACT_WORK_SIZE` more per valid payload attestation message, and the api part an entry free; with `NODE_FLAG_SUBSCRIBED` and `p2p`, `p2p_out` has room for 2 times its bytes and 512 more per operation, and `scratch` the largest of `SNAPPY_SCRATCH_COMPRESS` + 192 + its bytes more; per such `NODE_WORK_API_SUBMIT` of `LANTERN_VALID` of publishExecutionPayloadBid or submitProposerPreferences, `actions` has 4096 more and `NODE_ACT_WORK_SIZE` + 64 more per record, and the messages part an entry free per record; per `NODE_EV_WORK_DONE` of a `NODE_WORK_GOSSIP` of a local message, `actions` has 2048 more, and of `LANTERN_VALID` its ByteList at `NodeEvent_chunk` is inside the event, and with `NODE_FLAG_SUBSCRIBED` and `p2p` `p2p_out` has room for 2 times its bytes and 512 more and `scratch` the largest of `SNAPPY_SCRATCH_COMPRESS` + 192 + its bytes more; the pool part asks for no room: a full pool keeps no more operations, and those still go out.
@@ -906,7 +908,7 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 
 ### Limits
 
-- Stack of its own: 384 bytes on x86-64 (return address included), 352 bytes on ARM64, 368 bytes on RISC-V.
+- Stack of its own: 400 bytes on x86-64 (return address included), 384 bytes on ARM64, 400 bytes on RISC-V.
 
 ### ABI
 
@@ -5652,32 +5654,59 @@ lantern_node_custody_columns(node_id, groups, config, out) -> status
 
 ## Function `lantern_node_custody_due`
 
-Queues the validator custody work of the store's epoch.
+Finds the first live proposer preparation for validator custody.
 
 ### Signature
 
 ```
-lantern_node_custody_due()
+lantern_node_custody_due(table, query, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `table` | input | First `until_epoch` word of a strided set of expiry epochs |
+| `query` | input | One-based epoch marker, entry count and byte stride as three little-endian u64 words |
+| `out` | output | One little-endian u64 index |
+
+### Returns
+
+- Returns `OK` (0) for both a match and a miss.
+
+### Caller must
+
+- Supply aligned, public inputs and a disjoint, exclusively writable output for the call. Align all pointers and the stride to 8 bytes.
+- Lend a readable 24-byte query. Supply the count and stride from the table owner. For positive count, supply a stride of at least 8 and a readable table spanning (count − 1) × stride + 8 bytes. Zero count requires no table bytes.
+- For custody use the store epoch plus one as the marker and the 136-byte `NodeProposer` stride.
 
 ### Function does
 
-- From fulu, once each store epoch: with a NodeProposer entry whose until_epoch is above the store's epoch and F's post-state held, a NODE_WORK_CUSTODY of it (node.md, validator custody).
+- Write the first zero-based index with expiry at least the marker, or 2^64 − 1 if none exists. The comparison is unsigned and includes equality.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the old output, changes the table or query, calls another function or retains a pointer.
+
+### Effects
+
+- Writes the index word. No OS effects.
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- At most count row reads. Uses 8 stack bytes on x86-64 including the return address and none on ARM64 or RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_custody_due`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- L0, local to the core object. The section 6 argument order is `table`, `query`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodeCustodyDue.ref` searches ETHLIB little-endian words. The theorem `live` equates the marker test with strict expiry for ETHLIB epochs.
+
+### Proofs
+
+- `Lantern.<ISA>.lantern_node_custody_due.equal` covers the expiry search. The linked checks also bind the slot, fork, search, finalized block lookup and work call sites in the step function.
 
 ## Function `lantern_node_db_append`
 
