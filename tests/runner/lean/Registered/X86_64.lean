@@ -500,6 +500,8 @@ import Registered.X86_64.lantern_app_met_close.Statement
 import Registered.X86_64.lantern_app_met_close.Axioms
 import Registered.X86_64.lantern_app_api_close.Statement
 import Registered.X86_64.lantern_app_api_close.Axioms
+import Registered.X86_64.lantern_node_db_envelope_put.Statement
+import Registered.X86_64.lantern_node_db_envelope_put.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

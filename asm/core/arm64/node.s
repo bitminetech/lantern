@@ -4130,6 +4130,23 @@ LOCAL_FUNCTION lantern_node_drop_sidecars
 9:  LEAVE (16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_drop_sidecars
 
+/* Preserve the entry's root pointer across selection. Deliver only
+ * an eligible record to the ordinary database writer. */
+.macro NODE_ARCHIVE_ENVELOPE
+    str     x0, [sp, #(L + 32)]
+    add     x2, sp, #L
+    bl      lantern_node_db_envelope_put
+    cbnz    x0, 773f
+    ldr     x0, [sp, #L]
+    cbz     x0, 773f
+    ldr     x1, [sp, #(L + 8)]
+    ldr     x2, [sp, #(L + 16)]
+    ldr     x3, [sp, #(L + 24)]
+    ldr     x4, [sp, #(L + 32)]
+    bl      lantern_node_db_put
+773:
+.endm
+
 /*
  * With NODE_FLAG_DB, the canonical blocks from db_next_slot to the finalized block x0 and
  * their sidecars go to the Db, in slot order: a record of each in the index and in a DB_APPEND
@@ -4186,7 +4203,7 @@ LOCAL_FUNCTION lantern_node_archive
     b.hs    5f
     mov     x0, x1
     mov     x1, x26
-    bl      lantern_node_db_envelope_put
+    NODE_ARCHIVE_ENVELOPE
 5:  cbz     x25, 99f                        /* then from the lowest slot */
     sub     x25, x25, #1
     ldr     x26, [x22, x25, lsl #3]
@@ -4212,7 +4229,7 @@ LOCAL_FUNCTION lantern_node_archive
     sub     x9, x25, #1
     ldr     x1, [x22, x9, lsl #3]
     mov     x0, x26
-    bl      lantern_node_db_envelope_put
+    NODE_ARCHIVE_ENVELOPE
 42: mov     x0, x26                         /* each sidecar the node holds, by index */
     mov     x1, #0
     bl      lantern_node_db_sidecars
@@ -4367,26 +4384,44 @@ LOCAL_FUNCTION lantern_node_db_put
 9:  LEAVE 112
 END_FUNCTION lantern_node_db_put
 
-/*
- * Gloas: the envelope of the NodeBlock entry x0 to the Db, when it is NODE_ENVELOPE_IMPORTED and
- * the block x1 builds on its payload (x1's parent_block_hash is x0's block_hash): lantern_node_db_put
- * of DB_ENVELOPE. A record the Db refuses is not written.
- */
+/* Two public NodeBlock entries and a four-word output.
+ * Kind zero skips the write. Otherwise the remaining fields carry
+ * the envelope ID, byte length and block slot. */
+.if NODE_ENVELOPE_IMPORTED != DB_ENVELOPE
+.error "envelope status and database record kind differ"
+.endif
 LOCAL_FUNCTION lantern_node_db_envelope_put
-    FRAME 0
+    UNWIND_END_PROLOGUE
     ldr     x9, [x0, #NodeBlock_envelope_status]
-    cmp     x9, #NODE_ENVELOPE_IMPORTED
-    b.ne    9f
-    add     x9, x1, #NodeBlock_parent_block_hash
-    add     x14, x0, #NodeBlock_block_hash
-    NE32    x9, x14, 9f
-    mov     x4, x0
-    mov     x0, #DB_ENVELOPE
-    ldr     x1, [x4, #NodeBlock_envelope_id]
-    ldr     x2, [x4, #NodeBlock_envelope_length]
-    ldr     x3, [x4, #NodeBlock_slot]
-    bl      lantern_node_db_put
-9:  UNFRAME 0
+    mov     x12, #NODE_ENVELOPE_IMPORTED
+    eor     x9, x9, x12
+    ldr     x10, [x0, #(NodeBlock_block_hash + 0)]
+    ldr     x11, [x1, #(NodeBlock_parent_block_hash + 0)]
+    eor     x10, x10, x11
+    orr     x9, x9, x10
+    ldr     x10, [x0, #(NodeBlock_block_hash + 8)]
+    ldr     x11, [x1, #(NodeBlock_parent_block_hash + 8)]
+    eor     x10, x10, x11
+    orr     x9, x9, x10
+    ldr     x10, [x0, #(NodeBlock_block_hash + 16)]
+    ldr     x11, [x1, #(NodeBlock_parent_block_hash + 16)]
+    eor     x10, x10, x11
+    orr     x9, x9, x10
+    ldr     x10, [x0, #(NodeBlock_block_hash + 24)]
+    ldr     x11, [x1, #(NodeBlock_parent_block_hash + 24)]
+    eor     x10, x10, x11
+    orr     x9, x9, x10
+    cmp     x9, #0
+    csel    x12, x12, xzr, eq
+    ldr     x9, [x0, #NodeBlock_envelope_id]
+    ldr     x10, [x0, #NodeBlock_envelope_length]
+    ldr     x11, [x0, #NodeBlock_slot]
+    str     x12, [x2]
+    str     x9, [x2, #8]
+    str     x10, [x2, #16]
+    str     x11, [x2, #24]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_db_envelope_put
 
 /*

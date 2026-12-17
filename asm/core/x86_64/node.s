@@ -4612,6 +4612,25 @@ LOCAL_FUNCTION lantern_node_drop_sidecars
 9:  LEAVE (16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_drop_sidecars
 
+/* Preserve the entry's root pointer across selection. Deliver only
+ * an eligible record to the ordinary database writer. */
+.macro NODE_ARCHIVE_ENVELOPE
+    mov     %rdi, (L + 32)(%rsp)
+    lea     L(%rsp), %rdx
+    call    lantern_node_db_envelope_put
+    test    %rax, %rax
+    jnz     773f
+    mov     L(%rsp), %rdi
+    test    %rdi, %rdi
+    jz      773f
+    mov     (L + 8)(%rsp), %rsi
+    mov     (L + 16)(%rsp), %rdx
+    mov     (L + 24)(%rsp), %rcx
+    mov     (L + 32)(%rsp), %r8
+    call    lantern_node_db_put
+773:
+.endm
+
 /*
  * With NODE_FLAG_DB, the canonical blocks from db_next_slot to the finalized block rdi and their
  * sidecars go to the Db, in slot order: a record of each in the index and in a DB_APPEND action,
@@ -4665,7 +4684,7 @@ LOCAL_FUNCTION lantern_node_archive
     jae     5f
     mov     %rdx, %rdi
     mov     S8(%rsp), %rsi
-    call    lantern_node_db_envelope_put
+    NODE_ARCHIVE_ENVELOPE
 5:  mov     S7(%rsp), %rax                  # then from the lowest slot
     test    %rax, %rax
     jz      99f
@@ -4697,7 +4716,7 @@ LOCAL_FUNCTION lantern_node_archive
     jz      42f
     mov     -8(%r13,%rax,8), %rsi
     mov     S8(%rsp), %rdi
-    call    lantern_node_db_envelope_put
+    NODE_ARCHIVE_ENVELOPE
 42: mov     S8(%rsp), %rdi                  # each sidecar the node holds, by index
     xor     %esi, %esi
     call    lantern_node_db_sidecars
@@ -4873,25 +4892,45 @@ LOCAL_FUNCTION lantern_node_db_put
 9:  LEAVE 112
 END_FUNCTION lantern_node_db_put
 
-/*
- * Gloas: the envelope of the NodeBlock entry rdi to the Db, when it is NODE_ENVELOPE_IMPORTED and
- * the block rsi builds on its payload (rsi's parent_block_hash is rdi's block_hash): lantern_node_db_put
- * of DB_ENVELOPE. A record the Db refuses is not written.
- */
+/* Two public NodeBlock entries and a four-word output.
+ * Kind zero skips the write. Otherwise the remaining fields carry
+ * the envelope ID, byte length and block slot. */
+.if NODE_ENVELOPE_IMPORTED != DB_ENVELOPE
+.error "envelope status and database record kind differ"
+.endif
 LOCAL_FUNCTION lantern_node_db_envelope_put
-    FRAME 0
-    cmpq    $NODE_ENVELOPE_IMPORTED, NodeBlock_envelope_status(%rdi)
-    jne     9f
-    lea     NodeBlock_parent_block_hash(%rsi), %rax
-    lea     NodeBlock_block_hash(%rdi), %rcx
-    NE32    %rax, %rcx, 9f
-    mov     %rdi, %r8
-    mov     $DB_ENVELOPE, %edi
-    mov     NodeBlock_envelope_id(%r8), %rsi
-    mov     NodeBlock_envelope_length(%r8), %rdx
-    mov     NodeBlock_slot(%r8), %rcx
-    call    lantern_node_db_put
-9:  UNFRAME 0
+    UNWIND_END_PROLOGUE
+    mov     NodeBlock_envelope_status(%rdi), %rax
+    mov     $NODE_ENVELOPE_IMPORTED, %r8d
+    xor     %r8, %rax
+    mov     (NodeBlock_block_hash + 0)(%rdi), %rcx
+    mov     (NodeBlock_parent_block_hash + 0)(%rsi), %r9
+    xor     %r9, %rcx
+    or      %rcx, %rax
+    mov     (NodeBlock_block_hash + 8)(%rdi), %rcx
+    mov     (NodeBlock_parent_block_hash + 8)(%rsi), %r9
+    xor     %r9, %rcx
+    or      %rcx, %rax
+    mov     (NodeBlock_block_hash + 16)(%rdi), %rcx
+    mov     (NodeBlock_parent_block_hash + 16)(%rsi), %r9
+    xor     %r9, %rcx
+    or      %rcx, %rax
+    mov     (NodeBlock_block_hash + 24)(%rdi), %rcx
+    mov     (NodeBlock_parent_block_hash + 24)(%rsi), %r9
+    xor     %r9, %rcx
+    or      %rcx, %rax
+    xor     %r9d, %r9d
+    test    %rax, %rax
+    cmovne  %r9, %r8
+    mov     NodeBlock_envelope_id(%rdi), %rax
+    mov     NodeBlock_envelope_length(%rdi), %rcx
+    mov     NodeBlock_slot(%rdi), %r9
+    mov     %r8, (%rdx)
+    mov     %rax, 8(%rdx)
+    mov     %rcx, 16(%rdx)
+    mov     %r9, 24(%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_db_envelope_put
 
 /*

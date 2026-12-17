@@ -106,7 +106,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_db_append`](#function-lantern_node_db_append): queues a DB_APPEND action.
 - [`lantern_node_db_block`](#function-lantern_node_db_block): the NODE_DB_REF of a slot's block in the Db.
 - [`lantern_node_db_envelope`](#function-lantern_node_db_envelope): the NODE_DB_REF of a slot's envelope in the Db.
-- [`lantern_node_db_envelope_put`](#function-lantern_node_db_envelope_put): moves a block's envelope to the Db when the chain builds on its payload.
+- [`lantern_node_db_envelope_put`](#function-lantern_node_db_envelope_put): prepares an envelope record when the chain builds on the payload.
 - [`lantern_node_db_put`](#function-lantern_node_db_put): a block or envelope record at the end of the block segment of its slot.
 - [`lantern_node_db_sidecar`](#function-lantern_node_db_sidecar): the NODE_DB_REF of a sidecar of a slot in the Db.
 - [`lantern_node_db_sidecars`](#function-lantern_node_db_sidecars): moves the valid sidecars of a block to the Db.
@@ -4514,7 +4514,7 @@ lantern_node_archive(block)
 - When freeing an envelope, pass its ID, status and length as a single descriptor to [lantern_node_free_envelope](#function-lantern_node_free_envelope). Check status before reading the released ID. Hand a nonzero ID directly to lantern_node_ids for BYTES_FREE.
 
 - With `NODE_FLAG_DB`: the canonical blocks from `db_next_slot` to the finalized block and their sidecars go to the Db in slot order: a record of each in the index and in a DB_APPEND action, then their bytes and entries go.
-- Gloas: first the envelope of the parent of the chain's lowest block (the former finalized block); then the envelope of each block after its record, when the next block builds on its payload (lantern_node_db_envelope_put).
+- Gloas: first the envelope of the parent of the chain's lowest block (the former finalized block); then the envelope of each block after its record, when the next block builds on its payload. At both sites pass the two rows and a separate 32-byte stack record to [lantern_node_db_envelope_put](#function-lantern_node_db_envelope_put). Only on success with a nonzero kind pass the record fields and the block root to [lantern_node_db_put](#function-lantern_node_db_put). If the database refuses an envelope, skip that record.
 - Keeps the finalized block's entry and envelope, and the bytes and envelopes a stream sends.
 - A block record the Db refuses stops the archive until a later prune.
 
@@ -5735,42 +5735,56 @@ lantern_node_db_envelope(db, slot, out) -> status
 
 ## Function `lantern_node_db_envelope_put`
 
-Moves a block's envelope to the Db when the chain builds on its payload.
+Prepare the envelope record for a block whose child builds on its execution payload.
 
 ### Signature
 
 ```
-lantern_node_db_envelope_put(entry, child)
+lantern_node_db_envelope_put(view, child, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `entry` | input | the `NodeBlock` entry |
-| `child` | input | the `NodeBlock` entry of the next block of the chain |
+| `view` | input | pointer to the 248-byte `NodeBlock` row for the block |
+| `child` | input | pointer to the 248-byte `NodeBlock` row for its successor |
+| `out` | output | pointer to four u64 words for kind, envelope ID, byte length and slot |
+
+### Returns
+
+- `LANTERN_OK` on every admitted call.
+
+### Caller must
+
+- Supply 8-byte aligned, nonwrapping extents. Keep both input rows readable and stable. Hold the complete 32-byte output exclusively and separate from the inputs, code and return address. All fields are public.
+- Check status and the returned kind before submitting the record. Supply the root from the same block row.
 
 ### Function does
 
-- Gloas: when the envelope of `entry` is `NODE_ENVELOPE_IMPORTED` and the `parent_block_hash` of `child` is the `block_hash` of `entry`: lantern_node_db_put of a `DB_ENVELOPE` record of the envelope's bytes, the block's slot and root.
-- A record the Db refuses is not written.
+- Write `DB_ENVELOPE` (6) when the envelope status is `NODE_ENVELOPE_IMPORTED` (6) and the full 32-byte block hash equals the child's parent block hash. Write zero for the kind otherwise.
+- In both cases copy the envelope ID, length and block slot from byte offsets 216, 232 and 64 into output words 1 through 3.
 
 ### Function never
 
-- Makes an OS call.
+- Reads old output bytes, retains a pointer, accesses the database, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 31 instructions on x86-64, 30 on ARM64, 31 on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_db_envelope_put`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `entry`, `child`.
+- Argument order: `view`, `child`, `out`.
+
+### Reference
+
+- [ETHLIB hash comparison and envelope selection](../../lean/Reference/LanternReference/NodeDbEnvelopePut.lean), [guarded vectors](../../tests/generator/node_db_envelope_put.py) and [linked archive and database transfers](../../tests/runner/check_node_db_envelope_put_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_db_envelope_put/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_db_envelope_put/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_db_envelope_put/Statement.lean).
 
 ## Function `lantern_node_db_put`
 
