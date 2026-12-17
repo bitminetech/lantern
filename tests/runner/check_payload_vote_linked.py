@@ -19,7 +19,7 @@ from check_sha256_short_linked import symbol_addresses
 
 
 EXTEND = "lantern_head"
-DECISION_CALLERS = ("lantern_gloas_node_build_on_full", "lantern_is_bid_compatible_with_head")
+DECISION_CALLERS = ("lantern_gloas_node_build_on_full", "lantern_validate_execution_payload_bid_gossip")
 CALLERS = {"lantern_payload_vote": (EXTEND, *DECISION_CALLERS)}
 
 

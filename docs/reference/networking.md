@@ -2812,7 +2812,7 @@ lantern_validate_execution_payload_bid_gossip(seen, store, signed_execution_payl
 - A `bid.slot` of 0 gives `result` `LANTERN_INVALID_OVERFLOW`: the spec's `slot - 1` raises.
 - get_shuffling_dependent_root: the ancestor of the parent's node at compute_shuffling_dependent_slot(proposal_epoch) (lantern_ancestor); a chain that ends above that slot, where the spec's `store.blocks` read raises, gives its status as `result`.
 - `seen.proposer_preferences`, `seen.execution_payloads`, `seen.execution_payload_bid_counts` and `seen.best_execution_payload_bid` are the `SeenRoot` entries of their kinds (lantern_seen_find_root); a bid count key with no entry reads 0, as the spec's `Counter`.
-- is_bid_compatible_with_head: lantern_is_bid_compatible_with_head with `head`.
+- Resolves the [bid compatibility query](#function-lantern_is_bid_compatible_with_head) using the supplied head, the block and its bid. An overflowing head slot successor on either the reorg or full-head path gives `LANTERN_INVALID_OVERFLOW` as the result. Reuses the two local key buffers for committee lookups and reconstructs the keys from the immutable bid before updating Seen.
 - The builder exit check reads the `builder_exits` of `parent_envelope`'s message. A null `parent_envelope` there, where the spec's `store.payloads` read raises, gives `result` `LANTERN_INVALID_PARENT_PAYLOAD`.
 - Adds 1 to the bid count entry, or adds one with count 1, and sets the best bid entry to `bid.value`, or adds one.
 - Reads the config values of the store's copy.
@@ -3844,44 +3844,81 @@ lantern_get_max_payload_gas_limit(store, node) -> (status, limit)
 
 ## Function `lantern_is_bid_compatible_with_head`
 
-is_bid_compatible_with_head of the gloas p2p spec.
+Gloas bid compatibility decision for a resolved head. The [EthLib operation](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Gossip/Bid.lean) is `Store.isBidCompatibleWithHead`.
 
 ### Signature
 
 ```
-lantern_is_bid_compatible_with_head(store, bid, head) -> flag
+lantern_is_bid_compatible_with_head(query, answer) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `store` | input | [`Store`](fork-choice.md#type-store) |
-| `bid` | input | `ExecutionPayloadBid` |
-| `head` | input | [`ForkChoiceNode`](fork-choice.md#type-forkchoicenode): get_head(store) |
+| `query` | input | Eight little-endian u64 flags in order, parent root match, parent hash match, adjacent slot, late head, proposer equivocation, head root match, build on full and head hash match |
+| `answer` | output | u64 flag |
+
+### Caller must
+
+- Supply a stable 64-byte query and an exclusive disjoint writable eight-byte answer. Align both to eight bytes and keep both extents in address space. The initial answer bytes are arbitrary.
+- Encode each flag as 0 or 1. Resolve the current head, its block and the block's signed bid. Compare the incoming parent block root to the head block's parent root and the incoming parent hash to the head bid's parent hash.
+- If both match, check the successor of the head slot and compare it to the incoming slot. For adjacent slots, supply the late flag and, unless already late, the result of [proposer equivocation](fork-choice.md#function-lantern_is_proposer_equivocation).
+- Otherwise compare the incoming parent block root with the head root. On a match supply the [build on full](fork-choice.md#function-lantern_should_build_on_full) decision. A full build also requires comparing the incoming parent hash to the head bid's block hash. Unused flags may take either value.
+- Handle missing store data and successor overflow before the call.
+- Establish the core entry, return, stack and image conditions. All query fields and addresses are public.
+
+### Returns
+
+- `LANTERN_OK`.
 
 ### Function does
 
-- Returns 1 when the bid builds on the head branch, else 0, by the steps of the spec.
-- The head's bid fields are those of its node: `block_hash` and `parent_block_hash`.
-- is_head_late: the attestation bit of the node's `timely` is 0. is_proposer_equivocation: lantern_is_proposer_equivocation. For the [full-head decision](fork-choice.md#function-lantern_should_build_on_full), prepares the query from the resolved block and negative votes. If the decision reports slot overflow the bid is incompatible.
+- If the bid targets both the parent block and its payload, writes 1 only for the next slot after a late or equivocating head. Otherwise accepts only the head root with the head payload hash on a full build or the parent payload hash on an empty build. Writes 0 on incompatibility.
 
 ### Function never
 
-- Writes memory but its own stack.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Reads the old answer, modifies the query or writes outside the answer.
+- Calls another function or the OS, or retains a pointer.
 
 ### Limits
 
-- Stack of its own: 352 bytes on x86-64 (return address included), 352 bytes on ARM64, 352 bytes on RISC-V.
+The stack bound is eight bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
-- Role: L1.
-- Symbol: `lantern_is_bid_compatible_with_head`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `store`, `bid`, `head`.
+The local L0 symbol `lantern_is_bid_compatible_with_head` uses the core pointer arguments `query`, `answer` in that order and returns a status.
+
+### Reference
+
+The [reference and agreement theorem](../../lean/Reference/LanternReference/IsBidCompatibleWithHead.lean) use the pinned EthLib `Store.isBidCompatibleWithHead`. Under successful lookups and checked arithmetic, `agrees` proves the decision from the individual comparisons and lookup facts. The reorg path takes priority even when both root comparisons are true.
+
+### Proofs
+
+- The `equal` proofs cover status, answer, core ABI, effects, memory accesses and a 22-instruction bound. The registered statements include non-vacuity and public memory and control traces for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_is_bid_compatible_with_head/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_is_bid_compatible_with_head/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_is_bid_compatible_with_head/Statement.lean).
+- The [linked checker](../../tests/runner/check_is_bid_compatible_with_head_linked.py) checks the body, argument addresses, destination, status check and answer test in the Gloas bid validator. The [full-head](../../tests/runner/check_should_build_on_full_linked.py) and [vote](../../tests/runner/check_payload_vote_linked.py) checks bind the calls that supply the build decision.
+- The caller separately establishes the query facts and handles lookup failures. The loader preserves the checked code and placements. Scalar Sail execution uses the modeled RAM window. The harness checks x87 control and ARM64 FPCR outside the modeled state. The traces make no physical timing claim.
+
+### Test vectors
+
+The [generator](../../tests/generator/is_bid_compatible_with_head.py) enumerates all 256 inputs. The [Lean runner](../../tests/runner/lean/IsBidCompatibleWithHeadVectors.lean) checks the decisions. The [ABI harness](../../tests/runner/is_bid_compatible_with_head.c) exercises each body at both page edges and at an interior offset with guarded input and output pages and full-page comparisons.
+
+### Performance
+
+The validator reuses its existing frame. It rebuilds the best bid key on the path that commits a valid bid. The measurements below exercise the changed decision path up to the first incompatible comparison or a deliberately mismatched RANDAO mix. They exclude the final update. The workload uses a mainnet scalar store with a slot-zero parent, a slot-one head and a slot-two bid, with a third block for the equivocation fixture. Results are median nanoseconds per complete validator call and observed ranges for 12 warmed pairs in alternating order, 30,000 calls per sample on Linux x86-64 core 12. The new interface costs up to 1.333 ns per call in these medians.
+
+| Case | Previous interface | Pointer and status interface |
+|---|---|---|
+| Empty build, parent hash | 49.109 (48.539–73.071) | 48.910 (48.790–72.980) |
+| Full build, head hash | 70.415 (69.958–70.701) | 71.370 (70.836–71.879) |
+| Empty build, head hash | 47.820 (47.322–48.123) | 48.027 (47.828–48.463) |
+| Late reorg | 48.155 (47.777–48.449) | 49.039 (48.824–50.481) |
+| Timely reorg | 48.243 (47.306–49.154) | 49.576 (48.810–52.250) |
+| Equivocation | 50.323 (50.169–50.612) | 51.011 (50.868–52.169) |
+| Nonadjacent reorg | 46.423 (45.976–47.214) | 47.644 (46.845–48.986) |
+| Different payload | 46.745 (46.414–47.027) | 47.481 (47.283–47.904) |
+
+The synthetic maximum-slot reorg is a correctness case outside the timing table. Checked addition gives the overflow result before the slot comparison.
 
 ## Function `lantern_verify_block_body_operation_limits`
 

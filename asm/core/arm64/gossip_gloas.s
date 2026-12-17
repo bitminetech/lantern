@@ -147,59 +147,30 @@ LOCAL_FUNCTION lantern_get_max_payload_gas_limit
     ret
 END_FUNCTION lantern_get_max_payload_gas_limit
 
-/*
- * x0 = is_bid_compatible_with_head(store x0, bid x1) for the ForkChoiceNode x2 of get_head(store).
- * x19 store, x20 bid, x21 head, x22 the head's BlockNode, x23 builds_on_parent_block, x24 builds_on_parent_payload.
- */
+/* Eight resolved comparisons and store facts in the order of the public query. */
 LOCAL_FUNCTION lantern_is_bid_compatible_with_head
-    ENTER 256
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-    ldr     x9, [x21]
-    NODE    x22, x19, x9
-    mov     x23, #0                         /* builds_on_parent_block = bid.parent_block_root == head_block.parent_root */
-    add     x14, x20, #ExecutionPayloadBid_parent_block_root
-    add     x15, x22, #BlockNode_parent_root
-    NE32    x14, x15, 1f
-    mov     x23, #1
-1:  mov     x24, #0                         /* builds_on_parent_payload = bid.parent_block_hash == head_bid.parent_block_hash */
-    add     x14, x20, #ExecutionPayloadBid_parent_block_hash
-    add     x15, x22, #BlockNode_parent_block_hash
-    NE32    x14, x15, 2f
-    mov     x24, #1
-2:  and     x9, x23, x24
-    cbz     x9, 3f
-    ldr     x9, [x22, #BlockNode_slot]      /* bid_slot_ok = head_block.slot + 1 == bid.slot */
-    add     x9, x9, #1
-    ldr     x10, [x20, #ExecutionPayloadBid_slot]
-    cmp     x9, x10
-    b.ne    8f
-    ldr     x9, [x22, #BlockNode_timely]    /* head_late = is_head_late(store, head_node.root) */
-    tst     x9, #(1 << ATTESTATION_TIMELINESS_INDEX)
-    b.eq    9f
-    mov     x0, x19                         /* or proposer_equivocation */
-    ldr     x1, [x21]
-    bl      lantern_is_proposer_equivocation
-    b       7f
-3:  add     x14, x20, #ExecutionPayloadBid_parent_block_root   /* bid.parent_block_root != head_node.root: False */
-    add     x15, x22, #BlockNode_root
-    NE32    x14, x15, 8f
-    mov     x5, x22
-    ldr     x4, [x21, #8]
-    ldr     x2, [x20, #ExecutionPayloadBid_slot]
-    BUILD_ON_FULL 8f
-    cbz     x0, 4f
-    add     x14, x20, #ExecutionPayloadBid_parent_block_hash   /* builds_on_head_payload */
-    add     x15, x22, #BlockNode_block_hash
-    NE32    x14, x15, 8f
-    b       9f
-4:  mov     x0, x24                         /* builds_on_parent_payload */
-    b       7f
-8:  mov     x0, #0
-    b       7f
-9:  mov     x0, #1
-7:  LEAVE 256
+    UNWIND_END_PROLOGUE
+    ldr     x2, [x0, #0]
+    ldr     x3, [x0, #8]
+    and     x2, x2, x3
+    ldr     x4, [x0, #24]
+    ldr     x5, [x0, #32]
+    orr     x4, x4, x5
+    ldr     x6, [x0, #16]
+    and     x4, x4, x6
+    and     x4, x4, x2
+    ldr     x5, [x0, #56]
+    eor     x5, x5, x3
+    ldr     x6, [x0, #48]
+    and     x5, x5, x6
+    eor     x5, x5, x3
+    ldr     x6, [x0, #40]
+    and     x5, x5, x6
+    eor     x2, x2, #1
+    and     x5, x5, x2
+    orr     x4, x4, x5
+    str     x4, [x1]
+    RETURN_OK
 END_FUNCTION lantern_is_bid_compatible_with_head
 
 /* ---------------------------------------------------------------- Gossip: execution_payload */
@@ -502,6 +473,19 @@ SPEC_END validate_payload_attestation_message_gossip
 
 /* ---------------------------------------------------------------- Gossip: execution_payload_bid */
 
+.macro BEST_BID_KEY
+    SEEN_ROOT_AT L, SEEN_ROOT_BEST_BID
+    ldr     x9, [x27, #ExecutionPayloadBid_slot]
+    str     x9, [sp, #(L + SeenRoot_slot)]
+    str     x9, [sp, #(L + SeenRoot_keep)]
+    add     x14, sp, #(L + SeenRoot_root)
+    add     x15, x27, #ExecutionPayloadBid_parent_block_root
+    COPY32  x14, x15
+    add     x14, sp, #(L + SeenRoot_hash)
+    add     x15, x27, #ExecutionPayloadBid_parent_block_hash
+    COPY32  x14, x15
+.endm
+
 /*
  * x19 seen, x20 store, x21 signed bid, x22 current_time_ms, x23 head, x24 the parent's state, then the bid's,
  * x25 scratch, x26 result, x27 the bid, x28 the parent's node, then the builder.
@@ -523,16 +507,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     str     xzr, [x26]
     NEED_SCRATCH_FIXED x25, 9f
     PART    x27, x9, x21, SignedExecutionPayloadBid_message
-    SEEN_ROOT_AT L, SEEN_ROOT_BEST_BID      /* [IGNORE] the highest value bid for (slot, parent_block_hash, parent_block_root) */
-    ldr     x9, [x27, #ExecutionPayloadBid_slot]
-    str     x9, [sp, #(L + SeenRoot_slot)]
-    str     x9, [sp, #(L + SeenRoot_keep)]
-    add     x14, sp, #(L + SeenRoot_root)
-    add     x15, x27, #ExecutionPayloadBid_parent_block_root
-    COPY32  x14, x15
-    add     x14, sp, #(L + SeenRoot_hash)
-    add     x15, x27, #ExecutionPayloadBid_parent_block_hash
-    COPY32  x14, x15
+    BEST_BID_KEY
     mov     x0, x19
     add     x1, sp, #L
     FIND_SEEN_ROOT (L + 352)
@@ -646,11 +621,62 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     bl      lantern_is_gas_limit_target_compatible
     cbnz    x0, 6f
     cbz     x1, 4f
-    mov     x0, x20                         /* [IGNORE] is_bid_compatible_with_head */
-    mov     x1, x27
-    mov     x2, x23
+    /* Resolve bid compatibility at L+296 with the answer at L+360.
+     * The vote query reuses both seen keys. Rebuild them before updating Seen. */
+    ldr     x9, [x23]
+    NODE    x22, x20, x9
+    stp     xzr, xzr, [sp, #(L + 296)]
+    stp     xzr, xzr, [sp, #(L + 312)]
+    stp     xzr, xzr, [sp, #(L + 328)]
+    stp     xzr, xzr, [sp, #(L + 344)]
+    mov     x9, #1
+    add     x14, x27, #ExecutionPayloadBid_parent_block_root
+    add     x15, x22, #BlockNode_parent_root
+    NE32    x14, x15, 83f
+    str     x9, [sp, #(L + 296)]
+83: add     x14, x27, #ExecutionPayloadBid_parent_block_hash
+    add     x15, x22, #BlockNode_parent_block_hash
+    NE32    x14, x15, 85f
+    str     x9, [sp, #(L + 304)]
+    ldr     x10, [sp, #(L + 296)]
+    cbz     x10, 85f
+    ldr     x10, [x22, #BlockNode_slot]
+    adds    x10, x10, #1
+    b.cs    10f
+    ldr     x11, [x27, #ExecutionPayloadBid_slot]
+    cmp     x10, x11
+    b.ne    89f
+    str     x9, [sp, #(L + 312)]
+    ldr     x10, [x22, #BlockNode_timely]
+    tst     x10, #(1 << ATTESTATION_TIMELINESS_INDEX)
+    b.ne    84f
+    str     x9, [sp, #(L + 320)]
+    b       89f
+84: mov     x0, x20
+    ldr     x1, [x23]
+    bl      lantern_is_proposer_equivocation
+    str     x0, [sp, #(L + 328)]
+    b       89f
+85: add     x14, x27, #ExecutionPayloadBid_parent_block_root
+    add     x15, x22, #BlockNode_root
+    NE32    x14, x15, 89f
+    str     x9, [sp, #(L + 336)]
+    mov     x5, x22
+    ldr     x4, [x23, #8]
+    ldr     x2, [x27, #ExecutionPayloadBid_slot]
+    BUILD_ON_FULL 6f
+    str     x0, [sp, #(L + 344)]
+    add     x14, x27, #ExecutionPayloadBid_parent_block_hash
+    add     x15, x22, #BlockNode_block_hash
+    NE32    x14, x15, 89f
+    mov     x9, #1
+    str     x9, [sp, #(L + 352)]
+89: add     x0, sp, #(L + 296)
+    add     x1, sp, #(L + 360)
     bl      lantern_is_bid_compatible_with_head
-    cbz     x0, 4f
+    cbnz    x0, 6f
+    ldr     x9, [sp, #(L + 360)]
+    cbz     x9, 4f
     mov     x0, x24                         /* [REJECT] bid.prev_randao == get_randao_mix(state, get_current_epoch(state)) */
     add     x1, sp, #(L + 272)
     add     x2, sp, #(L + 296)
@@ -772,7 +798,8 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     mov     x0, x19
     add     x1, sp, #(L + 128)
     bl      lantern_seen_add_root
-22: mov     x0, x19                         /* seen.best_execution_payload_bid[best_bid_key] = bid.value */
+22: BEST_BID_KEY
+    mov     x0, x19                         /* seen.best_execution_payload_bid[best_bid_key] = bid.value */
     add     x1, sp, #L
     FIND_SEEN_ROOT (L + 352)
     ldr     x9, [x27, #ExecutionPayloadBid_value]

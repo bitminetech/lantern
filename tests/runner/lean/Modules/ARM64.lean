@@ -145,6 +145,7 @@ import LanternModels.ARM64.lantern_integer_squarerootImage
 import LanternModels.ARM64.lantern_is_active_builderImage
 import LanternModels.ARM64.lantern_is_active_validatorImage
 import LanternModels.ARM64.lantern_is_attestation_same_slotImage
+import LanternModels.ARM64.lantern_is_bid_compatible_with_headImage
 import LanternModels.ARM64.lantern_is_builder_indexImage
 import LanternModels.ARM64.lantern_is_builder_withdrawal_credentialImage
 import LanternModels.ARM64.lantern_is_compounding_withdrawal_credentialImage
@@ -1020,6 +1021,7 @@ import LanternProofs.ARM64.lantern_integer_squareroot.Equal
 import LanternProofs.ARM64.lantern_is_active_builder.Equal
 import LanternProofs.ARM64.lantern_is_active_validator.Equal
 import LanternProofs.ARM64.lantern_is_attestation_same_slot.Equal
+import LanternProofs.ARM64.lantern_is_bid_compatible_with_head.Equal
 import LanternProofs.ARM64.lantern_is_builder_index.Equal
 import LanternProofs.ARM64.lantern_is_builder_withdrawal_credential.Equal
 import LanternProofs.ARM64.lantern_is_compounding_withdrawal_credential.Equal

@@ -154,58 +154,30 @@ LOCAL_FUNCTION lantern_get_max_payload_gas_limit
     ret
 END_FUNCTION lantern_get_max_payload_gas_limit
 
-/*
- * rax = is_bid_compatible_with_head(store rdi, bid rsi) for the ForkChoiceNode rdx of get_head(store).
- * rbx store, rbp bid, r12 head, r13 the head's BlockNode, r14 builds_on_parent_block, r15 builds_on_parent_payload.
- */
+/* Eight resolved comparisons and store facts in the order of the public query. */
 LOCAL_FUNCTION lantern_is_bid_compatible_with_head
-    ENTER 256
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    mov     (%r12), %rax
-    NODE    %r13, %rbx, %rax
-    xor     %r14d, %r14d                    # builds_on_parent_block = bid.parent_block_root == head_block.parent_root
-    lea     ExecutionPayloadBid_parent_block_root(%rbp), %rax
-    lea     BlockNode_parent_root(%r13), %rcx
-    NE32    %rax, %rcx, 1f
-    mov     $1, %r14d
-1:  xor     %r15d, %r15d                    # builds_on_parent_payload = bid.parent_block_hash == head_bid.parent_block_hash
-    lea     ExecutionPayloadBid_parent_block_hash(%rbp), %rax
-    lea     BlockNode_parent_block_hash(%r13), %rcx
-    NE32    %rax, %rcx, 2f
-    mov     $1, %r15d
-2:  test    %r14, %r15
-    jz      3f
-    mov     BlockNode_slot(%r13), %rax      # bid_slot_ok = head_block.slot + 1 == bid.slot
-    inc     %rax
-    cmp     ExecutionPayloadBid_slot(%rbp), %rax
-    jne     8f
-    testq   $(1 << ATTESTATION_TIMELINESS_INDEX), BlockNode_timely(%r13)  # head_late = is_head_late(store, head_node.root)
-    jz      9f
-    mov     %rbx, %rdi                      # or proposer_equivocation
-    mov     (%r12), %rsi
-    call    lantern_is_proposer_equivocation
-    jmp     7f
-3:  lea     ExecutionPayloadBid_parent_block_root(%rbp), %rax  # bid.parent_block_root != head_node.root: False
-    lea     BlockNode_root(%r13), %rcx
-    NE32    %rax, %rcx, 8f
-    mov     %r13, %r9
-    mov     8(%r12), %r8
-    mov     ExecutionPayloadBid_slot(%rbp), %rdx
-    BUILD_ON_FULL 8f
-    test    %rax, %rax
-    jz      4f
-    lea     ExecutionPayloadBid_parent_block_hash(%rbp), %rax  # builds_on_head_payload
-    lea     BlockNode_block_hash(%r13), %rcx
-    NE32    %rax, %rcx, 8f
-    jmp     9f
-4:  mov     %r15, %rax                      # builds_on_parent_payload
-    jmp     7f
-8:  xor     %eax, %eax
-    jmp     7f
-9:  mov     $1, %eax
-7:  LEAVE 256
+    UNWIND_END_PROLOGUE
+    mov     0(%rdi), %rax
+    mov     8(%rdi), %rcx
+    and     %rcx, %rax
+    mov     24(%rdi), %rdx
+    mov     32(%rdi), %r8
+    or      %r8, %rdx
+    mov     16(%rdi), %r9
+    and     %r9, %rdx
+    and     %rax, %rdx
+    mov     56(%rdi), %r8
+    xor     %rcx, %r8
+    mov     48(%rdi), %r9
+    and     %r9, %r8
+    xor     %rcx, %r8
+    mov     40(%rdi), %r9
+    and     %r9, %r8
+    xor     $1, %rax
+    and     %rax, %r8
+    or      %r8, %rdx
+    mov     %rdx, (%rsi)
+    RETURN_OK
 END_FUNCTION lantern_is_bid_compatible_with_head
 
 /* ---------------------------------------------------------------- Gossip: execution_payload */
@@ -516,6 +488,19 @@ SPEC_END validate_payload_attestation_message_gossip
 
 /* ---------------------------------------------------------------- Gossip: execution_payload_bid */
 
+.macro BEST_BID_KEY
+    SEEN_ROOT_AT L, SEEN_ROOT_BEST_BID
+    mov     ExecutionPayloadBid_slot(%r15), %rax
+    mov     %rax, (L + SeenRoot_slot)(%rsp)
+    mov     %rax, (L + SeenRoot_keep)(%rsp)
+    lea     (L + SeenRoot_root)(%rsp), %rax
+    lea     ExecutionPayloadBid_parent_block_root(%r15), %rcx
+    COPY32  %rax, %rcx
+    lea     (L + SeenRoot_hash)(%rsp), %rax
+    lea     ExecutionPayloadBid_parent_block_hash(%r15), %rcx
+    COPY32  %rax, %rcx
+.endm
+
 /*
  * rbx seen, rbp store, r12 signed bid, r13 current_time_ms, r14 the parent's state, then the bid's, r15 the bid;
  * S7 head, S8 scratch, S9 result, S10 the parent's node, then the builder.
@@ -543,16 +528,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     mov     S8(%rsp), %rax
     NEED_SCRATCH_FIXED %rax, 9f
     PART    %r15, %rax, %r12, SignedExecutionPayloadBid_message
-    SEEN_ROOT_AT L, SEEN_ROOT_BEST_BID      # [IGNORE] the highest value bid for (slot, parent_block_hash, parent_block_root)
-    mov     ExecutionPayloadBid_slot(%r15), %rax
-    mov     %rax, (L + SeenRoot_slot)(%rsp)
-    mov     %rax, (L + SeenRoot_keep)(%rsp)
-    lea     (L + SeenRoot_root)(%rsp), %rax
-    lea     ExecutionPayloadBid_parent_block_root(%r15), %rcx
-    COPY32  %rax, %rcx
-    lea     (L + SeenRoot_hash)(%rsp), %rax
-    lea     ExecutionPayloadBid_parent_block_hash(%r15), %rcx
-    COPY32  %rax, %rcx
+    BEST_BID_KEY
     mov     %rbx, %rdi
     lea     L(%rsp), %rsi
     FIND_SEEN_ROOT (L + 352)
@@ -669,12 +645,67 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     jnz     6f
     test    %rdx, %rdx
     jz      4f
-    mov     %rbp, %rdi                      # [IGNORE] is_bid_compatible_with_head
-    mov     %r15, %rsi
-    mov     S7(%rsp), %rdx
+    /* Resolve bid compatibility at L+296 with the answer at L+360.
+     * The vote query reuses both seen keys. Rebuild them before updating Seen. */
+    mov     S7(%rsp), %rcx
+    mov     (%rcx), %rax
+    NODE    %r13, %rbp, %rax
+    xor     %edx, %edx
+    mov     %rdx, (L + 296)(%rsp)
+    mov     %rdx, (L + 304)(%rsp)
+    mov     %rdx, (L + 312)(%rsp)
+    mov     %rdx, (L + 320)(%rsp)
+    mov     %rdx, (L + 328)(%rsp)
+    mov     %rdx, (L + 336)(%rsp)
+    mov     %rdx, (L + 344)(%rsp)
+    mov     %rdx, (L + 352)(%rsp)
+    lea     ExecutionPayloadBid_parent_block_root(%r15), %rax
+    lea     BlockNode_parent_root(%r13), %rcx
+    NE32    %rax, %rcx, 83f
+    movq    $1, (L + 296)(%rsp)
+83: lea     ExecutionPayloadBid_parent_block_hash(%r15), %rax
+    lea     BlockNode_parent_block_hash(%r13), %rcx
+    NE32    %rax, %rcx, 85f
+    movq    $1, (L + 304)(%rsp)
+    cmpq    $0, (L + 296)(%rsp)
+    jz      85f
+    mov     BlockNode_slot(%r13), %rax
+    add     $1, %rax
+    jc      10f
+    cmp     ExecutionPayloadBid_slot(%r15), %rax
+    jne     89f
+    movq    $1, (L + 312)(%rsp)
+    testq   $(1 << ATTESTATION_TIMELINESS_INDEX), BlockNode_timely(%r13)
+    jnz     84f
+    movq    $1, (L + 320)(%rsp)
+    jmp     89f
+84: mov     %rbp, %rdi
+    mov     S7(%rsp), %rsi
+    mov     (%rsi), %rsi
+    call    lantern_is_proposer_equivocation
+    mov     %rax, (L + 328)(%rsp)
+    jmp     89f
+85: lea     ExecutionPayloadBid_parent_block_root(%r15), %rax
+    lea     BlockNode_root(%r13), %rcx
+    NE32    %rax, %rcx, 89f
+    movq    $1, (L + 336)(%rsp)
+    mov     %r13, %r9
+    mov     S7(%rsp), %r8
+    mov     8(%r8), %r8
+    mov     ExecutionPayloadBid_slot(%r15), %rdx
+    BUILD_ON_FULL 6f
+    mov     %rax, (L + 344)(%rsp)
+    lea     ExecutionPayloadBid_parent_block_hash(%r15), %rax
+    lea     BlockNode_block_hash(%r13), %rcx
+    NE32    %rax, %rcx, 89f
+    movq    $1, (L + 352)(%rsp)
+89: lea     (L + 296)(%rsp), %rdi
+    lea     (L + 360)(%rsp), %rsi
     call    lantern_is_bid_compatible_with_head
     test    %rax, %rax
-    jz      4f
+    jnz     6f
+    cmpq    $0, (L + 360)(%rsp)
+    je      4f
     mov     %r14, %rdi                      # [REJECT] bid.prev_randao == get_randao_mix(state, get_current_epoch(state))
     lea     (L + 272)(%rsp), %rsi
     lea     (L + 296)(%rsp), %rdx
@@ -802,7 +833,8 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     mov     %rbx, %rdi
     lea     (L + 128)(%rsp), %rsi
     call    lantern_seen_add_root
-22: mov     %rbx, %rdi                      # seen.best_execution_payload_bid[best_bid_key] = bid.value
+22: BEST_BID_KEY
+    mov     %rbx, %rdi                      # seen.best_execution_payload_bid[best_bid_key] = bid.value
     lea     L(%rsp), %rsi
     FIND_SEEN_ROOT (L + 352)
     mov     ExecutionPayloadBid_value(%r15), %rcx

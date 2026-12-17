@@ -162,6 +162,7 @@ import LanternReference.InitiateBuilderExit
 import LanternReference.IntegerSquareroot
 import LanternReference.IsActiveBuilder
 import LanternReference.IsActiveValidator
+import LanternReference.IsBidCompatibleWithHead
 import LanternReference.IsBuilderIndex
 import LanternReference.IsBuilderWithdrawalCredential
 import LanternReference.IsCompoundingWithdrawalCredential
@@ -377,6 +378,7 @@ import LanternProofs.GetMatchingSourceAttestations
 import LanternProofs.GetMatchingTargetAttestations
 import LanternProofs.GetPtc
 import LanternProofs.GetValidatorFromDeposit
+import LanternProofs.IsBidCompatibleWithHead
 import LanternProofs.IsValidSwitchToCompoundingRequest
 import LanternProofs.MatchingHeadArithmetic
 import LanternProofs.MatchingTargetArithmetic

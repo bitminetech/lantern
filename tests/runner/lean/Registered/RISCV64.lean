@@ -442,6 +442,8 @@ import Registered.RISCV64.lantern_should_build_on_full.Statement
 import Registered.RISCV64.lantern_should_build_on_full.Axioms
 import Registered.RISCV64.lantern_should_extend_payload.Statement
 import Registered.RISCV64.lantern_should_extend_payload.Axioms
+import Registered.RISCV64.lantern_is_bid_compatible_with_head.Statement
+import Registered.RISCV64.lantern_is_bid_compatible_with_head.Axioms
 import Registered.RISCV64.lantern_seen_init.Statement
 import Registered.RISCV64.lantern_seen_init.Axioms
 import Registered.RISCV64.lantern_db_init.Statement

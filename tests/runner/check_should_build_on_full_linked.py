@@ -20,13 +20,13 @@ def wrapper(isa, preset, caller, which):
     node = caller == DECISION_CALLERS[0]
     if isa == "x86_64":
         args = "488dbc24e0000000488db42408010000"
-        result = "4885c075" + ("10" if node else "4b") + "488b842408010000"
+        result = ("4885c07510" if node else "4885c00f85cf050000") + "488b842408010000"
     elif isa == "arm64":
         args = "e0830491e1230591"
-        result = ("800000b5" if node else "400200b5") + "e0a740f9"
+        result = ("800000b5" if node else "802400b5" if preset == "mainnet" else "802300b5") + "e0a740f9"
     else:
         args = "8801ac11"
-        result = ("09e5" if node else "31e1") + "2e75"
+        result = ("09e5" if node else "63170550" if preset == "mainnet" else "63130550") + "2e75"
     return bytes.fromhex(args), bytes.fromhex(result)
 
 
