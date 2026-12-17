@@ -6217,23 +6217,40 @@ END_FUNCTION lantern_app_api_room
     add     a0, a0, t1
 .endm
 
-/* A CLOSE of the connection a0, while it is open; its slot waits for the shell's CLOSED. Locals: a0. */
+/* Encode an already reserved CLOSE and retain the slot until CLOSED.
+ * Inputs in ABI order: connection, slot mode, action output. */
 LOCAL_FUNCTION lantern_app_api_close
-    FRAME 48
-    sd      a0, 0(sp)
-    APP_LOOKUP_SLOT lantern_app_api_slot, 1, (0 + 16), 9f
-    li      t0, APP_API_CLOSING
-    sd      t0, 8(a0)
-    li      a0, LIBP2P_ACT_CLOSE_SIZE
-    APP_API_RESERVE 16, 9f
-    li      t0, LIBP2P_ACT_CLOSE_SIZE
-    sd      t0, 0(a0)
-    li      t0, LIBP2P_ACTION_CLOSE
-    sd      t0, 8(a0)
-    ld      t0, 0(sp)
-    sd      t0, LIBP2P_ACT_CONN(a0)
-9:  UNFRAME 48
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    li      t1, LIBP2P_ACT_CLOSE_SIZE
+    li      t2, LIBP2P_ACTION_CLOSE
+    li      t3, APP_API_CLOSING
+    sd      t1, 0(a2)
+    sd      t2, 8(a2)
+    sd      t0, LIBP2P_ACT_CONN(a2)
+    sd      t3, 0(a1)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_app_api_close
+
+/* Keep the connection and mode address across the reservation. The lookup
+ * and reservation use the same last 32 bytes of the caller's scratch. */
+.macro APP_API_REQUEST_CLOSE
+    sd      a0, L(sp)
+    APP_LOOKUP_SLOT lantern_app_api_slot, 1, (L + 16), 772f
+    addi    a0, a0, 8
+    sd      a0, (L + 8)(sp)
+    li      a0, LIBP2P_ACT_CLOSE_SIZE
+    APP_API_RESERVE (L + 16), 772f
+    mv      a2, a0
+    ld      a1, (L + 8)(sp)
+    addi    a0, sp, L
+    call    lantern_app_api_close
+772:
+.endm
 
 /*
  * The slot a0, when it waits for no answer: lantern_http_request of its bytes, then a
@@ -6338,7 +6355,7 @@ LOCAL_FUNCTION lantern_app_api_action
     ld      t0, 32(s4)                      # CLOSE: at once with no bytes in flight, else after them
     bnez    t0, 2f
     ld      a0, 16(s2)
-    call    lantern_app_api_close
+    APP_API_REQUEST_CLOSE
     j       99f
 2:  li      t0, APP_API_DRAINING
     sd      t0, 8(s4)
@@ -6413,7 +6430,7 @@ LOCAL_FUNCTION lantern_app_api_action
     call    lantern_app_api_read
     j       99f
 98: ld      a0, 16(s2)                      # bytes that never fit: the connection closes
-    call    lantern_app_api_close
+    APP_API_REQUEST_CLOSE
 99: LEAVE 48
 END_FUNCTION lantern_app_api_action
 
@@ -6600,7 +6617,7 @@ LOCAL_FUNCTION lantern_app_api_poll
     sd      t1, 24(a0)
     bnez    t2, 79f
     mv      a0, s6
-    call    lantern_app_api_close
+    APP_API_REQUEST_CLOSE
     j       79f
 302: addi   a0, a0, 32
     addi    a1, sp, L
@@ -6674,7 +6691,7 @@ LOCAL_FUNCTION lantern_app_api_poll
     call    lantern_app_api_read
     j       79f
 6:  mv      a0, s6
-    call    lantern_app_api_close
+    APP_API_REQUEST_CLOSE
 79: ld      t0, 0(s2)
     add     s2, s2, t0
     j       1b
@@ -6697,7 +6714,7 @@ LOCAL_FUNCTION lantern_app_api_poll
     ld      a0, 0(s4)
     slli    a0, a0, 32
     or      a0, a0, s5
-    call    lantern_app_api_close
+    APP_API_REQUEST_CLOSE
 84: addi    s4, s4, APP_API_SLOT
     addi    s5, s5, 1
     j       81b

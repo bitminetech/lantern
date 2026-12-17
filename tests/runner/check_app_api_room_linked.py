@@ -8,6 +8,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import artifact_common as ac
+from check_node_store_slot_linked import decoded_calls
 from check_active_validator_indices_link import executable_mappings
 from check_get_seed_linked import function_image, signed_call
 from check_seen_size_linked import archive_object
@@ -20,7 +21,7 @@ FLUSH = "lantern_app_api_flush"
 
 
 def callers(isa):
-    return {"lantern_app_api_close": 1, "lantern_app_api_action": 1, "lantern_app_api_poll": 2}
+    return {"lantern_app_api_action": 3, "lantern_app_api_poll": 5}
 
 
 TARGETS = tuple(f"{os}-{isa}" for isa, systems in ac.OSES.items() for os in systems)
@@ -28,20 +29,20 @@ CALL_SIZE = {"x86_64": 5, "arm64": 4, "riscv64": 8}
 
 # Per call, bind the request, capacity and used loads, scratch arguments,
 # status exit, conditional flush and post-flush reservation update.
-# Each pair of rows denotes the close frame and the ENTER frame.
+# Each pair of rows denotes the close and regular scratch areas.
 BUFFERS = {
     "x86_64": (
-        ("488b83e00a0000 488b08 4883e918 488b5010 48894c2410 4889542418 48897c2420 488d7c2410 488d742428",
-         "488b4c2418 483b4c2428 7405",
-         "488b83e00a0000 488b4c2428 488b542420 4801ca 48895010 488d440818"),
+        ("488b83e00a0000 488b08 4883e918 488b5010 48894c2430 4889542438 48897c2440 488d7c2430 488d742448",
+         "488b4c2438 483b4c2448 7405",
+         "488b83e00a0000 488b4c2448 488b542440 4801ca 48895010 488d440818"),
         ("488b83e00a0000 488b08 4883e918 488b5010 48894c2420 4889542428 48897c2430 488d7c2420 488d742438",
          "488b4c2428 483b4c2438 7405",
          "488b83e00a0000 488b4c2438 488b542430 4801ca 48895010 488d440818"),
     ),
     "arm64": (
-        ("697245f9 2a0140f9 4a6100d1 2b0940f9 e01b00f9 e0830091 0a2c00a9 01600091",
-         "e91740f9 ea1f40f9 3f010aeb 40000054",
-         "697245f9 ea1f40f9 eb1b40f9 4b010b8b 2b0900f9 20610091 00000a8b"),
+        ("697245f9 2a0140f9 4a6100d1 2b0940f9 e04300f9 e0c30191 0a2c00a9 01600091",
+         "e93f40f9 ea4740f9 3f010aeb 40000054",
+         "697245f9 ea4740f9 eb4340f9 4b010b8b 2b0900f9 20610091 00000a8b"),
         ("697245f9 2a0140f9 4a6100d1 2b0940f9 e03b00f9 e0830191 0a2c00a9 01600091",
          "e93740f9 ea3f40f9 3f010aeb 40000054",
          "697245f9 ea3f40f9 eb3b40f9 4b010b8b 2b0900f9 20610091 00000a8b"),
@@ -55,12 +56,12 @@ BUFFERS = {
 }
 # Close, send, refuse and adopt, respectively.
 TRANSFERS = {
-    "x86_64": (("bf18000000", "4885c0 7545"), ("488b7d30 4883c727 4883e7f8", "4885c0 0f8528010000"),
-               ("bf18000000", "4885c0 0f852f030000"), ("bf20000000", "4885c0 0f855f020000")),
-    "arm64": (("000380d2", "400200b5"), ("891a40f9 209d0091 00f07d92", "a00900b5"),
-              ("000380d2", "a01500b5"), ("000480d2", "e01000b5")),
-    "riscv64": (("6145", "21e1"), ("6199", "63110514"),
-                ("6145", "6312052c"), ("13050002", "631d0520")),
+    "x86_64": (("bf18000000", "4885c0 7540"), ("488b7d30 4883c727 4883e7f8", "4885c0 0f853a010000"),
+               ("bf18000000", "4885c0 0f85cf040000"), ("bf20000000", "4885c0 0f85ff030000")),
+    "arm64": (("000380d2", "200200b5"), ("891a40f9 209d0091 00f07d92", "a00900b5"),
+              ("000380d2", "602000b5"), ("000480d2", "a01b00b5")),
+    "riscv64": (("6145", "15ed"), ("6199", "63120514"),
+                ("6145", "63130540"), ("13050002", "631e0534")),
 }
 
 
@@ -79,14 +80,18 @@ def resolve(symbols, name, binary):
 
 
 def locate(isa, read, caller, extent, name, leaf, needed, flush, preset):
-    start = 0 if name.endswith("_close") else 2 if name.endswith("_poll") else 1
-    inputs, branch, commit = BUFFERS[isa][int(start != 0)]
+    indices = (2, 3, 0, 0, 0) if name.endswith("_poll") else (0, 1, 0)
     calls = []
-    for fields, status in TRANSFERS[isa][start:start + needed]:
+    for index in dict.fromkeys(indices):
+        inputs, branch, commit = BUFFERS[isa][int(index != 0)]
+        fields, status = TRANSFERS[isa][index]
         setup = bytes.fromhex(fields + " " + inputs)
         result = bytes.fromhex(status + " " + branch)
         calls.extend(locate_one(isa, read, caller, extent, name, leaf, flush, setup, result, bytes.fromhex(commit)))
     ac.require(len(calls) == needed, f"{name}: missing reservation")
+    calls.sort(key=lambda x: x["site"])
+    ac.require(decoded_calls(isa, read(caller, extent), caller, leaf) == [x["site"] - caller for x in calls],
+               f"{name}: incomplete reservation coverage")
     return calls
 
 
@@ -117,7 +122,7 @@ def locate_one(isa, read, caller, extent, name, leaf, flush, setup, result, comm
         calls.append(dict(caller=name, entry=caller, site=site, resume=resume,
                           flush_site=submit, flush_entry=entry, status_bytes=actual.hex(),
                           call_bytes=read(site, CALL_SIZE[isa]).hex(), displacement=displacement))
-    ac.require(len(calls) == 1, f"{name}: expected one call to {leaf:#x}")
+    ac.require(calls, f"{name}: missing call to {leaf:#x}")
     return calls
 
 

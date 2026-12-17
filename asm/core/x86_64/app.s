@@ -6073,20 +6073,34 @@ END_FUNCTION lantern_app_api_room
     lea     24(%rax,%rcx), %rax
 .endm
 
-/* A CLOSE of the connection rdi, while it is open; its slot waits for the shell's CLOSED. Locals: rdi. */
+/* Encode an already reserved CLOSE and retain the slot until CLOSED.
+ * Inputs in ABI order: connection, slot mode, action output. */
 LOCAL_FUNCTION lantern_app_api_close
-    FRAME 48
-    mov     %rdi, (%rsp)
-    APP_LOOKUP_SLOT lantern_app_api_slot, 1, (0 + 16), 9f
-    movq    $APP_API_CLOSING, 8(%rax)
-    mov     $LIBP2P_ACT_CLOSE_SIZE, %edi
-    APP_API_RESERVE 16, 9f
-    movq    $LIBP2P_ACT_CLOSE_SIZE, (%rax)
-    movq    $LIBP2P_ACTION_CLOSE, 8(%rax)
-    mov     (%rsp), %rcx
-    mov     %rcx, LIBP2P_ACT_CONN(%rax)
-9:  UNFRAME 48
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    movq    $LIBP2P_ACT_CLOSE_SIZE, (%rdx)
+    movq    $LIBP2P_ACTION_CLOSE, 8(%rdx)
+    mov     %rax, LIBP2P_ACT_CONN(%rdx)
+    movq    $APP_API_CLOSING, (%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_api_close
+
+/* Keep the connection and mode address across the reservation. The lookup
+ * and reservation use the same last 32 bytes of the caller's scratch. */
+.macro APP_API_REQUEST_CLOSE
+    mov     %rdi, L(%rsp)
+    APP_LOOKUP_SLOT lantern_app_api_slot, 1, (L + 16), 772f
+    lea     8(%rax), %rax
+    mov     %rax, (L + 8)(%rsp)
+    mov     $LIBP2P_ACT_CLOSE_SIZE, %edi
+    APP_API_RESERVE (L + 16), 772f
+    mov     %rax, %rdx
+    mov     (L + 8)(%rsp), %rsi
+    lea     L(%rsp), %rdi
+    call    lantern_app_api_close
+772:
+.endm
 
 /*
  * The slot rdi, when it waits for no answer: lantern_http_request of its bytes, then a
@@ -6186,7 +6200,7 @@ LOCAL_FUNCTION lantern_app_api_action
     cmpq    $0, 32(%r12)                    # CLOSE: at once with no bytes in flight, else after them
     jne     2f
     mov     16(%rbp), %rdi
-    call    lantern_app_api_close
+    APP_API_REQUEST_CLOSE
     jmp     99f
 2:  movq    $APP_API_DRAINING, 8(%r12)
     mov     (APP_TICK + LIBP2P_TICK_NOW)(%rbx), %rax
@@ -6255,7 +6269,7 @@ LOCAL_FUNCTION lantern_app_api_action
     call    lantern_app_api_read
     jmp     99f
 98: mov     16(%rbp), %rdi                  # bytes that never fit: the connection closes
-    call    lantern_app_api_close
+    APP_API_REQUEST_CLOSE
 99: LEAVE 48
 END_FUNCTION lantern_app_api_action
 
@@ -6432,7 +6446,7 @@ LOCAL_FUNCTION lantern_app_api_poll
     test    %rcx, %rcx
     jnz     79f
     mov     %r15, %rdi
-    call    lantern_app_api_close
+    APP_API_REQUEST_CLOSE
     jmp     79f
 302: lea    32(%rax), %rdi
     lea     L(%rsp), %rsi
@@ -6504,7 +6518,7 @@ LOCAL_FUNCTION lantern_app_api_poll
     call    lantern_app_api_read
     jmp     79f
 6:  mov     %r15, %rdi
-    call    lantern_app_api_close
+    APP_API_REQUEST_CLOSE
 79: add     (%rbp), %rbp
     jmp     1b
 80: mov     APP_API_EVENTS(%rbx), %rax      # the idle connections close
@@ -6524,7 +6538,7 @@ LOCAL_FUNCTION lantern_app_api_poll
     mov     (%r13), %rdi
     shl     $32, %rdi
     or      %r14, %rdi
-    call    lantern_app_api_close
+    APP_API_REQUEST_CLOSE
 84: add     $APP_API_SLOT, %r13
     inc     %r14
     jmp     81b

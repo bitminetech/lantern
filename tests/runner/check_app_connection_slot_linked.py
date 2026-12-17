@@ -44,7 +44,7 @@ def callers(function):
         frames = WORK_FRAMES if function == WORK else BUFFER_FRAMES
         return {name: info[-1] for name, info in frames.items()}
     if function == API:
-        return {"lantern_app_api_close": 1, "lantern_app_api_action": 1, "lantern_app_api_poll": 2}
+        return {"lantern_app_api_action": 3, "lantern_app_api_poll": 5}
     ac.require(function == MET, f"unknown connection helper {function}")
     return {"lantern_app_met_send": 1, "lantern_app_met_answer": 1, "lantern_app_met_poll": 2}
 
@@ -53,7 +53,7 @@ TARGETS = slot.TARGETS
 CALL_SIZE = slot.CALL_BYTES
 
 
-def wrapper(isa, name, function):
+def wrapper(isa, name, function, close=False):
     # Offsets from the frame base of the three-word query. The result follows.
     index = ("x86_64", "arm64", "riscv64").index(isa)
     if function in (BUFFER, WORK):
@@ -91,12 +91,13 @@ def wrapper(isa, name, function):
                 reload_word = slot.rv_load(10, pos + 24)
                 reload_word += bytes.fromhex("19cd fd52 630d5500 9302f5ff 6143 b3826202 8568 e118 a698 03b50800 1695")
         return setup, reload_word
-    pos = {"lantern_app_api_close": (16, 32, 16),
-           "lantern_app_api_action": (32, 96, 0),
+    pos = {"lantern_app_api_action": (32, 96, 0),
            "lantern_app_api_poll": (48, 160, 16),
            "lantern_app_met_send": (48, 112, 16),
            "lantern_app_met_answer": (48, 112, 16),
            "lantern_app_met_poll": (48, 112, 16)}[name][index]
+    if close:
+        pos = (48, 112, 16)[index]
     api = function == API
     if isa == "x86_64":
         enc = slot.x86_stack
@@ -157,13 +158,18 @@ def resolve(symbols, name, binary):
 
 
 def locate(isa, read, caller, extent, name, leaf, function, needed):
-    setup, reload_word = wrapper(isa, name, function)
     raw = read(caller, extent)
-    ac.require(raw.count(setup) == needed, f"{name}: expected {needed} lookup records")
     calls = []
     offset = 0
-    for _ in range(needed):
-        offset = raw.index(setup, offset) + len(setup)
+    # Close handoffs and ordinary poll lookups can use different scratch offsets.
+    closing = ([False, True, True] if name.endswith("_action") else
+               [False, True, False, True, True]) if function == API else [False] * needed
+    ac.require(len(closing) == needed, f"{name}: inconsistent lookup count")
+    for close in closing:
+        setup, reload_word = wrapper(isa, name, function, close)
+        match = raw.find(setup, offset)
+        ac.require(match >= 0, f"{name}: missing lookup record")
+        offset = match + len(setup)
         site = caller + offset
         resume = site + CALL_SIZE[isa]
         ac.require(resume + len(reload_word) <= caller + extent and read(resume, len(reload_word)) == reload_word,

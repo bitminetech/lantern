@@ -407,6 +407,7 @@ lantern_app_api_action(action)
 - Pass the view at slot offset 32 to [lantern_app_api_due](#function-lantern_app_api_due). On success with a nonzero flag, queue NODE_EV_API_SENT for that connection.
 - Encode the connection notification with [lantern_app_api_note](#function-lantern_app_api_note) and submit the 24-byte event to [lantern_app_event_put](#function-lantern_app_event_put) on success.
 - Pass payload capacity, used length and request size to [lantern_app_api_room](#function-lantern_app_api_room). Only on success, flush if the offset changed and reserve the bytes at the returned offset.
+- To close a live connection, check its generation with [lantern_app_api_slot](#function-lantern_app_api_slot), reserve a CLOSE with [lantern_app_api_room](#function-lantern_app_api_room) and call [lantern_app_api_close](#function-lantern_app_api_close). A stale ID or insufficient room skips the close.
 
 ### Function never
 
@@ -426,40 +427,55 @@ lantern_app_api_action(action)
 
 ## Function `lantern_app_api_close`
 
-Closes a Beacon API connection.
+Write a CLOSE action for a live Beacon API connection and mark its slot as closing.
 
 ### Signature
 
 ```
-lantern_app_api_close(connection)
+lantern_app_api_close(view, mode, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `connection` | input | u64 in a register |
+| `view` | input | pointer to the u64 connection ID |
+| `mode` | state | pointer to the slot's u64 mode |
+| `out` | output | pointer to a reserved 24-byte shell action |
+
+### Returns
+
+- `LANTERN_OK` on every admitted call.
+
+### Caller must
+
+- Provide three pairwise disjoint, 8-byte aligned regions of 8, 8 and 24 bytes without address wrap. Keep the input stable and reserve the mode and action exclusively for writing, clear of code and the return address. All fields are public.
+- Check the slot and generation, reserve room and keep the connection live throughout the call. Own the queued action until delivery and retain the slot until the shell reports CLOSED for that generation.
 
 ### Function does
 
-- Queues a CLOSE of the connection while it is open; its slot waits for the shell's CLOSED.
-- Pass payload capacity, used length and request size to [lantern_app_api_room](#function-lantern_app_api_room). Only on success, flush if the offset changed and reserve the bytes at the returned offset.
+- Write the size 24, action kind 5 and complete connection ID, then set the slot mode to 3 (closing).
 
 ### Function never
 
-- Makes an OS call.
+- Reads the previous mode or action, releases the slot, retains pointers, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 7 instructions on x86-64, 10 on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_api_close`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `connection`.
+- Argument order: `view`, `mode`, `out`.
+
+### Reference
+
+- [ETHLIB connection decoding and close record](../../lean/Reference/LanternReference/AppApiClose.lean), [guarded vectors](../../tests/generator/app_api_close.py) and [linked caller checks](../../tests/runner/check_app_api_close_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_api_close/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_api_close/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_api_close/Statement.lean).
 
 ## Function `lantern_app_api_due`
 
@@ -613,6 +629,7 @@ lantern_app_api_poll()
 - Pass the view at slot offset 32 to [lantern_app_api_due](#function-lantern_app_api_due). On success with a nonzero flag, queue NODE_EV_API_SENT for that connection.
 - Encode the connection notification with [lantern_app_api_note](#function-lantern_app_api_note) and submit the 24-byte event to [lantern_app_event_put](#function-lantern_app_event_put) on success.
 - Pass payload capacity, used length and request size to [lantern_app_api_room](#function-lantern_app_api_room). Only on success, flush if the offset changed and reserve the bytes at the returned offset.
+- To close a live connection, check its generation with [lantern_app_api_slot](#function-lantern_app_api_slot), reserve a CLOSE with [lantern_app_api_room](#function-lantern_app_api_room) and call [lantern_app_api_close](#function-lantern_app_api_close). A stale ID or insufficient room skips the close.
 
 ### Function never
 
