@@ -191,6 +191,7 @@ import LanternModels.X86_64.lantern_merkle_zerosImage
 import LanternModels.X86_64.lantern_metrics_observeImage
 import LanternModels.X86_64.lantern_next_fork_epochImage
 import LanternModels.X86_64.lantern_node_aggregateImage
+import LanternModels.X86_64.lantern_node_archive_doneImage
 import LanternModels.X86_64.lantern_node_attnets_setImage
 import LanternModels.X86_64.lantern_node_awaitImage
 import LanternModels.X86_64.lantern_node_blob_heldImage
@@ -1224,6 +1225,7 @@ import LanternProofs.X86_64.lantern_node_aggregate.Execution
 import LanternProofs.X86_64.lantern_node_aggregate.Loop
 import LanternProofs.X86_64.lantern_node_aggregate.Replay
 import LanternProofs.X86_64.lantern_node_aggregate.Witness
+import LanternProofs.X86_64.lantern_node_archive_done.Equal
 import LanternProofs.X86_64.lantern_node_attnets_set.Equal
 import LanternProofs.X86_64.lantern_node_await.Equal
 import LanternProofs.X86_64.lantern_node_blob_held.Equal

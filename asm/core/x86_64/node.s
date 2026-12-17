@@ -3723,41 +3723,28 @@ LOCAL_FUNCTION lantern_node_archive_queue
 9:  LEAVE 0
 END_FUNCTION lantern_node_archive_queue
 
-/*
- * NODE_EV_DB_ARCHIVE rdi (node.md, the archive): archive_busy 0; a record of kind not 0, of the
- * segment of its slot, goes in the index with lantern_db_add, and on LANTERN_OK the archive's
- * fields take it. r12 the event.
- */
+/* After db_add accepts the record, publish the slot, earliest slot,
+ * segment, end offset and cleared busy flag as one archive cursor. */
 LOCAL_FUNCTION lantern_node_archive_done
-    ENTER 0
-    mov     %rdi, %r12
-    movq    $0, Node_archive_busy(%rbx)
-    cmpq    $0, (32 + DbRecord_kind)(%r12)
-    je      9f
-    mov     (32 + DbRecord_slot)(%r12), %rax
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    mov     16(%rdi), %r8
+    mov     24(%rdi), %r9
+    cmp     %rcx, %rax
+    cmovb   %rax, %rcx
+    add     $(DbRecord__mem + 7), %r9
+    and     $-8, %r9
+    add     %r9, %r8
+    mov     %rax, (%rsi)
+    mov     %rcx, 8(%rsi)
     shr     $DB_SEGMENT_SHIFT, %rax
-    cmp     16(%r12), %rax
-    jne     9f
-    mov     Node_db(%rbx), %rdi
-    add     %rbx, %rdi
-    lea     32(%r12), %rsi
-    lea     24(%r12), %rdx
-    call    lantern_db_add
-    test    %rax, %rax
-    jnz     9f
-    mov     16(%r12), %rax
-    mov     %rax, Node_archive_segment(%rbx)
-    mov     (32 + DbRecord_length)(%r12), %rax
-    add     $(DbRecord__mem + 7), %rax
-    and     $-8, %rax
-    add     24(%r12), %rax
-    mov     %rax, Node_archive_end(%rbx)
-    mov     (32 + DbRecord_slot)(%r12), %rax
-    mov     %rax, Node_archive_slot(%rbx)
-    cmp     Node_archive_first(%rbx), %rax
-    jae     9f
-    mov     %rax, Node_archive_first(%rbx)
-9:  LEAVE 0
+    mov     %rax, 16(%rsi)
+    mov     %r8, 24(%rsi)
+    xor     %r9d, %r9d
+    mov     %r9, 32(%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_archive_done
 
 /*
@@ -6004,8 +5991,32 @@ LOCAL_FUNCTION lantern_node_event
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 470: cmp    $NODE_EV_DB_ARCHIVE, %rax
     jne     4701f
-    mov     %r12, %rdi                      # DB_ARCHIVE: the state record goes in the index
+    movq    $0, Node_archive_busy(%rbx)
+    cmpq    $0, (32 + DbRecord_kind)(%r12)
+    je      994f
+    mov     (32 + DbRecord_slot)(%r12), %rax
+    shr     $DB_SEGMENT_SHIFT, %rax
+    cmp     16(%r12), %rax
+    jne     994f
+    mov     Node_db(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     32(%r12), %rsi
+    lea     24(%r12), %rdx
+    call    lantern_db_add
+    test    %rax, %rax
+    jnz     994f
+    mov     (32 + DbRecord_slot)(%r12), %rax
+    mov     %rax, L(%rsp)
+    mov     Node_archive_first(%rbx), %rax
+    mov     %rax, (L + 8)(%rsp)
+    mov     24(%r12), %rax
+    mov     %rax, (L + 16)(%rsp)
+    mov     (32 + DbRecord_length)(%r12), %rax
+    mov     %rax, (L + 24)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     Node_archive_slot(%rbx), %rsi
     call    lantern_node_archive_done
+994:
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 4701: cmp   $NODE_EV_ENR, %rax
     jne     471f

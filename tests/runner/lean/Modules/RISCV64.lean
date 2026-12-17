@@ -191,6 +191,7 @@ import LanternModels.RISCV64.lantern_merkle_zerosImage
 import LanternModels.RISCV64.lantern_metrics_observeImage
 import LanternModels.RISCV64.lantern_next_fork_epochImage
 import LanternModels.RISCV64.lantern_node_aggregateImage
+import LanternModels.RISCV64.lantern_node_archive_doneImage
 import LanternModels.RISCV64.lantern_node_attnets_setImage
 import LanternModels.RISCV64.lantern_node_awaitImage
 import LanternModels.RISCV64.lantern_node_blob_heldImage
@@ -1652,6 +1653,9 @@ import LanternProofs.RISCV64.lantern_node_aggregate.Loop
 import LanternProofs.RISCV64.lantern_node_aggregate.Replay
 import LanternProofs.RISCV64.lantern_node_aggregate.Retire
 import LanternProofs.RISCV64.lantern_node_aggregate.Witness
+import LanternProofs.RISCV64.lantern_node_archive_done.Equal
+import LanternProofs.RISCV64.lantern_node_archive_done.Program
+import LanternProofs.RISCV64.lantern_node_archive_done.Replay
 import LanternProofs.RISCV64.lantern_node_attnets_set.Equal
 import LanternProofs.RISCV64.lantern_node_attnets_set.Program
 import LanternProofs.RISCV64.lantern_node_attnets_set.Replay

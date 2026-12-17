@@ -3863,41 +3863,35 @@ LOCAL_FUNCTION lantern_node_archive_queue
 9:  LEAVE 0
 END_FUNCTION lantern_node_archive_queue
 
-/*
- * NODE_EV_DB_ARCHIVE a0 (node.md, the archive): archive_busy 0; a record of kind not 0, of the
- * segment of its slot, goes in the index with lantern_db_add, and on LANTERN_OK the archive's
- * fields take it. s7 the event.
- */
+/* After db_add accepts the record, publish the slot, earliest slot,
+ * segment, end offset and cleared busy flag as one archive cursor. */
 LOCAL_FUNCTION lantern_node_archive_done
-    ENTER 0
-    mv      s7, a0
-    STQ     zero, s1, Node_archive_busy
-    ld      t0, (32 + DbRecord_kind)(s7)
-    beqz    t0, 9f
-    ld      t0, (32 + DbRecord_slot)(s7)
-    srli    t0, t0, DB_SEGMENT_SHIFT
-    ld      t1, 16(s7)
-    bne     t0, t1, 9f
-    ld      a0, Node_db(s1)
-    add     a0, s1, a0
-    addi    a1, s7, 32
-    addi    a2, s7, 24
-    call    lantern_db_add
-    bnez    a0, 9f
-    ld      t0, 16(s7)
-    STQ     t0, s1, Node_archive_segment
-    ld      t0, (32 + DbRecord_length)(s7)
-    addi    t0, t0, DbRecord__mem + 7
-    andi    t0, t0, -8
-    ld      t1, 24(s7)
-    add     t0, t0, t1
-    STQ     t0, s1, Node_archive_end
-    ld      t0, (32 + DbRecord_slot)(s7)
-    STQ     t0, s1, Node_archive_slot
-    LDQ     t1, s1, Node_archive_first
-    bgeu    t0, t1, 9f
-    STQ     t0, s1, Node_archive_first
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    ld      t2, 16(a0)
+    ld      t3, 24(a0)
+    sltu    a0, t1, t0
+    sub     a0, zero, a0
+    sub     t1, t1, t0
+    and     t1, t1, a0
+    add     t1, t0, t1
+    srli    a0, t0, DB_SEGMENT_SHIFT
+    addi    t3, t3, (DbRecord__mem + 7)
+    srli    t3, t3, 3
+    slli    t3, t3, 3
+    add     t2, t2, t3
+    li      t3, 0
+    sd      t0, 0(a1)
+    sd      t1, 8(a1)
+    sd      a0, 16(a1)
+    sd      t2, 24(a1)
+    sd      t3, 32(a1)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_node_archive_done
 
 /*
@@ -6178,8 +6172,31 @@ LOCAL_FUNCTION lantern_node_event
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 470: li     t1, NODE_EV_DB_ARCHIVE
     bne     t0, t1, 4701f
-    mv      a0, s3                          # DB_ARCHIVE: the state record goes in the index
+    STQ     zero, s1, Node_archive_busy
+    ld      t0, (32 + DbRecord_kind)(s3)
+    beqz    t0, 994f
+    ld      t0, (32 + DbRecord_slot)(s3)
+    srli    t0, t0, DB_SEGMENT_SHIFT
+    ld      t1, 16(s3)
+    bne     t0, t1, 994f
+    ld      a0, Node_db(s1)
+    add     a0, s1, a0
+    addi    a1, s3, 32
+    addi    a2, s3, 24
+    call    lantern_db_add
+    bnez    a0, 994f
+    ld      t0, (32 + DbRecord_slot)(s3)
+    sd      t0, L(sp)
+    LDQ     t0, s1, Node_archive_first
+    sd      t0, (L + 8)(sp)
+    ld      t0, 24(s3)
+    sd      t0, (L + 16)(sp)
+    ld      t0, (32 + DbRecord_length)(s3)
+    sd      t0, (L + 24)(sp)
+    addi    a0, sp, L
+    ADDQ    a1, s1, Node_archive_slot
     call    lantern_node_archive_done
+994:
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 4701: li    t1, NODE_EV_ENR
     bne     t0, t1, 471f

@@ -518,6 +518,8 @@ import Registered.ARM64.lantern_node_justified.Statement
 import Registered.ARM64.lantern_node_justified.Axioms
 import Registered.ARM64.lantern_node_ptc_event.Statement
 import Registered.ARM64.lantern_node_ptc_event.Axioms
+import Registered.ARM64.lantern_node_archive_done.Statement
+import Registered.ARM64.lantern_node_archive_done.Axioms
 import Registered.ARM64.lantern_seen_init.Statement
 import Registered.ARM64.lantern_seen_init.Axioms
 import Registered.ARM64.lantern_db_init.Statement

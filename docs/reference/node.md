@@ -80,7 +80,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_aggregate`](#function-lantern_node_aggregate): the aggregate of a SignedAggregateAndProof's bytes.
 - [`lantern_node_archive`](#function-lantern_node_archive): moves the finalized chain into the Db.
 - [`lantern_node_archive_base`](#function-lantern_node_archive_base): the base of a replay among the Db's state records.
-- [`lantern_node_archive_done`](#function-lantern_node_archive_done): handles a NODE_EV_DB_ARCHIVE.
+- [`lantern_node_archive_done`](#function-lantern_node_archive_done): publishes the archive cursor after a successful database insertion.
 - [`lantern_node_archive_queue`](#function-lantern_node_archive_queue): queues the archive of a finalized block's post-state.
 - [`lantern_node_archive_state`](#function-lantern_node_archive_state): the BeaconState of an archive record's SSZ bytes.
 - [`lantern_node_attnets`](#function-lantern_node_attnets): the attestation subnets of the node at an epoch.
@@ -4580,40 +4580,58 @@ lantern_node_archive_base(slot) -> (slot, state)
 
 ## Function `lantern_node_archive_done`
 
-Handles a NODE_EV_DB_ARCHIVE.
+Publishes the archive cursor after a successful database insertion.
 
 ### Signature
 
 ```
-lantern_node_archive_done(event)
+lantern_node_archive_done(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `event` | input | `NodeEvent` |
+| `view` | input | Four little-endian u64 words holding the slot, previous first slot, record offset and data length |
+| `out` | output | Five contiguous little-endian u64 words starting at `Node_archive_slot` |
+
+### Returns
+
+- Returns `OK` (0).
+
+### Caller must
+
+- Lend a readable 32-byte view and a disjoint writable 40-byte output, both aligned to 8 bytes for the call. All values are public.
+- Supply the accepted record’s slot, offset below 2^44 and length at most 2^32, and the old value of `Node_archive_first`.
 
 ### Function does
 
-- Sets `archive_busy` to 0.
-- A record of kind not 0 goes in the index with lantern_db_add, of the segment of its slot, and on `LANTERN_OK` the archive's fields take it (node.md, the archive).
+- Write the slot, the minimum of the slot and previous first slot, the segment number (slot divided by 8192), the end offset and a zero busy flag.
+- Compute the end by adding the 80-byte record header to the data length, rounding up to a multiple of eight and adding the record offset.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the old output, changes the input, retains pointers or calls another function.
+
+### Effects
+
+- Writes exactly the five output words. No OS effects.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Uses 8 stack bytes on x86-64 including the return address and none on ARM64 or RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_archive_done`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `event`.
+- L0, local to the core object. The section 6 argument order is `view`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodeArchiveDone.ref` uses ETHLIB slots and little-endian decoding. The theorem `endFits` bounds the end offset under the database limits.
+
+### Proofs
+
+- `Lantern.<ISA>.lantern_node_archive_done.equal` covers the cursor update. The linked checks bind the event handler’s guards, insertion call and argument preparation. Database insertion has its own contract.
 
 ## Function `lantern_node_archive_queue`
 
@@ -7465,6 +7483,8 @@ lantern_node_event(event)
 | `event` | input | `NodeEvent` |
 
 ### Function does
+
+- On `NODE_EV_DB_ARCHIVE`, clear the busy flag even on failure. Require a nonzero record kind and a segment matching the slot divided by 8192. Call `lantern_db_add` with the record at event offset 32 and the offset word at 24. On success pass the slot, previous first slot, offset and length to [lantern_node_archive_done](#function-lantern_node_archive_done) to update the cursor.
 
 - On `NODE_EV_PAYLOAD_ATTESTATION`, require exactly 146 bytes before reading the block root at offset 8. Look up the block and, if found, pass the byte count, state ID and status to [lantern_node_ptc_event](#function-lantern_node_ptc_event). On success with a nonzero kind, put the bytes and submit that kind with the returned state ID and new byte ID.
 
