@@ -3840,41 +3840,28 @@ LOCAL_FUNCTION lantern_node_seg_end
     ret
 END_FUNCTION lantern_node_seg_end
 
-/* The NodeBlock entry a0 is free: its bytes go (a BYTES_FREE), root and parent_root all 0xff bytes. Locals: sp+0 the entry. */
+/* Return the old data ID and reset the 96-byte lookup prefix. */
+.if NodeBlock_slot != 64 || NodeBlock_data_id != 72 || NodeBlock_state_id != 80 || NodeBlock_status != 88
+.error "NodeBlock prefix layout"
+.endif
 LOCAL_FUNCTION lantern_node_free_block
-    FRAME 16
-    sd      a0, 0(sp)
-    ld      a1, NodeBlock_data_id(a0)
-    beqz    a1, 1f
-    li      a0, NODE_ACT_BYTES_FREE
-    li      a2, 0
-    call    lantern_node_ids
-1:  ld      a0, 0(sp)
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, NodeBlock_data_id(a0)
+    sd      t0, 0(a1)
     li      t0, -1
-    sd      t0, 0(a0)
-    sd      t0, 8(a0)
-    sd      t0, 16(a0)
-    sd      t0, 24(a0)
-    sd      t0, 32(a0)
-    sd      t0, 40(a0)
-    sd      t0, 48(a0)
-    sd      t0, 56(a0)
-    sd      t0, NodeBlock_slot(a0)
-    sd      zero, NodeBlock_data_id(a0)
-    sd      zero, NodeBlock_state_id(a0)
+    .irp off,0,8,16,24,32,40,48,56,NodeBlock_slot
+    sd      t0, \off(a0)
+    .endr
+    li      t0, 0
+    sd      t0, NodeBlock_data_id(a0)
+    sd      t0, NodeBlock_state_id(a0)
     li      t0, NODE_BLOCK_FREE
     sd      t0, NodeBlock_status(a0)
-    addi    a0, a0, NodeBlock_envelope_id
-    addi    a1, sp, 0
-    call    lantern_node_free_envelope
-    bnez    a0, 984f
-    ld      a1, 0(sp)
-    beqz    a1, 984f
-    li      a0, NODE_ACT_BYTES_FREE
-    li      a2, 0
-    call    lantern_node_ids
-984:
-    UNFRAME 16
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_node_free_block
 
 /* Detach a 24-byte envelope descriptor and return its former ID.
@@ -3905,6 +3892,30 @@ END_FUNCTION lantern_node_free_envelope
  * NODE_BLOCK_BACKFILL go, and the last request is weighed. s3 an entry, s4 the entries left, s7
  * its segment. Locals: L a DbRecord (80), L+80 the offset.
  */
+/* The record at L is dead here. Return both IDs through that word in order. */
+.macro RELEASE_BACKFILL_BLOCK block
+    mv      a0, \block
+    addi    a1, sp, L
+    call    lantern_node_free_block
+    bnez    a0, 984f
+    ld      a1, L(sp)
+    beqz    a1, 984f
+    li      a0, NODE_ACT_BYTES_FREE
+    li      a2, 0
+    call    lantern_node_ids
+984:
+    addi    a0, \block, NodeBlock_envelope_id
+    addi    a1, sp, L
+    call    lantern_node_free_envelope
+    bnez    a0, 984f
+    ld      a1, L(sp)
+    beqz    a1, 984f
+    li      a0, NODE_ACT_BYTES_FREE
+    li      a2, 0
+    call    lantern_node_ids
+984:
+.endm
+
 LOCAL_FUNCTION lantern_node_backfill_link
     ENTER 112
     ld      t0, Node_flags(s1)
@@ -3985,8 +3996,7 @@ LOCAL_FUNCTION lantern_node_backfill_link
     addi    t1, s1, Node_backfill_root
     addi    t2, s3, NodeBlock_parent_root
     COPY32  t1, t2
-    mv      a0, s3
-    call    lantern_node_free_block
+    RELEASE_BACKFILL_BLOCK s3
     j       1b
 20: ld      t0, Node_backfill_handle(s1)    # no stream and no check left: the rest are of no chain
     bnez    t0, 99f
@@ -4030,8 +4040,7 @@ LOCAL_FUNCTION lantern_node_backfill_link
     ld      t0, NodeBlock_status(s3)
     li      t1, NODE_BLOCK_BACKFILL
     bne     t0, t1, 25f
-    mv      a0, s3
-    call    lantern_node_free_block
+    RELEASE_BACKFILL_BLOCK s3
 25: addi    s3, s3, NodeBlock__mem
     addi    s4, s4, -1
     j       24b

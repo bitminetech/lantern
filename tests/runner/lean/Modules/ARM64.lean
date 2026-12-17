@@ -206,6 +206,7 @@ import LanternModels.ARM64.lantern_node_find_openingImage
 import LanternModels.ARM64.lantern_node_find_peerImage
 import LanternModels.ARM64.lantern_node_find_streamImage
 import LanternModels.ARM64.lantern_node_forkImage
+import LanternModels.ARM64.lantern_node_free_blockImage
 import LanternModels.ARM64.lantern_node_free_envelopeImage
 import LanternModels.ARM64.lantern_node_free_responsesImage
 import LanternModels.ARM64.lantern_node_gossip_heldImage
@@ -1156,6 +1157,7 @@ import LanternProofs.ARM64.lantern_node_find_stream.Equal
 import LanternProofs.ARM64.lantern_node_fork.Equal
 import LanternProofs.ARM64.lantern_node_fork.Model
 import LanternProofs.ARM64.lantern_node_fork.Placement
+import LanternProofs.ARM64.lantern_node_free_block.Equal
 import LanternProofs.ARM64.lantern_node_free_envelope.Equal
 import LanternProofs.ARM64.lantern_node_free_responses.Equal
 import LanternProofs.ARM64.lantern_node_gossip_held.Equal

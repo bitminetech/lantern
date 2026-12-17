@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind the envelope detachment and its three ID handoffs."""
+"""Bind the envelope detachment and its four ID handoffs."""
 import argparse
 from functools import cache
 import hashlib
@@ -19,7 +19,7 @@ from check_sha256_short_linked import symbol_addresses
 
 
 ROOT = "lantern_node_free_envelope"
-CALLERS = ("lantern_node_prune", "lantern_node_free_block", "lantern_node_archive")
+CALLERS = ("lantern_node_prune", "lantern_node_backfill_link", "lantern_node_archive")
 
 
 @cache
@@ -31,19 +31,21 @@ def image(target, preset, name):
     return code
 
 
-def wrapper(isa, caller):
-    # NodeBlock + 216, a separate stack word, status check, ID reload,
-    # skip zero IDs, then NODE_ACT_BYTES_FREE and zero as the last argument.
-    small = caller == "lantern_node_free_block"
+def wrapper(isa, caller, index):
+    # Both loops use the same stack word once the DB record is dead.
+    # Check status and ID before transferring BYTES_FREE with a zero argument.
+    backfill = caller == "lantern_node_backfill_link"
     if isa == "x86_64":
-        return (bytes.fromhex("488dbfd8000000 " + ("488d3424" if small else "488d742420")),
-                bytes.fromhex("4885c0 " + ("7515 488b3424" if small else "7516 488b742420") +
-                              " 4885f6 740c bf04000000 31d2"))
+        arg = "498dbc24d8000000" if backfill else "488dbfd8000000"
+        return (bytes.fromhex(arg + " 488d742420"),
+                bytes.fromhex("4885c0 7516 488b742420 4885f6 740c bf04000000 31d2"))
     if isa == "arm64":
-        return (struct.pack("<II", 0x91036000, 0x910043e1 if small else 0x910183e1),
-                struct.pack("<5I", 0xb50000c0, 0xf9400be1 if small else 0xf94033e1,
-                            0xb4000081, 0xd2800080, 0xd2800002))
-    return (bytes.fromhex("1305850d 8a85"), bytes.fromhex("09e9 8265 99c5 1145 0146"))
+        reg = (26, 21)[index] if backfill else 0
+        arg = 0x91036000 | (reg << 5)
+        return (struct.pack("<II", arg, 0x910183e1),
+                struct.pack("<5I", 0xb50000c0, 0xf94033e1, 0xb4000081, 0xd2800080, 0xd2800002))
+    arg = "1385890d" if backfill else "1305850d"
+    return (bytes.fromhex(arg + " 8a85"), bytes.fromhex("09e9 8265 99c5 1145 0146"))
 
 
 def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=False):
@@ -83,9 +85,10 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 start = address(caller)
                 text = read(start, obj.functions[caller].size)
                 positions = slot.decoded_calls(isa, text, start, leaf)
-                ac.require(len(positions) == 1, f"{path}: wrong {caller} sites {positions}")
-                before, handoff = wrapper(isa, caller)
-                for off in positions:
+                ac.require(len(positions) == (2 if caller == "lantern_node_backfill_link" else 1),
+                            f"{path}: wrong {caller} sites {positions}")
+                for index, off in enumerate(sorted(positions)):
+                    before, handoff = wrapper(isa, caller, index)
                     site = start + off
                     resume = site + slot.CALL_BYTES[isa]
                     dest, disp, operand = signed_call(isa, read, site, int(isa == "x86_64"))

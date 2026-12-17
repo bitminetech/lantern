@@ -4852,6 +4852,7 @@ lantern_node_backfill_link()
 
 - With `NODE_FLAG_DB`: while a block in `NODE_BLOCK_BACKFILL` has the root `backfill_root` and a slot below `backfill_slot`, its record goes at the end of the segment of its slot with a DB_APPEND; `backfill_slot` and `backfill_root` follow, and the entry is free (node.md).
 - Then, with no backfill stream and no block in `NODE_BLOCK_BF_CHECKING`, the blocks left in `NODE_BLOCK_BACKFILL` go, and the last request is weighed.
+- In both loops retire the prefix with [lantern_node_free_block](#function-lantern_node_free_block), then detach the descriptor with [lantern_node_free_envelope](#function-lantern_node_free_envelope). Check each status before reading its output. Pass each nonzero ID to lantern_node_ids for BYTES_FREE before reusing the output word.
 
 ### Function never
 
@@ -7867,42 +7868,55 @@ lantern_node_fork(slot, schedule, out) -> status
 
 ## Function `lantern_node_free_block`
 
-Frees a block entry.
+Retire the lookup prefix of a backfill block and return its old byte ID.
 
 ### Signature
 
 ```
-lantern_node_free_block(entry)
+lantern_node_free_block(entry, released) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `entry` | state | the `NodeBlock` entry |
+| `entry` | state | first 96 bytes of the NodeBlock, through status |
+| `released` | output | u64 byte ID, zero if absent |
+
+### Returns
+
+- `LANTERN_OK` with the former data ID and a free block prefix.
+
+### Caller must
+
+- Own the entry exclusively. Supply separate 8-byte aligned, non-wrapping buffers of 96 and 8 bytes with extents established independently. Keep both apart from code and the callee's return address. The fields are public.
+- Reserve action capacity for the data and envelope releases. Transfer a nonzero returned ID exactly once through [lantern_node_ids](#function-lantern_node_ids) with `NODE_ACT_BYTES_FREE` and final argument zero. Detach the envelope separately before reusing the entry.
 
 ### Function does
 
-- When freeing an envelope, pass its ID, status and length as a single descriptor to [lantern_node_free_envelope](#function-lantern_node_free_envelope). Check status before reading the released ID. Hand a nonzero ID directly to lantern_node_ids for BYTES_FREE.
-
-- Queues a BYTES_FREE of its bytes.
-- Its root and parent_root become all 0xff bytes.
+- Read the old data ID at offset 72 into `released`.
+- Fill the root, parent root and slot with all ones. Clear the data and state IDs. Set status to `NODE_BLOCK_FREE` (9). This applies even to an absent data ID.
 
 ### Function never
 
-- Makes an OS call.
+- Touches the rest of the entry, dereferences an ID, calls another function or the OS, or accesses the action queue.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 16 modeled instructions on x86-64 and 19 on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_free_block`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `entry`.
+- Argument order: `entry`, `released`.
+
+### Reference
+
+- [ETHLIB ID decoding and block update](../../lean/Reference/LanternReference/NodeFreeBlock.lean), [guarded vectors](../../tests/generator/node_free_block.py) and [linked ID transfers](../../tests/runner/check_node_free_block_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_free_block/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_free_block/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_free_block/Statement.lean).
 
 ## Function `lantern_node_free_envelope`
 

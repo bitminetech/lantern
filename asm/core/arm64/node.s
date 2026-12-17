@@ -3327,36 +3327,25 @@ LOCAL_FUNCTION lantern_node_seg_end
     ret
 END_FUNCTION lantern_node_seg_end
 
-/* The NodeBlock entry x0 is free: its bytes go (a BYTES_FREE), root and parent_root all 0xff bytes. */
+/* Return the old data ID and reset the 96-byte lookup prefix. */
+.if NodeBlock_slot != 64 || NodeBlock_data_id != 72 || NodeBlock_state_id != 80 || NodeBlock_status != 88
+.error "NodeBlock prefix layout"
+.endif
 LOCAL_FUNCTION lantern_node_free_block
-    FRAME 16
-    str     x0, [sp, #16]
-    ldr     x1, [x0, #NodeBlock_data_id]
-    cbz     x1, 1f
-    mov     x0, #NODE_ACT_BYTES_FREE
-    mov     x2, #0
-    bl      lantern_node_ids
-1:  ldr     x0, [sp, #16]
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0, #NodeBlock_data_id]
+    str     x9, [x1]
     mov     x9, #-1
-    stp     x9, x9, [x0]
-    stp     x9, x9, [x0, #16]
-    stp     x9, x9, [x0, #32]
-    stp     x9, x9, [x0, #48]
-    str     x9, [x0, #NodeBlock_slot]
-    stp     xzr, xzr, [x0, #NodeBlock_data_id]
+    .irp off,0,8,16,24,32,40,48,56,NodeBlock_slot
+    str     x9, [x0, #\off]
+    .endr
+    mov     x9, #0
+    str     x9, [x0, #NodeBlock_data_id]
+    str     x9, [x0, #NodeBlock_state_id]
     mov     x9, #NODE_BLOCK_FREE
     str     x9, [x0, #NodeBlock_status]
-    add     x0, x0, #NodeBlock_envelope_id
-    add     x1, sp, #16
-    bl      lantern_node_free_envelope
-    cbnz    x0, 984f
-    ldr     x1, [sp, #16]
-    cbz     x1, 984f
-    mov     x0, #NODE_ACT_BYTES_FREE
-    mov     x2, #0
-    bl      lantern_node_ids
-984:
-    UNFRAME 16
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_node_free_block
 
 /* Detach a 24-byte envelope descriptor and return its former ID.
@@ -3383,6 +3372,30 @@ END_FUNCTION lantern_node_free_envelope
  * the blocks left in NODE_BLOCK_BACKFILL go, and the last request is weighed. x21 an entry, x22 the entries left, x26 the block,
  * x27 its segment, x28 one in NODE_BLOCK_BF_CHECKING. Locals: L a DbRecord (80), L+80 the offset.
  */
+/* The record at L is dead here. Return both IDs through that word in order. */
+.macro RELEASE_BACKFILL_BLOCK block
+    mov     x0, \block
+    add     x1, sp, #L
+    bl      lantern_node_free_block
+    cbnz    x0, 984f
+    ldr     x1, [sp, #L]
+    cbz     x1, 984f
+    mov     x0, #NODE_ACT_BYTES_FREE
+    mov     x2, #0
+    bl      lantern_node_ids
+984:
+    add     x0, \block, #NodeBlock_envelope_id
+    add     x1, sp, #L
+    bl      lantern_node_free_envelope
+    cbnz    x0, 984f
+    ldr     x1, [sp, #L]
+    cbz     x1, 984f
+    mov     x0, #NODE_ACT_BYTES_FREE
+    mov     x2, #0
+    bl      lantern_node_ids
+984:
+.endm
+
 LOCAL_FUNCTION lantern_node_backfill_link
     ENTER 112
     ldr     x9, [x19, #Node_flags]
@@ -3464,8 +3477,7 @@ LOCAL_FUNCTION lantern_node_backfill_link
     add     x9, x19, #Node_backfill_root
     add     x10, x26, #NodeBlock_parent_root
     COPY32  x9, x10
-    mov     x0, x26
-    bl      lantern_node_free_block
+    RELEASE_BACKFILL_BLOCK x26
     b       1b
 20: ldr     x9, [x19, #Node_backfill_handle] /* no stream and no check left: the rest are of no chain */
     cbnz    x9, 99f
@@ -3509,8 +3521,7 @@ LOCAL_FUNCTION lantern_node_backfill_link
     ldr     x9, [x21, #NodeBlock_status]
     cmp     x9, #NODE_BLOCK_BACKFILL
     b.ne    25f
-    mov     x0, x21
-    bl      lantern_node_free_block
+    RELEASE_BACKFILL_BLOCK x21
 25: add     x21, x21, #NodeBlock__mem
     sub     x22, x22, #1
     b       24b

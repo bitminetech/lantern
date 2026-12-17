@@ -3738,39 +3738,22 @@ LOCAL_FUNCTION lantern_node_seg_end
     ret
 END_FUNCTION lantern_node_seg_end
 
-/* The NodeBlock entry rdi is free: its bytes go (a BYTES_FREE), root and parent_root all 0xff bytes. Locals: rsp+0 the entry. */
+/* Return the old data ID and reset the 96-byte lookup prefix. */
+.if NodeBlock_slot != 64 || NodeBlock_data_id != 72 || NodeBlock_state_id != 80 || NodeBlock_status != 88
+.error "NodeBlock prefix layout"
+.endif
 LOCAL_FUNCTION lantern_node_free_block
-    FRAME 16
-    mov     %rdi, 0(%rsp)
-    mov     NodeBlock_data_id(%rdi), %rsi
-    test    %rsi, %rsi
-    jz      1f
-    mov     $NODE_ACT_BYTES_FREE, %edi
-    xor     %edx, %edx
-    call    lantern_node_ids
-1:  mov     0(%rsp), %rdi
-    pcmpeqd %xmm0, %xmm0
-    movdqu  %xmm0, (%rdi)
-    movdqu  %xmm0, 16(%rdi)
-    movdqu  %xmm0, 32(%rdi)
-    movdqu  %xmm0, 48(%rdi)
-    movq    $-1, NodeBlock_slot(%rdi)
+    UNWIND_END_PROLOGUE
+    mov     NodeBlock_data_id(%rdi), %rax
+    mov     %rax, (%rsi)
+    .irp off,0,8,16,24,32,40,48,56,NodeBlock_slot
+    movq    $-1, \off(%rdi)
+    .endr
     movq    $0, NodeBlock_data_id(%rdi)
     movq    $0, NodeBlock_state_id(%rdi)
     movq    $NODE_BLOCK_FREE, NodeBlock_status(%rdi)
-    lea     NodeBlock_envelope_id(%rdi), %rdi
-    lea     0(%rsp), %rsi
-    call    lantern_node_free_envelope
-    test    %rax, %rax
-    jnz     984f
-    mov     0(%rsp), %rsi
-    test    %rsi, %rsi
-    jz      984f
-    mov     $NODE_ACT_BYTES_FREE, %edi
-    xor     %edx, %edx
-    call    lantern_node_ids
-984:
-    UNFRAME 16
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_free_block
 
 /* Detach a 24-byte envelope descriptor and return its former ID.
@@ -3797,6 +3780,34 @@ END_FUNCTION lantern_node_free_envelope
  * NODE_BLOCK_BACKFILL go. r12 an entry, r13 the entries left, S7 its segment. Locals: L a DbRecord
  * (80), L+80 the offset.
  */
+/* The record at L is dead here. Return both IDs through that word in order. */
+.macro RELEASE_BACKFILL_BLOCK block
+    mov     \block, %rdi
+    lea     L(%rsp), %rsi
+    call    lantern_node_free_block
+    test    %rax, %rax
+    jnz     984f
+    mov     L(%rsp), %rsi
+    test    %rsi, %rsi
+    jz      984f
+    mov     $NODE_ACT_BYTES_FREE, %edi
+    xor     %edx, %edx
+    call    lantern_node_ids
+984:
+    lea     NodeBlock_envelope_id(\block), %rdi
+    lea     L(%rsp), %rsi
+    call    lantern_node_free_envelope
+    test    %rax, %rax
+    jnz     984f
+    mov     L(%rsp), %rsi
+    test    %rsi, %rsi
+    jz      984f
+    mov     $NODE_ACT_BYTES_FREE, %edi
+    xor     %edx, %edx
+    call    lantern_node_ids
+984:
+.endm
+
 LOCAL_FUNCTION lantern_node_backfill_link
     ENTER 112
     testq   $NODE_FLAG_DB, Node_flags(%rbx)
@@ -3876,8 +3887,7 @@ LOCAL_FUNCTION lantern_node_backfill_link
     lea     Node_backfill_root(%rbx), %rdi
     lea     NodeBlock_parent_root(%r12), %rsi
     COPY32  %rdi, %rsi
-    mov     %r12, %rdi
-    call    lantern_node_free_block
+    RELEASE_BACKFILL_BLOCK %r12
     jmp     1b
 20: cmpq    $0, Node_backfill_handle(%rbx)  # no stream and no check left: the rest are of no chain
     jne     99f
@@ -3919,8 +3929,7 @@ LOCAL_FUNCTION lantern_node_backfill_link
     jz      26f
     cmpq    $NODE_BLOCK_BACKFILL, NodeBlock_status(%r12)
     jne     25f
-    mov     %r12, %rdi
-    call    lantern_node_free_block
+    RELEASE_BACKFILL_BLOCK %r12
 25: add     $NodeBlock__mem, %r12
     dec     %r13
     jmp     24b
