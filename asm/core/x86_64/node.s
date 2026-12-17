@@ -11957,45 +11957,29 @@ LOCAL_FUNCTION lantern_node_envelope_response
     ret
 END_FUNCTION lantern_node_envelope_response
 
-/*
- * The gap rule (node.md): with no block in NODE_BLOCK_HASHING and a block in NODE_BLOCK_WAITING below
- * sync_slot whose parent root no block has, sync_slot takes the head's slot + 1. r12 an entry, r13
- * the entries left, S7 1 once a waiting block lacks its parent.
- */
+/* First hashing block or waiting block below the sync cursor.
+ * Setting bit 2 maps WAITING (1) to HASHING (5) and preserves HASHING. */
 LOCAL_FUNCTION lantern_node_sync_gap
-    ENTER 0
-    movq    $0, S7(%rsp)
-    PART    %r12, %r13, %rbx, Node_blocks
-1:  test    %r13, %r13
-    jz      3f
-    mov     NodeBlock_status(%r12), %rax
-    cmp     $NODE_BLOCK_HASHING, %rax
-    je      9f
-    cmp     $NODE_BLOCK_WAITING, %rax
-    jne     2f
-    cmpq    $0, S7(%rsp)
-    jne     2f
-    mov     NodeBlock_slot(%r12), %rax
-    cmp     Node_sync_slot(%rbx), %rax
+    UNWIND_END_PROLOGUE
+    xor     %eax, %eax
+1:  cmp     8(%rsi), %rax
     jae     2f
-    lea     NodeBlock_parent_root(%r12), %rdi
-    call    lantern_node_find_block
-    cmp     $-1, %rax
-    jne     2f
-    movq    $1, S7(%rsp)
-2:  add     $NodeBlock__mem, %r12
-    dec     %r13
+    mov     (%rsi), %rcx
+    cmp     (%rdi), %rcx
+    mov     $0, %ecx
+    seta    %cl
+    shl     $2, %rcx
+    mov     (NodeBlock_status - NodeBlock_slot)(%rdi), %r8
+    or      %r8, %rcx
+    xor     $NODE_BLOCK_HASHING, %rcx
+    je      3f
+    add     16(%rsi), %rdi
+    add     $(1), %rax
     jmp     1b
-3:  cmpq    $0, S7(%rsp)
-    je      9f
-    lea     Node_head_root(%rbx), %rdi
-    call    lantern_node_find_block
-    cmp     $-1, %rax
-    je      9f
-    mov     NodeBlock_slot(%rdx), %rax
-    inc     %rax
-    mov     %rax, Node_sync_slot(%rbx)
-9:  LEAVE 0
+2:  mov     $-1, %rax
+3:  mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_sync_gap
 
 /*
@@ -12097,13 +12081,53 @@ LOCAL_FUNCTION lantern_node_sync
     jmp     30b
 31: testq   $NODE_FLAG_SYNCING, Node_flags(%rbx)
     jnz     9f
+    /* After a missing parent, scan only for a hashing veto by setting the limit to zero. */
+    PART    %r12, %r13, %rbx, Node_blocks
+    mov     Node_sync_slot(%rbx), %rax
+    mov     %rax, L(%rsp)
+    movq    $NodeBlock__mem, (L + 16)(%rsp)
+    movq    $0, S8(%rsp)
+781:
+    test    %r13, %r13
+    jz      783f
+    mov     %r13, (L + 8)(%rsp)
+    lea     NodeBlock_slot(%r12), %rdi
+    lea     L(%rsp), %rsi
+    lea     (L + 24)(%rsp), %rdx
     call    lantern_node_sync_gap
+    test    %rax, %rax
+    jnz     9f
+    mov     (L + 24)(%rsp), %rax
+    cmp     $-1, %rax
+    je      783f
+    sub     %rax, %r13
+    imul    $NodeBlock__mem, %rax, %rcx
+    add     %rcx, %r12
+    cmpq    $NODE_BLOCK_HASHING, NodeBlock_status(%r12)
+    je      782f
+    lea     NodeBlock_parent_root(%r12), %rdi
+    add     $NodeBlock__mem, %r12
+    dec     %r13
+    call    lantern_node_find_block
+    cmp     $-1, %rax
+    jne     781b
+    movq    $1, S8(%rsp)
+    movq    $0, L(%rsp)
+    jmp     781b
+782:
+    movq    $0, S8(%rsp)
+783:
     lea     Node_head_root(%rbx), %rdi
     call    lantern_node_find_block
     cmp     $-1, %rax
     je      9f
     mov     NodeBlock_slot(%rdx), %rax
-    inc     %rax
+    add     $1, %rax
+    jc      9f
+    cmpq    $0, S8(%rsp)
+    je      784f
+    mov     %rax, Node_sync_slot(%rbx)
+784:
     mov     Node_sync_slot(%rbx), %rcx
     cmp     %rax, %rcx
     cmova   %rcx, %rax

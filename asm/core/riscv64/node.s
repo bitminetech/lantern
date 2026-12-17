@@ -12162,42 +12162,41 @@ LOCAL_FUNCTION lantern_node_envelope_response
     .option pop
 END_FUNCTION lantern_node_envelope_response
 
-/*
- * The gap rule (node.md): with no block in NODE_BLOCK_HASHING and a block in NODE_BLOCK_WAITING below
- * sync_slot whose parent root no block has, sync_slot takes the head's slot + 1. s3 an entry, s4 the
- * entries left, s7 1 once a waiting block lacks its parent.
- */
+/* First hashing block or waiting block below the sync cursor.
+ * Setting bit 2 maps WAITING (1) to HASHING (5) and preserves HASHING. */
 LOCAL_FUNCTION lantern_node_sync_gap
-    ENTER 0
-    li      s7, 0
-    PART    s3, s4, s1, Node_blocks
-1:  beqz    s4, 3f
-    ld      t0, NodeBlock_status(s3)
-    li      t1, NODE_BLOCK_HASHING
-    beq     t0, t1, 9f
-    li      t1, NODE_BLOCK_WAITING
-    bne     t0, t1, 2f
-    bnez    s7, 2f
-    ld      t0, NodeBlock_slot(s3)
-    ld      t1, Node_sync_slot(s1)
-    bgeu    t0, t1, 2f
-    addi    a0, s3, NodeBlock_parent_root
-    call    lantern_node_find_block
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    li      t0, 0
+1:  ld      t1, 8(a1)
+    bltu    t0, t1, 2f
     li      t0, -1
-    bne     a0, t0, 2f
-    li      s7, 1
-2:  addi    s3, s3, NodeBlock__mem
-    addi    s4, s4, -1
-    j       1b
-3:  beqz    s7, 9f
-    addi    a0, s1, Node_head_root
-    call    lantern_node_find_block
-    li      t0, -1
-    beq     a0, t0, 9f
-    ld      t0, NodeBlock_slot(a1)
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    sltu    t1, t1, t2
+    slli    t1, t1, 2
+    ld      t2, (NodeBlock_status - NodeBlock_slot)(a0)
+    or      t1, t2, t1
+    xori    t1, t1, NODE_BLOCK_HASHING
+    bne     t1, zero, 3f
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+3:  ld      t1, 16(a1)
+    add     a0, a0, t1
     addi    t0, t0, 1
-    sd      t0, Node_sync_slot(s1)
-9:  LEAVE 0
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_node_sync_gap
 
 /*
@@ -12305,13 +12304,54 @@ LOCAL_FUNCTION lantern_node_sync
 31: ld      t0, Node_flags(s1)
     andi    t0, t0, NODE_FLAG_SYNCING
     bnez    t0, 9f
+    /* After a missing parent, scan only for a hashing veto by setting the limit to zero. */
+    PART    s3, s4, s1, Node_blocks
+    ld      t0, Node_sync_slot(s1)
+    sd      t0, L(sp)
+    li      t0, NodeBlock__mem
+    sd      t0, (L + 16)(sp)
+    li      s8, 0
+781:
+    beqz    s4, 783f
+    sd      s4, (L + 8)(sp)
+    addi    a0, s3, NodeBlock_slot
+    addi    a1, sp, L
+    addi    a2, sp, (L + 24)
     call    lantern_node_sync_gap
+    bnez    a0, 9f
+    ld      t0, (L + 24)(sp)
+    li      t1, -1
+    beq     t0, t1, 783f
+    sub     s4, s4, t0
+    li      t1, NodeBlock__mem
+    mul     t0, t0, t1
+    add     s3, s3, t0
+    ld      t0, NodeBlock_status(s3)
+    li      t1, NODE_BLOCK_HASHING
+    beq     t0, t1, 782f
+    addi    a0, s3, NodeBlock_parent_root
+    addi    s3, s3, NodeBlock__mem
+    addi    s4, s4, -1
+    call    lantern_node_find_block
+    li      t0, -1
+    bne     a0, t0, 781b
+    li      s8, 1
+    sd      zero, L(sp)
+    j       781b
+782:
+    li      s8, 0
+783:
     addi    a0, s1, Node_head_root
     call    lantern_node_find_block
     li      t0, -1
     beq     a0, t0, 9f
-    ld      s8, NodeBlock_slot(a1)
-    addi    s8, s8, 1
+    ld      t0, NodeBlock_slot(a1)
+    addi    t0, t0, 1
+    beqz    t0, 9f
+    beqz    s8, 784f
+    sd      t0, Node_sync_slot(s1)
+784:
+    mv      s8, t0
     ld      t0, Node_sync_slot(s1)
     bleu    t0, s8, 33f
     mv      s8, t0

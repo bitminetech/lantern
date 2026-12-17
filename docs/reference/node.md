@@ -247,7 +247,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_subnets_want`](#function-lantern_node_subnets_want): the beacon_attestation subnets the node keeps.
 - [`lantern_node_subscribe`](#function-lantern_node_subscribe): keeps the node's gossip topics in step with the forks.
 - [`lantern_node_sync`](#function-lantern_node_sync): reads the sync's responses and sends its next requests.
-- [`lantern_node_sync_gap`](#function-lantern_node_sync_gap): moves the sync back to a gap a peer left.
+- [`lantern_node_sync_gap`](#function-lantern_node_sync_gap): finds the first hashing veto or waiting block needing a parent lookup.
 - [`lantern_node_sync_values`](#function-lantern_node_sync_values): the two sync rewards given the active balance and base reward per increment.
 - [`lantern_node_syncnets_want`](#function-lantern_node_syncnets_want): the sync_committee subnets the node keeps.
 - [`lantern_node_topics`](#function-lantern_node_topics): queues the gossip topics of a fork.
@@ -708,7 +708,7 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
   - Each record, in order: a `NodeMessage` of the operation's topic whose `handle` is 2^63 + 2^32 times the entry's index + the record's place, with the slot, root and bytes of lantern_node_message_bytes, then the `MESSAGE_STATUS` path of `LIBP2P_MSG_NEW` (lantern_node_message_run).
   - Its `NODE_WORK_GOSSIP`: of `LANTERN_VALID`, its bytes in a ByteList at `NodeEvent_chunk` of the event (lantern_node_run). At its `NODE_EV_WORK_DONE` of `LANTERN_VALID` with `NODE_FLAG_SUBSCRIBED`, the publish of those bytes on its topic, then the rest of a `NODE_WORK_GOSSIP`'s end.
   - A `VALIDATION` of a handle with bit 63 goes to its entry, in place of libp2p (lantern_node_api_local): `LIBP2P_REJECT` sets the place's bit in `failures`; after the last record, the answer and the entry's end. The answer: 200 with no bit set; else 400, an `ErrorMessage` for a bid, the IndexedErrorMessage of the places for preferences. A connection gone (`API_STREAM_GONE`) gets no answer.
-- After the subscriptions and the serving, with `p2p`: the response bytes of each stream in `NODE_STREAM_RESPONSE` are read. Then, when the fork of the store's slot is fulu or later, each peer whose Status the node read and that has neither `NODE_PEER_METADATA` nor `NODE_PEER_METADATA_ASKED` gets a GetMetaData v3 request, as a request of the node with no request bytes, while the streams part has room for it and two more entries, and takes `NODE_PEER_METADATA_ASKED`. Then, with no `NODE_FLAG_SYNCING`, no block in `NODE_BLOCK_HASHING`, and a block in `NODE_BLOCK_WAITING` at a slot below `sync_slot` whose parent root no block of the node has (a gap a peer left): `sync_slot` takes the head's slot + 1. Then, with no `NODE_FLAG_SYNCING`, a BeaconBlocksByRange (v2 from altair, v1 before) to the first peer from `sync_peer`, in the order of the peers part and around, with a Status of the node's `fork_digest` whose `head_slot` is at least the start slot and whose `earliest_slot` is at most it, and when the fork of the store's slot is fulu or later with `NODE_PEER_METADATA`: the start slot is the head's slot + 1, or `sync_slot` when that is higher; the count is at most `NODE_SYNC_BATCH` and reaches the peer's `head_slot`; the step is 1. The node takes `NODE_FLAG_SYNCING`; `sync_start` takes the start slot, `sync_got` 0, `sync_peer` the peer's index + 1, and `sync_slot` the start slot + the count. A response that waits for room makes `wakeup` the tick's time.
+- After the subscriptions and the serving, with `p2p`: the response bytes of each stream in `NODE_STREAM_RESPONSE` are read. Then, when the fork of the store's slot is fulu or later, each peer whose Status the node read and that has neither `NODE_PEER_METADATA` nor `NODE_PEER_METADATA_ASKED` gets a GetMetaData v3 request, as a request of the node with no request bytes, while the streams part has room for it and two more entries, and takes `NODE_PEER_METADATA_ASKED`. Then, with no `NODE_FLAG_SYNCING`, no block in `NODE_BLOCK_HASHING`, and a block in `NODE_BLOCK_WAITING` at a slot below `sync_slot` whose parent root no block of the node has (a gap a peer left), set `sync_slot` to the known head's slot plus one if that successor exists. Then, with no `NODE_FLAG_SYNCING`, a BeaconBlocksByRange (v2 from altair, v1 before) to the first peer from `sync_peer`, in the order of the peers part and around, with a Status of the node's `fork_digest` whose `head_slot` is at least the start slot and whose `earliest_slot` is at most it, and when the fork of the store's slot is fulu or later with `NODE_PEER_METADATA`: the start slot is the head's slot + 1, or `sync_slot` when that is higher; the count is at most `NODE_SYNC_BATCH` and reaches the peer's `head_slot`; the step is 1. The node takes `NODE_FLAG_SYNCING`; `sync_start` takes the start slot, `sync_got` 0, `sync_peer` the peer's index + 1, and `sync_slot` the start slot + the count. A response that waits for room makes `wakeup` the tick's time.
 - The request timeout, with `p2p`, after the response bytes are read and before the GetMetaData requests: each request of the node in `NODE_STREAM_OPENING` or `NODE_STREAM_RESPONSE` whose `NodeResponse` has a `used` at least `NODE_REQUEST_MS` (10000) before `time_ms`, or with no `NodeResponse` (Status and GetMetaData) whose `opened_ms` is, goes, as at its `STREAM_RESET`, with a `STREAM_RESET` of its handle when it is in `NODE_STREAM_RESPONSE`. The rules for a stream that goes then ask the next peer, and ask again the slots of a sync or backfill request.
 - The reason: phase0 `p2p-interface.md`, "If a timeout occurs or the response is no longer relevant, the requester SHOULD reset the stream". The pinned spec leaves the time to the client; Lighthouse v8.3.3 resets an outbound request after 10 s with no response chunk (`RESP_TIMEOUT`).
 - The case it fixes (lantern on mainnet, 2026-11-24): two peers took a BeaconBlocksByRange each and never opened the stream; the sync and the backfill waited until their connections were closed by hand.
@@ -12807,6 +12807,8 @@ lantern_node_sync() -> flag
 
 - Reads the bytes of each response.
 - From fulu, each peer with a Status and no MetaData asked gets a GetMetaData v3.
+- With no sync in flight, call [lantern_node_sync_gap](#function-lantern_node_sync_gap) on successive block suffixes, starting with the sync slot as the limit. Check status before reading the index. For a waiting block look up its parent and continue after the match. A missing parent sets a pending rewind and reduces the limit to zero. A hashing block cancels the rewind and ends the search.
+- Look up the head once. Skip the range request if the head is absent or its slot has no u64 successor. For a pending rewind set the sync slot to that successor. Start at the greater of the sync slot and the successor.
 - Then, with no BeaconBlocksByRange of the node open: one to a peer from `sync_peer` of the node's ForkDigest (from fulu, with its MetaData read) whose Status head_slot is at least the next slot, max(the head's slot + 1, `sync_slot`), of at most `NODE_SYNC_BATCH` slots (node.md).
 - Before it, with room for two streams: a BlobSidecarsByRange of the range's slots in the blob window before fulu; from fulu, a DataColumnSidecarsByRange of the range's slots in the column window to each peer whose custody holds sampled columns no earlier peer was asked for, with room for those and the blocks' request.
 - Then the sidecar retry and the backfill's request.
@@ -12830,32 +12832,56 @@ lantern_node_sync() -> flag
 
 ## Function `lantern_node_sync_gap`
 
-Moves the sync back to a gap a peer left.
+Find the first hashing veto or waiting block that needs a parent lookup in a suffix of the block table.
 
 ### Signature
 
 ```
-lantern_node_sync_gap()
+lantern_node_sync_gap(table, query, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `table` | input | pointer to the first row's `slot` |
+| `query` | input | pointer to three u64 words for the exclusive sync slot limit, count and byte stride |
+| `out` | output | pointer to a u64 index relative to the suffix |
+
+### Returns
+
+- `LANTERN_OK` on every admitted call, including a search with no match.
+
+### Caller must
+
+- Supply 8-byte aligned, nonwrapping extents. Keep the 24-byte query and table readable and stable. Hold the 8-byte output exclusively, separate from both inputs, code and the return address. All data is public.
+- Obtain the count and stride from the owner of the table before writing the query. For a nonempty table the stride is a multiple of eight of at least 32 bytes and the extent from the first slot is at least `(count - 1) * stride + 32` bytes. For an empty table supply a zero extent and an aligned stride.
+- For the gap rule use the `NodeBlock` stride of 248 bytes. Check status before consuming the index.
 
 ### Function does
 
-- With no block in `NODE_BLOCK_HASHING` and a block in `NODE_BLOCK_WAITING` below `sync_slot` whose parent root no block has, `sync_slot` takes the head's slot + 1 (node.md, the gap rule).
+- Search in increasing index order. Read each slot and the status 24 bytes after it. Select every `NODE_BLOCK_HASHING` (5) row and every `NODE_BLOCK_WAITING` (1) row strictly below the limit. A zero limit selects only hashing rows. Write the first matching relative index, or 2^64 - 1 if none match.
 
 ### Function never
 
-- Makes an OS call.
+- Reads an empty table or prior output, retains pointers, changes the cursor, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most `14 * count + 7` instructions on x86-64, `17 * count + 8` on ARM64 and `14 * count + 7` on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_sync_gap`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [ETHLIB slot and sync status search](../../lean/Reference/LanternReference/NodeSyncGap.lean), [guarded vectors](../../tests/generator/node_sync_gap.py) and [linked gap loop and cursor update](../../tests/runner/check_node_sync_gap_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_sync_gap/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_sync_gap/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_sync_gap/Statement.lean).
 
 ## Function `lantern_node_sync_values`
 

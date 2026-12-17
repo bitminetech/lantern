@@ -275,6 +275,7 @@ import LanternModels.X86_64.lantern_node_store_slotImage
 import LanternModels.X86_64.lantern_node_stream_listImage
 import LanternModels.X86_64.lantern_node_subnet_topicsImage
 import LanternModels.X86_64.lantern_node_subnets_wantImage
+import LanternModels.X86_64.lantern_node_sync_gapImage
 import LanternModels.X86_64.lantern_node_sync_valuesImage
 import LanternModels.X86_64.lantern_node_syncnets_wantImage
 import LanternModels.X86_64.lantern_node_vote_countsImage
@@ -681,6 +682,7 @@ import LanternProofs.X86_64.NodeStateCheckpoints
 import LanternProofs.X86_64.NodeStreamList
 import LanternProofs.X86_64.NodeSubscriptions
 import LanternProofs.X86_64.NodeSubscriptions.Program
+import LanternProofs.X86_64.NodeSyncGap
 import LanternProofs.X86_64.NodeVoteDue
 import LanternProofs.X86_64.NodeWindow
 import LanternProofs.X86_64.ProcessEth1DataReset
@@ -1382,6 +1384,7 @@ import LanternProofs.X86_64.lantern_node_store_slot.Placement
 import LanternProofs.X86_64.lantern_node_stream_list.Equal
 import LanternProofs.X86_64.lantern_node_subnet_topics.Equal
 import LanternProofs.X86_64.lantern_node_subnets_want.Equal
+import LanternProofs.X86_64.lantern_node_sync_gap.Equal
 import LanternProofs.X86_64.lantern_node_sync_values.Equal
 import LanternProofs.X86_64.lantern_node_syncnets_want.Equal
 import LanternProofs.X86_64.lantern_node_vote_counts.Equal

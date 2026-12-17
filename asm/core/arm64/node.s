@@ -11719,42 +11719,32 @@ LOCAL_FUNCTION lantern_node_envelope_response
     ret
 END_FUNCTION lantern_node_envelope_response
 
-/*
- * The gap rule (node.md): with no block in NODE_BLOCK_HASHING and a block in NODE_BLOCK_WAITING
- * below sync_slot whose parent root no block has, sync_slot takes the head's slot + 1. x21 an entry,
- * x22 the entries left, x25 1 once a waiting block lacks its parent.
- */
+/* First hashing block or waiting block below the sync cursor.
+ * Setting bit 2 maps WAITING (1) to HASHING (5) and preserves HASHING. */
 LOCAL_FUNCTION lantern_node_sync_gap
-    ENTER 0
-    mov     x25, #0
-    PART    x21, x22, x19, Node_blocks
-1:  cbz     x22, 3f
-    ldr     x9, [x21, #NodeBlock_status]
-    cmp     x9, #NODE_BLOCK_HASHING
-    b.eq    9f
-    cmp     x9, #NODE_BLOCK_WAITING
-    b.ne    2f
-    cbnz    x25, 2f
-    ldr     x9, [x21, #NodeBlock_slot]
-    ldr     x10, [x19, #Node_sync_slot]
+    UNWIND_END_PROLOGUE
+    mov     x9, #0
+1:  ldr     x10, [x1, #8]
     cmp     x9, x10
     b.hs    2f
-    add     x0, x21, #NodeBlock_parent_root
-    bl      lantern_node_find_block
-    cmn     x0, #1
-    cset    x25, eq
-2:  add     x21, x21, #NodeBlock__mem
-    sub     x22, x22, #1
-    b       1b
-3:  cbz     x25, 9f
-    add     x0, x19, #Node_head_root
-    bl      lantern_node_find_block
-    cmn     x0, #1
-    b.eq    9f
-    ldr     x9, [x1, #NodeBlock_slot]
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    cmp     x10, x11
+    cset    x10, lo
+    ldr     x11, [x0, #(NodeBlock_status - NodeBlock_slot)]
+    mov     x12, #NODE_BLOCK_HASHING
+    orr     x11, x11, x10, lsl #2
+    eor     x10, x11, x12
+    cmp     x10, xzr
+    b.eq    3f
+    ldr     x10, [x1, #16]
+    add     x0, x0, x10
     add     x9, x9, #1
-    str     x9, [x19, #Node_sync_slot]
-9:  LEAVE 0
+    b       1b
+2:  mov     x9, #-1
+3:  str     x9, [x2]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_sync_gap
 
 /*
@@ -11858,13 +11848,53 @@ LOCAL_FUNCTION lantern_node_sync
     b       30b
 31: ldr     x9, [x19, #Node_flags]
     tbnz    x9, #3, 9f                      /* NODE_FLAG_SYNCING */
+    /* After a missing parent, scan only for a hashing veto by setting the limit to zero. */
+    PART    x21, x22, x19, Node_blocks
+    ldr     x9, [x19, #Node_sync_slot]
+    str     x9, [sp, #L]
+    mov     x9, #NodeBlock__mem
+    str     x9, [sp, #(L + 16)]
+    mov     x27, #0
+781:
+    cbz     x22, 783f
+    str     x22, [sp, #(L + 8)]
+    add     x0, x21, #NodeBlock_slot
+    add     x1, sp, #L
+    add     x2, sp, #(L + 24)
     bl      lantern_node_sync_gap
+    cbnz    x0, 9f
+    ldr     x9, [sp, #(L + 24)]
+    cmn     x9, #1
+    b.eq    783f
+    sub     x22, x22, x9
+    mov     x10, #NodeBlock__mem
+    madd    x21, x9, x10, x21
+    ldr     x9, [x21, #NodeBlock_status]
+    cmp     x9, #NODE_BLOCK_HASHING
+    b.eq    782f
+    add     x0, x21, #NodeBlock_parent_root
+    add     x21, x21, #NodeBlock__mem
+    sub     x22, x22, #1
+    bl      lantern_node_find_block
+    cmn     x0, #1
+    b.ne    781b
+    mov     x27, #1
+    str     xzr, [sp, #L]
+    b       781b
+782:
+    mov     x27, #0
+783:
     add     x0, x19, #Node_head_root
     bl      lantern_node_find_block
     cmn     x0, #1
     b.eq    9f
-    ldr     x27, [x1, #NodeBlock_slot]
-    add     x27, x27, #1
+    ldr     x9, [x1, #NodeBlock_slot]
+    adds    x9, x9, #1
+    b.cs    9f
+    cbz     x27, 784f
+    str     x9, [x19, #Node_sync_slot]
+784:
+    mov     x27, x9
     ldr     x9, [x19, #Node_sync_slot]
     cmp     x9, x27
     csel    x27, x9, x27, hi

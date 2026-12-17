@@ -542,6 +542,8 @@ import Registered.RISCV64.lantern_node_envelope_gossip.Statement
 import Registered.RISCV64.lantern_node_envelope_gossip.Axioms
 import Registered.RISCV64.lantern_node_gossip_shed.Statement
 import Registered.RISCV64.lantern_node_gossip_shed.Axioms
+import Registered.RISCV64.lantern_node_sync_gap.Statement
+import Registered.RISCV64.lantern_node_sync_gap.Axioms
 import Registered.RISCV64.lantern_seen_init.Statement
 import Registered.RISCV64.lantern_seen_init.Axioms
 import Registered.RISCV64.lantern_db_init.Statement

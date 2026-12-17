@@ -300,6 +300,7 @@ import LanternReference.NodeStreamList
 import LanternReference.NodeSubnetTopics
 import LanternReference.NodeSubnetsWant
 import LanternReference.NodeSubscriptions
+import LanternReference.NodeSyncGap
 import LanternReference.NodeSyncValues
 import LanternReference.NodeSyncnetsWant
 import LanternReference.NodeVoteCounts
