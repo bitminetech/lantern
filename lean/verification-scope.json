@@ -7779,6 +7779,42 @@
           ]
         }
       },
+      "lantern_process_eth1_data": {
+        "contract": "Lantern.Reference.ProcessEth1Data",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_process_eth1_data.equal",
+          "step_bound": "Lantern.X86_64.lantern_process_eth1_data.stepBound",
+          "machine": "Lantern.X86_64.lantern_process_eth1_data.machine",
+          "public_trace": "Lantern.X86_64.lantern_process_eth1_data.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_process_eth1_data.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_process_eth1_data.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_process_eth1_data.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_process_eth1_data.equal",
+          "step_bound": "Lantern.ARM64.lantern_process_eth1_data.stepBound",
+          "machine": "Lantern.ARM64.lantern_process_eth1_data.machine",
+          "public_trace": "Lantern.ARM64.lantern_process_eth1_data.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_process_eth1_data.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_process_eth1_data.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_process_eth1_data.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_process_eth1_data.equal",
+          "step_bound": "Lantern.RISCV64.lantern_process_eth1_data.stepBound",
+          "machine": "Lantern.RISCV64.lantern_process_eth1_data.machine",
+          "public_trace": "Lantern.RISCV64.lantern_process_eth1_data.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_process_eth1_data.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_process_eth1_data.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_process_eth1_data.Equal"
+          ]
+        }
+      },
       "lantern_switch_to_compounding_validator": {
         "contract": "Lantern.Reference.SwitchToCompoundingValidator",
         "x86_64": {

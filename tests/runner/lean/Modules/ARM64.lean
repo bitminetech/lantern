@@ -231,6 +231,7 @@ import LanternModels.ARM64.lantern_on_tick_per_slotImage
 import LanternModels.ARM64.lantern_parent_roomImage
 import LanternModels.ARM64.lantern_payload_voteImage
 import LanternModels.ARM64.lantern_process_deposit_requestImage
+import LanternModels.ARM64.lantern_process_eth1_dataImage
 import LanternModels.ARM64.lantern_process_eth1_data_resetImage
 import LanternModels.ARM64.lantern_process_participation_flag_updatesImage
 import LanternModels.ARM64.lantern_process_participation_record_updatesImage
@@ -1235,6 +1236,7 @@ import LanternProofs.ARM64.lantern_payload_vote.Sum
 import LanternProofs.ARM64.lantern_payload_vote.Verdict
 import LanternProofs.ARM64.lantern_payload_vote.Witness
 import LanternProofs.ARM64.lantern_process_deposit_request.Equal
+import LanternProofs.ARM64.lantern_process_eth1_data.Equal
 import LanternProofs.ARM64.lantern_process_eth1_data_reset.Equal
 import LanternProofs.ARM64.lantern_process_participation_flag_updates.Equal
 import LanternProofs.ARM64.lantern_process_participation_record_updates.Equal

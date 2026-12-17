@@ -112,56 +112,62 @@ LOCAL_FUNCTION lantern_randao_step
     LEAVE 176
 END_FUNCTION lantern_randao_step
 
-/* rbx state, rbp body, r12 result. */
-SPEC_FUNCTION process_eth1_data
-    ENTER 16
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %r8, %r12
-    mov     BeaconState_eth1_data_votes(%rbx), %rax
-    mov     (BeaconState_eth1_data_votes + 8)(%rbx), %rcx
-    mov     BeaconState_validators(%rbx), %rdx
+/* Count prior votes before appending. The new vote supplies the first
+ * match. Reject a full voting period even if the allocation is larger. */
+.set EV_PERIOD, EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH
+.if (EV_PERIOD != 32) && (EV_PERIOD != 2048)
+.error "unexpected Eth1 voting period"
+.endif
+.if (BeaconState_validators != BeaconState_eth1_data_votes + 24) || (BeaconState_eth1_data + 72 != BeaconState_eth1_data_votes) || (BeaconBlockBody_eth1_data != 104)
+.error "unexpected Eth1 vote layout"
+.endif
+SPEC_LEAF process_eth1_data
+    cmpq    $LANTERN_SCRATCH_FIXED, (%rcx)
+    jb      9f
+    mov     BeaconState_eth1_data_votes(%rdi), %rax
+    mov     (BeaconState_eth1_data_votes+8)(%rdi), %r10
+    mov     BeaconState_validators(%rdi), %rdx
+    mov     $EV_PERIOD, %r11d
+    cmp     %r11, %r10
+    jae     9f
     sub     %rax, %rdx
-    lea     1(%rcx), %rsi
-    imul    $Eth1Data__mem, %rsi, %rsi
-    cmp     %rdx, %rsi
-    ja      9f
-    movq    $0, (%r12)
-    lea     1(%rcx), %rsi                   # state.eth1_data_votes.append(body.eth1_data)
-    mov     %rsi, (BeaconState_eth1_data_votes + 8)(%rbx)
-    imul    $Eth1Data__mem, %rcx, %rcx
-    add     %rcx, %rax
-    lea     (%rbx,%rax), %rdi
-    lea     BeaconBlockBody_eth1_data(%rbp), %rsi
-    mov     $Eth1Data__mem, %edx
-    call    lantern_copy
-    PART    %rsi, %rcx, %rbx, BeaconState_eth1_data_votes   # state.eth1_data_votes.count(body.eth1_data)
-    lea     BeaconBlockBody_eth1_data(%rbp), %rdi
-    xor     %eax, %eax
-1:  test    %rcx, %rcx
-    jz      4f
-    xor     %edx, %edx
-2:  mov     (%rsi,%rdx), %r8
-    cmp     (%rdi,%rdx), %r8
-    jne     3f
-    add     $8, %rdx
+    imul    $Eth1Data__mem, %r10, %r11
+    sub     %r11, %rdx
     cmp     $Eth1Data__mem, %rdx
-    jb      2b
-    inc     %rax
-3:  add     $Eth1Data__mem, %rsi
-    dec     %rcx
-    jmp     1b
-4:  shl     $1, %rax
-    cmp     $(EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH), %rax
-    jbe     8f
-    lea     BeaconState_eth1_data(%rbx), %rdi   # state.eth1_data = body.eth1_data
-    lea     BeaconBlockBody_eth1_data(%rbp), %rsi
-    mov     $Eth1Data__mem, %edx
-    call    lantern_copy
-8:  xor     %eax, %eax
-    LEAVE 16
+    jae     1f
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 16
+    ret
+1:  add     %rdi, %rax
+    mov     $1, %r9d
+    mov     %r10, %rcx
+    test    %rcx, %rcx
+    jz      4f
+2:
+    .irp k, 0, 8, 16, 24, 32, 40, 48, 56, 64
+    mov     \k(%rax), %rdx
+    cmp     (BeaconBlockBody_eth1_data+\k)(%rsi), %rdx
+    jne     3f
+    .endr
+    add     $1, %r9
+3:  add     $Eth1Data__mem, %rax
+    sub     $1, %rcx
+    jnz     2b
+4:  add     $1, %r10
+    mov     %r10, (BeaconState_eth1_data_votes+8)(%rdi)
+    .irp k, 0, 8, 16, 24, 32, 40, 48, 56, 64
+    mov     (BeaconBlockBody_eth1_data+\k)(%rsi), %rdx
+    mov     %rdx, \k(%rax)
+    .endr
+    mov     $(EV_PERIOD / 2), %r11d
+    cmp     %r11, %r9
+    jbe     5f
+    .irp k, 0, 8, 16, 24, 32, 40, 48, 56, 64
+    mov     (BeaconBlockBody_eth1_data+\k)(%rsi), %rdx
+    mov     %rdx, (BeaconState_eth1_data+\k)(%rdi)
+    .endr
+5:  xor     %eax, %eax
+    mov     %rax, (%r8)
+    ret
 SPEC_END process_eth1_data
 
 .if Eth1Data__mem != 72

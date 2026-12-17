@@ -2844,7 +2844,8 @@ lantern_process_eth1_data(state, body, config, scratch, result) -> status
 
 ### Returns
 
-- `LANTERN_BUFFER_TOO_SMALL`: eth1_data_votes has no room.
+- `LANTERN_OK` after appending a vote and writing zero to the result.
+- `LANTERN_BUFFER_TOO_SMALL` if scratch has less than 1 MiB, the voting period is full, or the packed votes have fewer than 72 bytes free. State and result are unchanged.
 
 ### Caller must
 
@@ -2854,7 +2855,11 @@ lantern_process_eth1_data(state, body, config, scratch, result) -> status
 
 ### Function does
 
-- Checks the scratch and the room of `state` before any change to `state`.
+Checks the scratch header, the voting period limit (32 votes on minimal or 2,048 on mainnet), and the space before the validators. Counts the new vote once and compares its nine words against each previous vote. Appends the vote and increments the count. Replaces the selected Eth1 data only when the tally exceeds half the period.
+
+### Effects
+
+The inputs are public. Only the vote count, new vote, selected Eth1 data on a majority, and the result word can change. The function has no callees.
 
 ### Function never
 
@@ -2863,7 +2868,7 @@ lantern_process_eth1_data(state, body, config, scratch, result) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
@@ -2871,6 +2876,26 @@ lantern_process_eth1_data(state, body, config, scratch, result) -> status
 - Symbol: `lantern_<fork>_process_eth1_data` in the object of every fork, with `_` before it on macOS; `lantern_process_eth1_data` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `body`, `config`, `scratch`, `result`.
+
+### Reference
+
+The [contract](../../lean/Reference/LanternReference/ProcessEth1Data.lean) and [shared proof](../../lean/Proofs/LanternProofs/ProcessEth1Data.lean) relate the vote list and selected value to pinned [ETHLIB processEth1Data](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/Block.lean). The proof also covers ETHLIB's full-period rejection and rollback on storage errors.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_process_eth1_data/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_process_eth1_data/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_process_eth1_data/Statement.lean) cover both presets and all eight forks.
+- The [linked checker](../../tests/runner/check_process_eth1_data_linked.py) checks each body and the call from `lantern_process_block`, including argument setup, target and continuation.
+- The [generator](../../tests/generator/process_eth1_data.py) supplies 186 cases to the [ETHLIB runner](../../tests/runner/process_eth1_data_reference.sh) and [binary harness](../../tests/runner/process_eth1_data.c).
+
+### Performance
+
+On Linux x86-64 mainnet Gloas, ten alternating pairs after warmup on AMD EPYC 4345P core 12 gave the following nanoseconds per call using `CLOCK_MONOTONIC_RAW`. Each call resets the count. All previous votes match.
+
+| Previous votes | Calls per sample | Previous median (range) | Leaf median (range) |
+|---|---|---|---|
+| 0 | 1,000,000 | 4.937 (4.931–4.945) | 1.461 (1.455–1.517) |
+| 32 | 50,000 | 49.525 (49.351–59.669) | 31.984 (31.900–32.047) |
+| 1,024 | 2,000 | 1,373.403 (1,254.859–1,625.313) | 1,020.976 (1,018.797–1,022.344) |
 
 ## Function `lantern_process_operations`
 

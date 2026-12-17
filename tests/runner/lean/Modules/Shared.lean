@@ -258,6 +258,7 @@ import LanternReference.ParticipationFlagUpdates
 import LanternReference.ParticipationRecordUpdates
 import LanternReference.PayloadVote
 import LanternReference.ProcessDepositRequest
+import LanternReference.ProcessEth1Data
 import LanternReference.ProcessEth1DataReset
 import LanternReference.ProcessRandaoMixesReset
 import LanternReference.ProcessSlashingsReset
@@ -375,6 +376,7 @@ import LanternProofs.ParticipationFlagUpdates
 import LanternProofs.ParticipationRecordUpdates
 import LanternProofs.PayloadVoteStores
 import LanternProofs.ProcessDepositRequest
+import LanternProofs.ProcessEth1Data
 import LanternProofs.ProduceBidPartsStores
 import LanternProofs.PtcAtStores
 import LanternProofs.QueueExcessActiveBalance

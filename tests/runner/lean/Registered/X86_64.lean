@@ -438,6 +438,8 @@ import Registered.X86_64.lantern_node_stream_list.Statement
 import Registered.X86_64.lantern_node_stream_list.Axioms
 import Registered.X86_64.lantern_node_column_count.Statement
 import Registered.X86_64.lantern_node_column_count.Axioms
+import Registered.X86_64.lantern_process_eth1_data.Statement
+import Registered.X86_64.lantern_process_eth1_data.Axioms
 import Registered.X86_64.lantern_switch_to_compounding_validator.Statement
 import Registered.X86_64.lantern_switch_to_compounding_validator.Axioms
 import Registered.X86_64.lantern_queue_excess_active_balance.Statement

@@ -110,57 +110,70 @@ LOCAL_FUNCTION lantern_randao_step
     LEAVE 176
 END_FUNCTION lantern_randao_step
 
-/* s1 state, s2 body, s3 result. */
-SPEC_FUNCTION process_eth1_data
-    ENTER 16
-    mv      s1, a0
-    mv      s2, a1
-    mv      s3, a4
-    LDQ     t0, s1, BeaconState_eth1_data_votes
-    LDQ     t1, s1, BeaconState_eth1_data_votes + 8
-    LDQ     t2, s1, BeaconState_validators
-    sub     t2, t2, t0
-    addi    t3, t1, 1
-    li      t4, Eth1Data__mem
-    mul     t3, t3, t4
-    bgtu    t3, t2, 9f
-    sd      zero, 0(s3)
-    addi    t3, t1, 1                       # state.eth1_data_votes.append(body.eth1_data)
-    STQ     t3, s1, BeaconState_eth1_data_votes + 8
-    mul     a0, t1, t4
-    add     a0, a0, t0
-    add     a0, s1, a0
-    addi    a1, s2, BeaconBlockBody_eth1_data
-    li      a2, Eth1Data__mem
-    call    lantern_copy
-    PART    t0, t1, s1, BeaconState_eth1_data_votes     # state.eth1_data_votes.count(body.eth1_data)
-    addi    t2, s2, BeaconBlockBody_eth1_data
-    li      t3, 0
-    li      t6, Eth1Data__mem
-1:  beqz    t1, 4f
-    li      t4, 0
-2:  add     t5, t0, t4
-    ld      t5, 0(t5)
-    add     a3, t2, t4
-    ld      a3, 0(a3)
-    bne     t5, a3, 3f
-    addi    t4, t4, 8
-    bltu    t4, t6, 2b
-    addi    t3, t3, 1
-3:  addi    t0, t0, Eth1Data__mem
-    addi    t1, t1, -1
-    j       1b
-4:  slli    t3, t3, 1
-    li      t4, EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH
-    bleu    t3, t4, 8f
-    ADDQ    a0, s1, BeaconState_eth1_data   # state.eth1_data = body.eth1_data
-    addi    a1, s2, BeaconBlockBody_eth1_data
-    li      a2, Eth1Data__mem
-    call    lantern_copy
-8:  li      a0, LANTERN_OK
-    LEAVE 16
+/* Count prior votes before appending. The new vote supplies the first
+ * match. Reject a full voting period even if the allocation is larger. */
+.set EV_PERIOD, EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH
+.if (EV_PERIOD != 32) && (EV_PERIOD != 2048)
+.error "unexpected Eth1 voting period"
+.endif
+.if (BeaconState_validators != BeaconState_eth1_data_votes + 24) || (BeaconState_eth1_data + 72 != BeaconState_eth1_data_votes) || (BeaconBlockBody_eth1_data != 104)
+.error "unexpected Eth1 vote layout"
+.endif
+SPEC_LEAF process_eth1_data
+    .option push
+    .option norvc
+    .set EV_PART, (BeaconState_eth1_data_votes & 4095)
+    ld      a6, 0(a3)
+    lui     a7, (LANTERN_SCRATCH_FIXED >> 12)
+    bltu    a6, a7, 9f
+    lui     t3, (BeaconState_eth1_data_votes >> 12)
+    add     t3, a0, t3
+    ld      a5, EV_PART(t3)
+    ld      t1, EV_PART+8(t3)
+    ld      a6, EV_PART+24(t3)
+.if EV_PERIOD == 2048
+    srli    t0, t1, 11
+.else
+    srli    t0, t1, 5
+.endif
+    bnez    t0, 9f
+    sub     a6, a6, a5
+    li      a7, Eth1Data__mem
+    mul     t0, t1, a7
+    sub     a6, a6, t0
+    bgeu    a6, a7, 1f
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    ret
+1:  add     a5, a0, a5
+    li      t4, 1
+    mv      t5, t1
+    beqz    t5, 4f
+2:
+    .irp k, 0, 8, 16, 24, 32, 40, 48, 56, 64
+    ld      a6, \k(a5)
+    ld      a7, (BeaconBlockBody_eth1_data+\k)(a1)
+    bne     a6, a7, 3f
+    .endr
+    addi    t4, t4, 1
+3:  addi    a5, a5, Eth1Data__mem
+    addi    t5, t5, -1
+    bnez    t5, 2b
+4:  addi    t1, t1, 1
+    sd      t1, EV_PART+8(t3)
+    .irp k, 0, 8, 16, 24, 32, 40, 48, 56, 64
+    ld      a6, (BeaconBlockBody_eth1_data+\k)(a1)
+    sd      a6, \k(a5)
+    .endr
+    li      a7, (EV_PERIOD / 2)
+    bgeu    a7, t4, 5f
+    .irp k, 0, 8, 16, 24, 32, 40, 48, 56, 64
+    ld      a6, (BeaconBlockBody_eth1_data+\k)(a1)
+    sd      a6, (EV_PART-72+\k)(t3)
+    .endr
+5:  sd      zero, 0(a4)
+    li      a0, LANTERN_OK
+    ret
+    .option pop
 SPEC_END process_eth1_data
 
 .if Eth1Data__mem != 72
