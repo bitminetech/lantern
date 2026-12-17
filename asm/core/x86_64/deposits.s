@@ -254,44 +254,49 @@ SPEC_FUNCTION_FROM FORK_ELECTRA, is_valid_deposit_signature
 7:  LEAVE 128
 SPEC_END_FROM FORK_ELECTRA, is_valid_deposit_signature
 
-/* rbx out, rbp amount. Locals: L max effective balance. */
-SPEC_FUNCTION get_validator_from_deposit
-    ENTER 16
-    mov     %rcx, %rbx
-    mov     %rdx, %rbp
-    movdqu  (%rdi), %xmm0
-    movdqu  %xmm0, Validator_pubkey(%rbx)
-    movdqu  16(%rdi), %xmm0
-    movdqu  %xmm0, (Validator_pubkey + 16)(%rbx)
-    movdqu  32(%rdi), %xmm0
-    movdqu  %xmm0, (Validator_pubkey + 32)(%rbx)
-    lea     Validator_withdrawal_credentials(%rbx), %rax
-    COPY32  %rax, %rsi
-    movq    $0, Validator_effective_balance(%rbx)
-    movq    $0, Validator_slashed(%rbx)     # slashed, and the padding after it
-    movq    $-1, Validator_activation_eligibility_epoch(%rbx)
-    movq    $-1, Validator_activation_epoch(%rbx)
-    movq    $-1, Validator_exit_epoch(%rbx)
-    movq    $-1, Validator_withdrawable_epoch(%rbx)
+/* Compute the cap in whole increments before multiplying back to Gwei. */
+.set VD_DEFAULT, MAX_EFFECTIVE_BALANCE / EFFECTIVE_BALANCE_INCREMENT
 .if FORK >= FORK_ELECTRA
-    mov     %rbx, %rdi
-    lea     L(%rsp), %rsi
-    call    lantern_get_max_effective_balance
+.set VD_COMPOUNDING, MAX_EFFECTIVE_BALANCE_ELECTRA / EFFECTIVE_BALANCE_INCREMENT
 .else
-    MOVQ    %rax, MAX_EFFECTIVE_BALANCE
-    mov     %rax, L(%rsp)
+.set VD_COMPOUNDING, VD_DEFAULT
 .endif
-    mov     (%rbp), %rax
-    MOVQ    %rcx, EFFECTIVE_BALANCE_INCREMENT
+.if VD_DEFAULT != 32 || EFFECTIVE_BALANCE_INCREMENT != 1000000000
+.error "unexpected effective balance units"
+.endif
+.if FORK >= FORK_ELECTRA
+.if VD_COMPOUNDING != 2048 || COMPOUNDING_WITHDRAWAL_PREFIX != 2 || MIN_ACTIVATION_BALANCE != MAX_EFFECTIVE_BALANCE
+.error "unexpected compounding cap or credential"
+.endif
+.endif
+SPEC_LEAF get_validator_from_deposit
+    mov     (%rdx), %rax
     xor     %edx, %edx
-    div     %rcx
-    imul    %rcx, %rax                      # amount - amount % EFFECTIVE_BALANCE_INCREMENT
-    cmp     L(%rsp), %rax
-    jb      1f
-    mov     L(%rsp), %rax
-1:  mov     %rax, Validator_effective_balance(%rbx)
+    mov     $EFFECTIVE_BALANCE_INCREMENT, %r8d
+    div     %r8
+    mov     $VD_DEFAULT, %r9d
+    mov     $VD_COMPOUNDING, %r10d
+    cmpb    $2, (%rsi)
+    cmove   %r10, %r9
+    cmp     %r9, %rax
+    cmovae  %r9, %rax
+    imul    $EFFECTIVE_BALANCE_INCREMENT, %rax, %rax
+    .irp k, 0, 8, 16, 24, 32, 40
+    mov     \k(%rdi), %r8
+    mov     %r8, (Validator_pubkey + \k)(%rcx)
+    .endr
+    .irp k, 0, 8, 16, 24
+    mov     \k(%rsi), %r8
+    mov     %r8, (Validator_withdrawal_credentials + \k)(%rcx)
+    .endr
+    mov     %rax, Validator_effective_balance(%rcx)
     xor     %eax, %eax
-    LEAVE 16
+    mov     %rax, Validator_slashed(%rcx)
+    mov     $-1, %rdx
+    .irp k, 0, 8, 16, 24
+    mov     %rdx, (Validator_activation_eligibility_epoch + \k)(%rcx)
+    .endr
+    ret
 SPEC_END get_validator_from_deposit
 
 .if Validator_slashed != 88 || Validator_activation_eligibility_epoch != 96

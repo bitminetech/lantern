@@ -262,42 +262,59 @@ SPEC_FUNCTION_FROM FORK_ELECTRA, is_valid_deposit_signature
 7:  LEAVE 128
 SPEC_END_FROM FORK_ELECTRA, is_valid_deposit_signature
 
-/* s1 out, s2 amount. Locals: L max effective balance. The public key and credentials are 8-aligned. */
-SPEC_FUNCTION get_validator_from_deposit
-    ENTER 16
-    mv      s1, a3
-    mv      s2, a2
-    .irp k, 0, 8, 16, 24, 32, 40
-    ld      t0, \k(a0)
-    sd      t0, (Validator_pubkey + \k)(s1)
-    .endr
-    addi    t0, s1, Validator_withdrawal_credentials
-    COPY32  t0, a1
-    sd      zero, Validator_effective_balance(s1)
-    sd      zero, Validator_slashed(s1)     # slashed, and the padding after it
-    li      t0, FAR_FUTURE_EPOCH
-    sd      t0, Validator_activation_eligibility_epoch(s1)
-    sd      t0, Validator_activation_epoch(s1)
-    sd      t0, Validator_exit_epoch(s1)
-    sd      t0, Validator_withdrawable_epoch(s1)
+/* Compute the cap in whole increments before multiplying back to Gwei. */
+.set VD_DEFAULT, MAX_EFFECTIVE_BALANCE / EFFECTIVE_BALANCE_INCREMENT
 .if FORK >= FORK_ELECTRA
-    mv      a0, s1
-    addi    a1, sp, L
-    call    lantern_get_max_effective_balance
+.set VD_COMPOUNDING, MAX_EFFECTIVE_BALANCE_ELECTRA / EFFECTIVE_BALANCE_INCREMENT
 .else
-    li      t0, MAX_EFFECTIVE_BALANCE
-    sd      t0, L(sp)
+.set VD_COMPOUNDING, VD_DEFAULT
 .endif
-    ld      t0, 0(s2)
-    li      t1, EFFECTIVE_BALANCE_INCREMENT
-    divu    t2, t0, t1
-    mul     t2, t2, t1                      # amount - amount % EFFECTIVE_BALANCE_INCREMENT
-    ld      t3, L(sp)
-    bltu    t2, t3, 1f
-    mv      t2, t3
-1:  sd      t2, Validator_effective_balance(s1)
-    li      a0, LANTERN_OK
-    LEAVE 16
+.if VD_DEFAULT != 32 || EFFECTIVE_BALANCE_INCREMENT != 1000000000
+.error "unexpected effective balance units"
+.endif
+.if FORK >= FORK_ELECTRA
+.if VD_COMPOUNDING != 2048 || COMPOUNDING_WITHDRAWAL_PREFIX != 2 || MIN_ACTIVATION_BALANCE != MAX_EFFECTIVE_BALANCE
+.error "unexpected compounding cap or credential"
+.endif
+.endif
+SPEC_LEAF get_validator_from_deposit
+    .option push
+    .option norvc
+    ld      t0, 0(a2)
+    lui     t1, ((EFFECTIVE_BALANCE_INCREMENT + 2048) >> 12)
+    addi    t1, t1, (((EFFECTIVE_BALANCE_INCREMENT + 2048) & 4095) - 2048)
+    divu    t0, t0, t1
+    ld      a4, 0(a1)
+    andi    a4, a4, 255
+    addi    a5, zero, 2
+    addi    t2, zero, VD_DEFAULT
+    bne     a4, a5, 1f
+    addi    t2, zero, 1
+.if FORK >= FORK_ELECTRA
+    slli    t2, t2, 11
+.else
+    slli    t2, t2, 5
+.endif
+1:  bltu    t0, t2, 2f
+    addi    t0, t2, 0
+2:  mul     t0, t0, t1
+    .irp k, 0, 8, 16, 24, 32, 40
+    ld      t2, \k(a0)
+    sd      t2, (Validator_pubkey + \k)(a3)
+    .endr
+    .irp k, 0, 8, 16, 24
+    ld      t2, \k(a1)
+    sd      t2, (Validator_withdrawal_credentials + \k)(a3)
+    .endr
+    sd      t0, Validator_effective_balance(a3)
+    sd      zero, Validator_slashed(a3)
+    addi    t2, zero, -1
+    .irp k, 0, 8, 16, 24
+    sd      t2, (Validator_activation_eligibility_epoch + \k)(a3)
+    .endr
+    addi    a0, zero, 0
+    ret
+    .option pop
 SPEC_END get_validator_from_deposit
 
 .if Validator_slashed != 88 || Validator_activation_eligibility_epoch != 96

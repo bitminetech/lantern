@@ -256,44 +256,50 @@ SPEC_FUNCTION_FROM FORK_ELECTRA, is_valid_deposit_signature
 7:  LEAVE 128
 SPEC_END_FROM FORK_ELECTRA, is_valid_deposit_signature
 
-/* x19 out, x20 amount. Locals: L max effective balance. */
-SPEC_FUNCTION get_validator_from_deposit
-    ENTER 16
-    mov     x19, x3
-    mov     x20, x2
-    ldp     x9, x10, [x0]
-    stp     x9, x10, [x19, #Validator_pubkey]
-    ldp     x9, x10, [x0, #16]
-    stp     x9, x10, [x19, #(Validator_pubkey + 16)]
-    ldp     x9, x10, [x0, #32]
-    stp     x9, x10, [x19, #(Validator_pubkey + 32)]
-    add     x9, x19, #Validator_withdrawal_credentials
-    COPY32  x9, x1
-    str     xzr, [x19, #Validator_effective_balance]
-    str     xzr, [x19, #Validator_slashed]  /* slashed, and the padding after it */
-    mov     x9, #FAR_FUTURE_EPOCH
-    str     x9, [x19, #Validator_activation_eligibility_epoch]
-    str     x9, [x19, #Validator_activation_epoch]
-    str     x9, [x19, #Validator_exit_epoch]
-    str     x9, [x19, #Validator_withdrawable_epoch]
+/* Compute the cap in whole increments before multiplying back to Gwei. */
+.set VD_DEFAULT, MAX_EFFECTIVE_BALANCE / EFFECTIVE_BALANCE_INCREMENT
 .if FORK >= FORK_ELECTRA
-    mov     x0, x19
-    add     x1, sp, #L
-    bl      lantern_get_max_effective_balance
+.set VD_COMPOUNDING, MAX_EFFECTIVE_BALANCE_ELECTRA / EFFECTIVE_BALANCE_INCREMENT
 .else
-    MOVQ    x9, MAX_EFFECTIVE_BALANCE
-    str     x9, [sp, #L]
+.set VD_COMPOUNDING, VD_DEFAULT
 .endif
-    ldr     x9, [x20]
-    MOVQ    x10, EFFECTIVE_BALANCE_INCREMENT
-    udiv    x11, x9, x10
-    mul     x11, x11, x10                   /* amount - amount % EFFECTIVE_BALANCE_INCREMENT */
-    ldr     x12, [sp, #L]
-    cmp     x11, x12
-    csel    x11, x11, x12, lo
-    str     x11, [x19, #Validator_effective_balance]
-    mov     x0, #LANTERN_OK
-    LEAVE 16
+.if VD_DEFAULT != 32 || EFFECTIVE_BALANCE_INCREMENT != 1000000000
+.error "unexpected effective balance units"
+.endif
+.if FORK >= FORK_ELECTRA
+.if VD_COMPOUNDING != 2048 || COMPOUNDING_WITHDRAWAL_PREFIX != 2 || MIN_ACTIVATION_BALANCE != MAX_EFFECTIVE_BALANCE
+.error "unexpected compounding cap or credential"
+.endif
+.endif
+SPEC_LEAF get_validator_from_deposit
+    ldr     x4, [x2]
+    movz    x5, #(EFFECTIVE_BALANCE_INCREMENT & 65535)
+    movk    x5, #(EFFECTIVE_BALANCE_INCREMENT >> 16), lsl #16
+    udiv    x4, x4, x5
+    ldrb    w6, [x1]
+    movz    x7, #VD_DEFAULT
+    movz    x8, #VD_COMPOUNDING
+    cmp     x6, #2
+    csel    x7, x8, x7, eq
+    cmp     x4, x7
+    csel    x4, x4, x7, lo
+    mul     x4, x4, x5
+    .irp k, 0, 8, 16, 24, 32, 40
+    ldr     x6, [x0, #\k]
+    str     x6, [x3, #(Validator_pubkey + \k)]
+    .endr
+    .irp k, 0, 8, 16, 24
+    ldr     x6, [x1, #\k]
+    str     x6, [x3, #(Validator_withdrawal_credentials + \k)]
+    .endr
+    str     x4, [x3, #Validator_effective_balance]
+    str     xzr, [x3, #Validator_slashed]
+    movn    x6, #0
+    .irp k, 0, 8, 16, 24
+    str     x6, [x3, #(Validator_activation_eligibility_epoch + \k)]
+    .endr
+    movz    x0, #0
+    ret
 SPEC_END get_validator_from_deposit
 
 .if Validator_slashed != 88 || Validator_activation_eligibility_epoch != 96

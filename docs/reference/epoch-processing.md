@@ -2373,22 +2373,31 @@ lantern_get_validator_from_deposit(pubkey, withdrawal_credentials, amount, out) 
 | `amount` | input | u64 |
 | `out` | output | `Validator` |
 
-### Returns
+### Caller must
 
-- `LANTERN_OK`, always.
+- Supply readable 48-byte public key, 32-byte withdrawal credentials and eight-byte little-endian amount, and a separate 128-byte writable validator. All four pointers must be eight-byte aligned and the ranges must fit in the address space.
+- Keep the inputs stable, the output separate from code and all data separate from the active stack.
 
 ### Function does
 
-- The effective balance cap is MAX_EFFECTIVE_BALANCE before electra, and lantern_get_max_effective_balance from electra on.
+- Copy the key and credentials. Round the amount down to a multiple of 1,000,000,000 Gwei and cap the effective balance at 32 increments. From Electra onward a credential prefix of 2 raises the cap to 2,048 increments.
+- Clear the slashed flag and its padding. Set the four epoch fields to `FAR_FUTURE_EPOCH`.
+
+### Returns
+
+- `LANTERN_OK` with the completed validator in `out`.
+
+### Effects
+
+- The arguments and data are public. Only the validator output may change.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Reads the original output, retains pointers or calls another function.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- The stack bound is eight bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
@@ -2396,6 +2405,23 @@ lantern_get_validator_from_deposit(pubkey, withdrawal_credentials, amount, out) 
 - Symbol: `lantern_<fork>_get_validator_from_deposit` in the object of every fork, with `_` before it on macOS; `lantern_get_validator_from_deposit` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `pubkey`, `withdrawal_credentials`, `amount`, `out`.
+
+### Reference
+
+The [reference](../../lean/Reference/LanternReference/GetValidatorFromDeposit.lean) decodes the three inputs and compares the output with [ETHLIB getValidatorFromDeposit](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/Operations.lean). The [shared proof](../../lean/Proofs/LanternProofs/GetValidatorFromDeposit.lean) establishes the rounding and cap calculation and reconstructs the typed validator from the sixteen writes.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_get_validator_from_deposit/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_get_validator_from_deposit/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_get_validator_from_deposit/Statement.lean) cover both presets and every fork.
+- The [linked checker](../../tests/runner/check_get_validator_from_deposit_linked.py) checks the body, argument setup, destination and continuation in `lantern_add_validator_to_registry`.
+
+### Test vectors
+
+[Generated cases](../../tests/generator/get_validator_from_deposit.py) cover all 256 credential prefixes, both caps, increment boundaries and the largest unsigned amount. [ETHLIB replay](../../tests/runner/get_validator_from_deposit_reference.sh) checks the expected results. The [binary harness](../../tests/runner/get_validator_from_deposit.c) checks the status, output, guards and ABI.
+
+### Performance
+
+Computing the cap inline removes the temporary validator and the call to `lantern_get_max_effective_balance`. For mainnet Electra on Linux x86-64, median times fell from 3.423 to 1.622 ns for prefix 1 and 31,000,000,101 Gwei, from 3.426 to 1.624 ns for prefix 1 and 64,000,000,000 Gwei and from 3.426 to 1.627 ns for prefix 2 and the maximum 64-bit amount. Each measurement used ten alternating pairs of one million calls after one warm-up pair, pinned to logical CPU 12 on an AMD EPYC 4345P. The ranges were disjoint in all three cases. These measurements cover only this workload and processor.
 
 ## Function `lantern_get_index_for_new_validator`
 

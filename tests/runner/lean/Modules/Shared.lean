@@ -145,6 +145,7 @@ import LanternReference.GetTotalActiveBalance
 import LanternReference.GetTotalBalance
 import LanternReference.GetValidatorActivationChurnLimit
 import LanternReference.GetValidatorChurnLimit
+import LanternReference.GetValidatorFromDeposit
 import LanternReference.GloasConsolidation
 import LanternReference.HasCompoundingWithdrawalCredential
 import LanternReference.HasEth1WithdrawalCredential
@@ -352,6 +353,7 @@ import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public
 import LanternProofs.GetCheckpointBlock
 import LanternProofs.GetPtc
+import LanternProofs.GetValidatorFromDeposit
 import LanternProofs.MergeTransitionBlock
 import LanternProofs.MetricsObserve.Linked
 import LanternProofs.MetricsObserve.WitnessBytes

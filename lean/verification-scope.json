@@ -7779,6 +7779,42 @@
           ]
         }
       },
+      "lantern_get_validator_from_deposit": {
+        "contract": "Lantern.Reference.GetValidatorFromDeposit",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_get_validator_from_deposit.equal",
+          "step_bound": "Lantern.X86_64.lantern_get_validator_from_deposit.stepBound",
+          "machine": "Lantern.X86_64.lantern_get_validator_from_deposit.machine",
+          "public_trace": "Lantern.X86_64.lantern_get_validator_from_deposit.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_get_validator_from_deposit.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_get_validator_from_deposit.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_get_validator_from_deposit.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_get_validator_from_deposit.equal",
+          "step_bound": "Lantern.ARM64.lantern_get_validator_from_deposit.stepBound",
+          "machine": "Lantern.ARM64.lantern_get_validator_from_deposit.machine",
+          "public_trace": "Lantern.ARM64.lantern_get_validator_from_deposit.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_get_validator_from_deposit.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_get_validator_from_deposit.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_get_validator_from_deposit.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_get_validator_from_deposit.equal",
+          "step_bound": "Lantern.RISCV64.lantern_get_validator_from_deposit.stepBound",
+          "machine": "Lantern.RISCV64.lantern_get_validator_from_deposit.machine",
+          "public_trace": "Lantern.RISCV64.lantern_get_validator_from_deposit.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_get_validator_from_deposit.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_get_validator_from_deposit.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_get_validator_from_deposit.Equal"
+          ]
+        }
+      },
       "lantern_process_deposit_request": {
         "contract": "Lantern.Reference.ProcessDepositRequest",
         "x86_64": {
