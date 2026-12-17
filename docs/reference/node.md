@@ -248,7 +248,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_subscribe`](#function-lantern_node_subscribe): keeps the node's gossip topics in step with the forks.
 - [`lantern_node_sync`](#function-lantern_node_sync): reads the sync's responses and sends its next requests.
 - [`lantern_node_sync_gap`](#function-lantern_node_sync_gap): moves the sync back to a gap a peer left.
-- [`lantern_node_sync_values`](#function-lantern_node_sync_values): the sync rewards of process_sync_aggregate at a state.
+- [`lantern_node_sync_values`](#function-lantern_node_sync_values): the two sync rewards given the active balance and base reward per increment.
 - [`lantern_node_syncnets_want`](#function-lantern_node_syncnets_want): the sync_committee subnets the node keeps.
 - [`lantern_node_topics`](#function-lantern_node_topics): queues the gossip topics of a fork.
 - [`lantern_node_try_import`](#function-lantern_node_try_import): starts the import of a block when its parent has a post-state.
@@ -1744,6 +1744,7 @@ lantern_node_block_rewards(pre, block, early, late, config, scratch, out) -> sta
 - `LANTERN_INVALID_SLOT`: `pre` is not at the block's slot. In phase0: an attestation's target epoch is neither the block's epoch nor the one before; or the E it needs is 0, or not at the last slot of its epoch, while the fork of the slot after it is phase0.
 - `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short of the room under Limits.
 - The statuses of lantern_get_attesting_indices.
+- From Altair, propagate errors from lantern_get_total_active_balance and lantern_get_base_reward_per_increment.
 
 ### Function does
 
@@ -1753,6 +1754,8 @@ lantern_node_block_rewards(pre, block, early, late, config, scratch, out) -> sta
 - In phase0: a byte for each validator of `pre`, in `scratch`, marks the attesters the block rewarded already; and for each of `early` and `late` that is not 0, a byte for each validator holds the lowest `inclusion_delay` of the attestations of its `previous_epoch_attestations` that have the validator among their attesting indices, or 255 for none.
 - Gloas: the flags of each attestation are those of lantern_attestation_flags, with the block's parent slot (`latest_block_header.slot` of `pre`) and 1 for the parent's payload when the bid's `parent_block_hash` is the `block_hash` of `pre`'s `latest_execution_payload_bid` (process_parent_execution_payload makes it available before the attestations).
 
+The two accessors supply a pair of u64 words on the stack. After checking both statuses, pass the pair to lantern_node_sync_values and read its separate output only on success.
+
 ### Function never
 
 - Writes `pre`, `early`, `late` or `block`.
@@ -1760,7 +1763,7 @@ lantern_node_block_rewards(pre, block, early, late, config, scratch, out) -> sta
 
 ### Limits
 
-- Stack of its own: 288 bytes on x86-64 (return address included), 288 bytes on ARM64, 272 bytes on RISC-V.
+- Stack of its own: 320 bytes on x86-64 (return address included), 320 bytes on ARM64, 304 bytes on RISC-V.
 - Scratch: S(6) of the validator count of `pre`, and in phase0 of each of `early` and `late` that is not 0: S(1) for the bytes of the validators, S(1) for the attesting indices of one attestation, and the S(4) of lantern_get_attesting_indices. The decoded block takes the end of `scratch` first.
 
 ### ABI
@@ -1796,12 +1799,15 @@ lantern_node_sync_rewards(pre, block, scratch, out) -> status
 - `LANTERN_INVALID_ENCODING`: `block` holds no `SignedBeaconBlock` of the fork, or a pubkey of `current_sync_committee` is that of no validator.
 - `LANTERN_INVALID_SLOT`: `pre` is not at the block's slot.
 - `LANTERN_BUFFER_TOO_SMALL`: `out` has room for fewer than 24 + 16 * `SYNC_COMMITTEE_SIZE` bytes, or `scratch` is short of the room under Limits.
+- From Altair, propagate errors from lantern_get_total_active_balance and lantern_get_base_reward_per_increment.
 
 ### Function does
 
 - The values of beacon-api.md, getSyncCommitteeRewards.
 - The places' validators: as process_sync_aggregate's committee_indices (block-processing.md).
 - The members' balances: entries of 16 bytes in `scratch`, each a member's index and its balance, the proposer's once more when it is a member.
+
+The two accessors supply a pair of u64 words on the stack. After checking both statuses, pass the pair to lantern_node_sync_values and read its separate output only on success.
 
 ### Function never
 
@@ -1810,7 +1816,7 @@ lantern_node_sync_rewards(pre, block, scratch, out) -> status
 
 ### Limits
 
-- Stack of its own: 192 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: from Altair, 224 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V. Phase 0 only returns the status for an unavailable answer.
 - Scratch: S(1), then at its end, before the decoded block, 8 * `SYNC_COMMITTEE_SIZE` bytes for the places and `SYNC_TABLE_BYTES` + 24 for the hash table of process_sync_aggregate's committee_indices, where the entries go after it.
 
 ### ABI
@@ -12205,44 +12211,54 @@ lantern_node_sync_gap()
 
 ## Function `lantern_node_sync_values`
 
-The sync rewards of process_sync_aggregate at a state.
+The rewards for one sync committee signature in process_sync_aggregate, from Altair through Gloas.
 
 ### Signature
 
 ```
-lantern_node_sync_values(state, scratch) -> (status, participant, proposer)
+lantern_node_sync_values(inputs, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState` |
-| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `inputs` | input | Two u64 words holding total active balance and base reward per increment |
+| `out` | output | Two u64 words holding participant and proposer rewards in Gwei |
+
+### Returns
+
+- `LANTERN_OK` (0).
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Provide disjoint, 8-byte aligned spans of 16 bytes each. The input must be readable and the output writable.
+- Supply a total of at least 1,000,000,000 Gwei and a rate at most 2²¹. For a state query, take both from the same pre-state after the accessors succeed. The minimum total gives an integer square root of at least 31,622, so the rate fits this bound.
 
 ### Function does
 
-- Returns a status, then participant_reward and proposer_reward of process_sync_aggregate at the state (altair beacon-chain.md).
+- Multiply the rate by the total divided by 1,000,000,000, rounded down. The product is at most 18,446,744,073 × 2²¹, so weighting it by two fits a u64.
+- Divide the product by 524,288 on mainnet or 8,192 on minimal, rounding down, and write the participant reward at byte 0. Divide this reward by seven, rounding down, and write the proposer reward at byte 8.
 
 ### Function never
 
-- Makes an OS call.
+- Writes outside `out`, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_node_sync_values`, local to its object.
+- Symbol: `lantern_node_sync_values`, local to each object from Altair through Gloas.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns three values: x0 to x2; rax, rdx, rcx; a0 to a2.
-- Argument order: `state`, `scratch`.
+- Argument order: `inputs`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodeSyncValues.agrees` relates the successful accessor outputs to ETHLIB's `syncParticipantReward` and `syncProposerReward`. The helper accepts independent inputs over the full stated range.
+- `tests/generator/node_sync_values.py` exercises both presets with derived rates and boundary pairs. The linked-code check covers both reward callers, including the accessor transfers, status branches and output loads.
 
 ## Function `lantern_node_syncnets_want`
 

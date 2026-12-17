@@ -1255,38 +1255,33 @@ SPEC_END node_liveness
 .endm
 
 .if FORK >= FORK_ALTAIR
-/*
- * (state x0, scratch x1) -> x0 status, x1 participant_reward, x2 proposer_reward of
- * process_sync_aggregate at the state (altair beacon-chain.md). Locals: sp+16 the total active
- * balance, sp+24 the base reward per increment, sp+32 the state, sp+40 the scratch.
- */
+/* The two resolved Gwei inputs are total active balance and reward per
+ * increment. Write participant and proposer rewards to the output pair. */
+.if EFFECTIVE_BALANCE_INCREMENT != 1000000000 || SYNC_REWARD_WEIGHT != 2 || WEIGHT_DENOMINATOR != 64 || PROPOSER_WEIGHT != 8
+.error "unexpected sync reward constants"
+.endif
+.if SLOTS_PER_EPOCH == 32 && SYNC_COMMITTEE_SIZE == 512
+.set NODE_SYNC_SHIFT, 19
+.elseif SLOTS_PER_EPOCH == 8 && SYNC_COMMITTEE_SIZE == 32
+.set NODE_SYNC_SHIFT, 13
+.else
+.error "unexpected sync reward preset"
+.endif
 LOCAL_FUNCTION lantern_node_sync_values
-    FRAME 32
-    stp     x0, x1, [sp, #32]
-    add     x2, sp, #16
-    bl      lantern_get_total_active_balance
-    cbnz    x0, 9f
-    ldp     x0, x1, [sp, #32]
-    add     x2, sp, #24
-    bl      lantern_get_base_reward_per_increment
-    cbnz    x0, 9f
-    ldr     x9, [sp, #16]
-    MOVQ    x10, EFFECTIVE_BALANCE_INCREMENT
-    udiv    x9, x9, x10                     /* total_active_increments */
-    ldr     x10, [sp, #24]
-    mul     x9, x9, x10                     /* total_base_rewards */
-    mov     x10, #SYNC_REWARD_WEIGHT
-    mul     x9, x9, x10
-    lsr     x9, x9, #6                      /* // WEIGHT_DENOMINATOR */
-    lsr     x9, x9, #LOG2_SLOTS_PER_EPOCH   /* max_participant_rewards */
-    mov     x10, #SYNC_COMMITTEE_SIZE
-    udiv    x1, x9, x10                     /* participant_reward */
-    mov     x10, #PROPOSER_WEIGHT
-    mul     x2, x1, x10
-    mov     x10, #(WEIGHT_DENOMINATOR - PROPOSER_WEIGHT)
-    udiv    x2, x2, x10                     /* proposer_reward */
+    UNWIND_END_PROLOGUE
+    ldr     x2, [x0]
+    movz    x3, #0xca00
+    movk    x3, #0x3b9a, lsl #16
+    udiv    x2, x2, x3
+    ldr     x3, [x0, #8]
+    mul     x2, x2, x3
+    lsr     x2, x2, #NODE_SYNC_SHIFT
+    str     x2, [x1]
+    mov     x3, #7
+    udiv    x2, x2, x3
+    str     x2, [x1, #8]
     mov     x0, #LANTERN_OK
-9:  UNFRAME 32
+    ret
 END_FUNCTION lantern_node_sync_values
 .endif
 
@@ -1372,7 +1367,7 @@ END_FUNCTION lantern_node_sync_values
  * when the block's bid builds on the parent's payload (process_parent_execution_payload makes it available).
  */
 SPEC_FUNCTION node_block_rewards
-    ENTER (176 + 16)
+    ENTER 224
     mov     x19, x0
     mov     x24, x2
     mov     x25, x3
@@ -1492,9 +1487,20 @@ SPEC_FUNCTION node_block_rewards
     SCRATCH_GIVE x22, x28, 2, x27           /* sync_aggregate: the set bits times proposer_reward */
     mov     x0, x19
     mov     x1, x22
-    bl      lantern_node_sync_values
-    str     x28, [x22]
+    add     x2, sp, #(L + 192)
+    bl      lantern_get_total_active_balance
     cbnz    x0, 99f
+    mov     x0, x19
+    mov     x1, x22
+    add     x2, sp, #(L + 200)
+    bl      lantern_get_base_reward_per_increment
+    cbnz    x0, 99f
+    add     x0, sp, #(L + 192)
+    add     x1, sp, #(L + 208)
+    bl      lantern_node_sync_values
+    cbnz    x0, 99f
+    ldp     x1, x2, [sp, #(L + 208)]
+    str     x28, [x22]
     MOVQ    x9, BeaconBlockBody_sync_aggregate + SyncAggregate_sync_committee_bits
     add     x9, x20, x9
     mov     x10, #0
@@ -1740,7 +1746,7 @@ SPEC_FUNCTION node_block_rewards
     mov     x0, #LANTERN_OK
 99: ldr     x9, [sp, #L]
     str     x9, [x22]
-    LEAVE (176 + 16)
+    LEAVE 224
 95: mov     x0, #LANTERN_INVALID_SLOT
     b       99b
 96: mov     x0, #LANTERN_INVALID_ENCODING
@@ -1799,7 +1805,7 @@ END_FUNCTION lantern_node_reward_entry
  * L+8 the proposer rewards it took.
  */
 SPEC_FUNCTION node_sync_rewards
-    ENTER 64
+    ENTER 96
     mov     x19, x0
     mov     x22, x2
     mov     x21, x3
@@ -1842,8 +1848,19 @@ SPEC_FUNCTION node_sync_rewards
     cbnz    x0, 96f
     mov     x0, x19
     mov     x1, x22
+    add     x2, sp, #(L + 64)
+    bl      lantern_get_total_active_balance
+    cbnz    x0, 99f
+    mov     x0, x19
+    mov     x1, x22
+    add     x2, sp, #(L + 72)
+    bl      lantern_get_base_reward_per_increment
+    cbnz    x0, 99f
+    add     x0, sp, #(L + 64)
+    add     x1, sp, #(L + 80)
     bl      lantern_node_sync_values
     cbnz    x0, 99f
+    ldp     x1, x2, [sp, #(L + 80)]
     mov     x26, x1
     mov     x27, x2
     str     xzr, [sp, #(L + 8)]
@@ -1943,7 +1960,7 @@ SPEC_FUNCTION node_sync_rewards
     mov     x0, #LANTERN_OK
 99: ldr     x9, [sp, #L]
     str     x9, [x22]
-    LEAVE 64
+    LEAVE 96
 95: mov     x0, #LANTERN_INVALID_SLOT
     b       99b
 96: mov     x0, #LANTERN_INVALID_ENCODING

@@ -7923,6 +7923,42 @@
           ]
         }
       },
+      "lantern_node_sync_values": {
+        "contract": "Lantern.Reference.NodeSyncValues",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_node_sync_values.equal",
+          "step_bound": "Lantern.X86_64.lantern_node_sync_values.stepBound",
+          "machine": "Lantern.X86_64.lantern_node_sync_values.machine",
+          "public_trace": "Lantern.X86_64.lantern_node_sync_values.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_node_sync_values.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_node_sync_values.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_node_sync_values.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_node_sync_values.equal",
+          "step_bound": "Lantern.ARM64.lantern_node_sync_values.stepBound",
+          "machine": "Lantern.ARM64.lantern_node_sync_values.machine",
+          "public_trace": "Lantern.ARM64.lantern_node_sync_values.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_node_sync_values.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_node_sync_values.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_node_sync_values.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_node_sync_values.equal",
+          "step_bound": "Lantern.RISCV64.lantern_node_sync_values.stepBound",
+          "machine": "Lantern.RISCV64.lantern_node_sync_values.machine",
+          "public_trace": "Lantern.RISCV64.lantern_node_sync_values.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_node_sync_values.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_node_sync_values.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_node_sync_values.Equal"
+          ]
+        }
+      },
       "lantern_seen_init": {
         "contract": "Lantern.Reference.SeenInit",
         "x86_64": {

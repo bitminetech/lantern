@@ -1281,45 +1281,34 @@ SPEC_END node_liveness
 /* ---------------------------------------------------------------- Rewards (beacon-api.md, getBlockRewards) */
 
 .if FORK >= FORK_ALTAIR
-/*
- * (state rdi, scratch rsi) -> rax status, rdx participant_reward, rcx proposer_reward of
- * process_sync_aggregate at the state (altair beacon-chain.md). Locals: 0 the total active
- * balance, 8 the base reward per increment, 16 the state, 24 the scratch.
- */
+/* The two resolved Gwei inputs are total active balance and reward per
+ * increment. Write participant and proposer rewards to the output pair. */
+.if EFFECTIVE_BALANCE_INCREMENT != 1000000000 || SYNC_REWARD_WEIGHT != 2 || WEIGHT_DENOMINATOR != 64 || PROPOSER_WEIGHT != 8
+.error "unexpected sync reward constants"
+.endif
+.if SLOTS_PER_EPOCH == 32 && SYNC_COMMITTEE_SIZE == 512
+.set NODE_SYNC_SHIFT, 19
+.elseif SLOTS_PER_EPOCH == 8 && SYNC_COMMITTEE_SIZE == 32
+.set NODE_SYNC_SHIFT, 13
+.else
+.error "unexpected sync reward preset"
+.endif
 LOCAL_FUNCTION lantern_node_sync_values
-    FRAME 32
-    mov     %rdi, 16(%rsp)
-    mov     %rsi, 24(%rsp)
-    mov     %rsp, %rdx
-    call    lantern_get_total_active_balance
-    test    %rax, %rax
-    jnz     9f
-    mov     16(%rsp), %rdi
-    mov     24(%rsp), %rsi
-    lea     8(%rsp), %rdx
-    call    lantern_get_base_reward_per_increment
-    test    %rax, %rax
-    jnz     9f
-    mov     (%rsp), %rax
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     $EFFECTIVE_BALANCE_INCREMENT, %ecx
     xor     %edx, %edx
-    MOVQ    %rcx, EFFECTIVE_BALANCE_INCREMENT
-    div     %rcx                            # total_active_increments
-    imul    8(%rsp), %rax                   # total_base_rewards
-    imul    $SYNC_REWARD_WEIGHT, %rax, %rax
-    shr     $6, %rax                        # // WEIGHT_DENOMINATOR
-    shr     $LOG2_SLOTS_PER_EPOCH, %rax     # max_participant_rewards
+    div     %rcx
+    mov     8(%rdi), %rcx
+    imul    %rcx, %rax
+    shr     $NODE_SYNC_SHIFT, %rax
+    mov     %rax, (%rsi)
+    mov     $7, %ecx
     xor     %edx, %edx
-    mov     $SYNC_COMMITTEE_SIZE, %ecx
-    div     %rcx                            # participant_reward
-    mov     %rax, %r8
-    imul    $PROPOSER_WEIGHT, %rax, %rax
-    xor     %edx, %edx
-    mov     $(WEIGHT_DENOMINATOR - PROPOSER_WEIGHT), %ecx
-    div     %rcx                            # proposer_reward
-    mov     %rax, %rcx
-    mov     %r8, %rdx
+    div     %rcx
+    mov     %rax, 8(%rsi)
     xor     %eax, %eax
-9:  UNFRAME 32
+    ret
 END_FUNCTION lantern_node_sync_values
 .endif
 
@@ -1422,13 +1411,13 @@ END_FUNCTION lantern_node_sync_values
  * (process_parent_execution_payload makes it available).
  */
 SPEC_FUNCTION node_block_rewards
-    ENTER (176 + 16)
+    ENTER 224
     mov     %rdi, %rbx
     mov     %rdx, S8(%rsp)
     mov     %rcx, S9(%rsp)
     mov     %r8, %r12
     mov     %r9, %r13
-    mov     (192 + 96)(%rsp), %rax          # the seventh argument
+    mov     (224 + 96)(%rsp), %rax          # the seventh argument
     mov     %rax, S7(%rsp)
     mov     (%r13), %rax
     mov     %rax, L(%rsp)
@@ -1562,11 +1551,25 @@ SPEC_FUNCTION node_block_rewards
     SCRATCH_GIVE %r13, %rax, 2, %r15
     mov     %rbx, %rdi
     mov     %r13, %rsi
-    call    lantern_node_sync_values
-    mov     S10(%rsp), %r8
-    mov     %r8, (%r13)
+    lea     (L + 192)(%rsp), %rdx
+    call    lantern_get_total_active_balance
     test    %rax, %rax
     jnz     99f
+    mov     %rbx, %rdi
+    mov     %r13, %rsi
+    lea     (L + 200)(%rsp), %rdx
+    call    lantern_get_base_reward_per_increment
+    test    %rax, %rax
+    jnz     99f
+    lea     (L + 192)(%rsp), %rdi
+    lea     (L + 208)(%rsp), %rsi
+    call    lantern_node_sync_values
+    test    %rax, %rax
+    jnz     99f
+    mov     (L + 208)(%rsp), %rdx
+    mov     (L + 216)(%rsp), %rcx
+    mov     S10(%rsp), %r8
+    mov     %r8, (%r13)
     MOVQ    %rsi, BeaconBlockBody_sync_aggregate + SyncAggregate_sync_committee_bits
     add     %rbp, %rsi
     xor     %eax, %eax
@@ -1840,7 +1843,7 @@ SPEC_FUNCTION node_block_rewards
     xor     %eax, %eax
 99: mov     L(%rsp), %rcx
     mov     %rcx, (%r13)
-    LEAVE (176 + 16)
+    LEAVE 224
 95: mov     $LANTERN_INVALID_SLOT, %eax
     jmp     99b
 96: mov     $LANTERN_INVALID_ENCODING, %eax
@@ -1896,7 +1899,7 @@ END_FUNCTION lantern_node_reward_entry
  * proposer_reward, L+40 the proposer, L+48 the place.
  */
 SPEC_FUNCTION node_sync_rewards
-    ENTER 96
+    ENTER 128
     mov     %rdi, %rbx
     mov     %rdx, %r13
     mov     %rcx, %r12
@@ -1939,9 +1942,23 @@ SPEC_FUNCTION node_sync_rewards
     jnz     96f
     mov     %rbx, %rdi
     mov     %r13, %rsi
+    lea     (L + 96)(%rsp), %rdx
+    call    lantern_get_total_active_balance
+    test    %rax, %rax
+    jnz     99f
+    mov     %rbx, %rdi
+    mov     %r13, %rsi
+    lea     (L + 104)(%rsp), %rdx
+    call    lantern_get_base_reward_per_increment
+    test    %rax, %rax
+    jnz     99f
+    lea     (L + 96)(%rsp), %rdi
+    lea     (L + 112)(%rsp), %rsi
     call    lantern_node_sync_values
     test    %rax, %rax
     jnz     99f
+    mov     (L + 112)(%rsp), %rdx
+    mov     (L + 120)(%rsp), %rcx
     mov     %rdx, (L + 24)(%rsp)
     mov     %rcx, (L + 32)(%rsp)
     xor     %eax, %eax
@@ -2052,7 +2069,7 @@ SPEC_FUNCTION node_sync_rewards
     xor     %eax, %eax
 99: mov     L(%rsp), %rcx
     mov     %rcx, (%r13)
-    LEAVE 96
+    LEAVE 128
 95: mov     $LANTERN_INVALID_SLOT, %eax
     jmp     99b
 96: mov     $LANTERN_INVALID_ENCODING, %eax

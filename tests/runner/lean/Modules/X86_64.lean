@@ -233,6 +233,7 @@ import LanternModels.X86_64.lantern_node_state_checkpointsImage
 import LanternModels.X86_64.lantern_node_store_slotImage
 import LanternModels.X86_64.lantern_node_stream_listImage
 import LanternModels.X86_64.lantern_node_subnets_wantImage
+import LanternModels.X86_64.lantern_node_sync_valuesImage
 import LanternModels.X86_64.lantern_node_syncnets_wantImage
 import LanternModels.X86_64.lantern_node_windowImage
 import LanternModels.X86_64.lantern_on_tick_per_slotImage
@@ -1285,6 +1286,7 @@ import LanternProofs.X86_64.lantern_node_store_slot.Model
 import LanternProofs.X86_64.lantern_node_store_slot.Placement
 import LanternProofs.X86_64.lantern_node_stream_list.Equal
 import LanternProofs.X86_64.lantern_node_subnets_want.Equal
+import LanternProofs.X86_64.lantern_node_sync_values.Equal
 import LanternProofs.X86_64.lantern_node_syncnets_want.Equal
 import LanternProofs.X86_64.lantern_node_window.Equal
 import LanternProofs.X86_64.lantern_on_tick_per_slot.Equal

@@ -258,6 +258,7 @@ import LanternReference.NodeStoreSlot
 import LanternReference.NodeStreamList
 import LanternReference.NodeSubnetsWant
 import LanternReference.NodeSubscriptions
+import LanternReference.NodeSyncValues
 import LanternReference.NodeSyncnetsWant
 import LanternReference.NodeWindow
 import LanternReference.OnTickPerSlot
@@ -394,6 +395,7 @@ import LanternProofs.NodeEth1SnapshotSizeStores
 import LanternProofs.NodeForkLimit.Arithmetic
 import LanternProofs.NodeProtocolStores
 import LanternProofs.NodeSize.Arithmetic
+import LanternProofs.NodeSyncValues
 import LanternProofs.ParentRoomMath
 import LanternProofs.ParticipationFlagUpdates
 import LanternProofs.ParticipationRecordUpdates
