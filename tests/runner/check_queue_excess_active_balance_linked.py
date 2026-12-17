@@ -25,21 +25,12 @@ FIXED = {"mainnet": (0x29c2e8, 0x29c4e8, 0x2fd740), "minimal": (0x28e8, 0x2968, 
 
 
 def check_adapter(isa, caller, site, name, path):
-    # The upgrade passes the new state and an aligned local index, then
-    # branches on error. The switch passes its saved state and index and
-    # propagates the status through the epilogue.
-    if name == "upgrade_to_electra":
-        pre, post = {
-            "arm64": ("fc3f00f9e00317aae1e30191", "800000b59c070091"),
-            "riscv64": ("6aec56852c08", "01e5050d"),
-            "x86_64": ("4c897c24384c89f7488d742438", "4885c0750749ffc7"),
-        }[isa]
-    else:
-        pre, post = {
-            "arm64": ("4b0080524bc10039e00313aae10314aa", "fb7345a9f96b44a9f76343a9"),
-            "riscv64": ("8943230873022685ca85", "c260e2640279a279427ae27a"),
-            "x86_64": ("c64030024889df4889ee", "4883c438415f415e415d415c"),
-        }[isa]
+    # The upgrade passes the state and a local index, then branches on error.
+    pre, post = {
+        "arm64": ("fc3f00f9e00317aae1e30191", "800000b59c070091"),
+        "riscv64": ("6aec56852c08", "01e5050d"),
+        "x86_64": ("4c897c24384c89f7488d742438", "4885c0750749ffc7"),
+    }[isa]
     nxt = site + slot.CALL_BYTES[isa]
     ac.require(site >= len(pre)//2 and caller[site-len(pre)//2:site] == bytes.fromhex(pre),
                f"{path}: wrong excess balance arguments in {name}")
@@ -86,7 +77,11 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 if isa == "riscv64":
                     ac.require(0x80000000 <= leaf+bias <= 0x100000000-len(code), f"{path}: Sail RAM")
                 calls = []
-                callers = ["switch_to_compounding_validator"]
+                switch = obj.functions["lantern_switch_to_compounding_validator"]
+                entry = named(stem + "switch_to_compounding_validator")
+                ac.require(not slot.decoded_calls(isa, read(entry, switch.size), entry, leaf),
+                           f"{path}: unexpected call from compounding switch")
+                callers = []
                 if fork == "electra":
                     callers.append("upgrade_to_electra")
                 for name in callers:

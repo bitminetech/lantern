@@ -3544,11 +3544,21 @@ lantern_switch_to_compounding_validator(state, index) -> status
 
 ### Returns
 
-- `LANTERN_BUFFER_TOO_SMALL`: pending_deposits has no room; the state is unchanged.
+- `LANTERN_OK` when the credentials are updated and any excess is queued.
+- `LANTERN_BUFFER_TOO_SMALL` if pending deposits lack a free slot or 192 bytes of space, even when there is no excess. The state is unchanged.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Pass a valid Electra, Fulu or Gloas state and a separate readable eight-byte validator index. Both pointers are eight-byte aligned and the ranges fit the address space.
+- The index is in range for the equally sized validator and balance lists. The aligned validator, balance and pending deposit lists follow the fixed state in order. Each live list fits before the next part. The pending deposit count respects the fork limit.
+
+### Function does
+
+Checks the fork limit and available space before writing the compounding prefix (0x02) to byte zero of the selected validator's withdrawal credentials. If the balance exceeds MIN_ACTIVATION_BALANCE, sets it to the minimum and appends a pending deposit with the validator's public key, updated credentials, excess amount, infinity signature and GENESIS_SLOT.
+
+### Effects
+
+The state and index are public. Only the prefix byte and, when an excess is queued, the balance, count and new entry can change. The function has no callees.
 
 ### Function never
 
@@ -3557,7 +3567,7 @@ lantern_switch_to_compounding_validator(state, index) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
@@ -3565,6 +3575,26 @@ lantern_switch_to_compounding_validator(state, index) -> status
 - Symbol: `lantern_<fork>_switch_to_compounding_validator` in the object of electra to gloas, with `_` before it on macOS; `lantern_switch_to_compounding_validator` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `index`.
+
+### Reference
+
+The [contract](../../lean/Reference/LanternReference/SwitchToCompoundingValidator.lean) and [shared proof](../../lean/Proofs/LanternProofs/SwitchToCompoundingValidator.lean) relate both success paths to pinned [ETHLIB switchToCompoundingValidator](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Mutators.lean) and cover rollback for insufficient packed storage.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_switch_to_compounding_validator/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_switch_to_compounding_validator/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_switch_to_compounding_validator/Statement.lean) cover both presets and all three forks.
+- The [linked checker](../../tests/runner/check_switch_to_compounding_validator_linked.py) checks each body and the call from `lantern_process_consolidation_request`, including argument setup, target and continuation.
+- The [generator](../../tests/generator/switch_to_compounding_validator.py) supplies 4,860 cases to the [ETHLIB runner](../../tests/runner/switch_to_compounding_validator_reference.sh) and the [binary harness](../../tests/runner/switch_to_compounding_validator.c).
+
+### Performance
+
+The two leaf functions share the final deposit copy. On Linux x86-64 mainnet Gloas, ten alternating pairs of one million calls after warmup on AMD EPYC 4345P core 12 gave the following nanoseconds per call with `CLOCK_MONOTONIC_RAW`. Each call resets the count and balance.
+
+| Path | Previous median (range) | Leaf median (range) |
+|---|---|---|
+| No excess | 1.534 (1.517–1.547) | 0.962 (0.954–0.968) |
+| Append | 5.220 (5.210–5.311) | 4.537 (4.536–4.539) |
+| Insufficient room | 1.331 (1.326–1.333) | 0.951 (0.949–0.952) |
 
 ## Function `lantern_queue_excess_active_balance`
 
@@ -3624,7 +3654,7 @@ The [contract](../../lean/Reference/LanternReference/QueueExcessActiveBalance.le
 ### Proofs
 
 - The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_queue_excess_active_balance/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_queue_excess_active_balance/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_queue_excess_active_balance/Statement.lean) cover both presets and all three forks.
-- The [linked checker](../../tests/runner/check_queue_excess_active_balance_linked.py) checks each body and the calls from `lantern_switch_to_compounding_validator` and `lantern_upgrade_to_electra`, including argument setup, target and continuation.
+- The [linked checker](../../tests/runner/check_queue_excess_active_balance_linked.py) checks each body and the call from `lantern_upgrade_to_electra`, including argument setup, target and continuation.
 - The [generator](../../tests/generator/queue_excess_active_balance.py) supplies 4,860 cases to the [ETHLIB runner](../../tests/runner/queue_excess_active_balance_reference.sh) and the [binary harness](../../tests/runner/queue_excess_active_balance.c).
 
 ### Performance

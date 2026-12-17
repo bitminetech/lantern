@@ -280,6 +280,7 @@ import LanternModels.X86_64.lantern_sr_cleanImage
 import LanternModels.X86_64.lantern_sr_levels_usedImage
 import LanternModels.X86_64.lantern_store_payload_statusImage
 import LanternModels.X86_64.lantern_store_sizeImage
+import LanternModels.X86_64.lantern_switch_to_compounding_validatorImage
 import LanternModels.X86_64.lantern_trie_hpImage
 import LanternModels.X86_64.lantern_trie_keyImage
 import LanternModels.X86_64.lantern_u256_loImage
@@ -1434,6 +1435,7 @@ import LanternProofs.X86_64.lantern_store_payload_status.Equal
 import LanternProofs.X86_64.lantern_store_size.Equal
 import LanternProofs.X86_64.lantern_store_size.Execution
 import LanternProofs.X86_64.lantern_store_size.Replay
+import LanternProofs.X86_64.lantern_switch_to_compounding_validator.Equal
 import LanternProofs.X86_64.lantern_trie_hp.Encode
 import LanternProofs.X86_64.lantern_trie_hp.Equal
 import LanternProofs.X86_64.lantern_trie_hp.Execution

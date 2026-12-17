@@ -509,6 +509,22 @@ SPEC_END is_valid_switch_to_compounding_request
 .if (Validator__mem != 128) || (Validator_pubkey != 0) || (PendingDeposit_pubkey != 0) || (PendingDeposit_amount != 80) || (PendingDeposit_signature != 88) || (PendingDeposit_slot != 184) || (PendingDeposit__mem != 192) || (GENESIS_SLOT != 0)
 .error "excess deposit layout"
 .endif
+.macro QE_FINISH
+    add     a5, a0, a5
+    .irp k, 0, 8, 16, 24, 32, 40, 48, 56, 64, 72
+    ld      t2, \k(t0)
+    sd      t2, \k(a5)
+    .endr
+    sd      a3, PendingDeposit_amount(a5)
+    li      t2, 0xc0
+    sd      t2, PendingDeposit_signature(a5)
+    .irp k, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184
+    sd      zero, \k(a5)
+    .endr
+    li      a0, LANTERN_OK
+    ret
+    .option pop
+.endm
 SPEC_LEAF queue_excess_active_balance
     .option push
     .option norvc
@@ -547,20 +563,7 @@ SPEC_LEAF queue_excess_active_balance
     add     t0, a0, t0
     slli    t2, a1, 7
     add     t0, t0, t2
-    add     a5, a0, a5
-    .irp k, 0, 8, 16, 24, 32, 40, 48, 56, 64, 72
-    ld      t2, \k(t0)
-    sd      t2, \k(a5)
-    .endr
-    sd      a3, PendingDeposit_amount(a5)
-    li      t2, 0xc0
-    sd      t2, PendingDeposit_signature(a5)
-    .irp k, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184
-    sd      zero, \k(a5)
-    .endr
-    li      a0, LANTERN_OK
-    ret
-    .option pop
+    QE_FINISH
 SPEC_END queue_excess_active_balance
 .endif
 
@@ -571,31 +574,52 @@ SPEC_END queue_excess_active_balance
 .endif
 
 .if FORK >= FORK_ELECTRA
-/* s1 state, s2 index pointer. */
-SPEC_FUNCTION switch_to_compounding_validator
-    ENTER 16
-    mv      s1, a0
-    mv      s2, a1
-    LDQ     t4, s1, BeaconState_pending_deposits        # room for the excess deposit, before any change
-    LDQ     t5, s1, BeaconState_pending_deposits + 8
-    LDQ     t6, s1, BeaconState_pending_partial_withdrawals
-    sub     t6, t6, t4
-    addi    t5, t5, 1
-    li      t4, PendingDeposit__mem
-    mul     t5, t5, t4
-    bgtu    t5, t6, 9f
-    ld      t0, 0(s2)
-    PART    t1, t2, s1, BeaconState_validators
-    slli    t0, t0, 7
-    add     t1, t1, t0
-    li      t2, COMPOUNDING_WITHDRAWAL_PREFIX
-    sb      t2, Validator_withdrawal_credentials(t1)
-    mv      a0, s1
-    mv      a1, s2
-    call    lantern_queue_excess_active_balance
-    LEAVE 16
+/* Reserve space even if there is no excess. Only after both checks may
+ * we set the prefix, so a failure always leaves the validator unchanged. */
+.if (Validator_withdrawal_credentials != 48) || (COMPOUNDING_WITHDRAWAL_PREFIX != 2)
+.error "compounding credential layout"
+.endif
+SPEC_LEAF switch_to_compounding_validator
+    .option push
+    .option norvc
+    .set QE_BAL, ((BeaconState_balances + 2048) & 4095) - 2048
+    ld      a1, 0(a1)
+    lui     t4, ((BeaconState_balances + 2048) >> 12)
+    add     t4, a0, t4
+    ld      a2, QE_BAL(t4)
+    add     a2, a0, a2
+    slli    t0, a1, 3
+    add     a2, a2, t0
+    ld      a3, 0(a2)
+    li      a4, MIN_ACTIVATION_BALANCE
+    lui     t3, ((BeaconState_pending_deposits + 2048) >> 12)
+    add     t3, a0, t3
+    ld      a5, DR_PART(t3)
+    ld      t1, DR_PART+8(t3)
+    ld      a6, DR_PART+16(t3)
+    srli    t0, t1, DR_SHIFT
+    bnez    t0, 9f
+    li      a7, PendingDeposit__mem
+    mul     t0, t1, a7
+    add     a5, a5, t0
+    sub     a6, a6, a5
+    bgeu    a6, a7, 1f
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    ret
+1:  ld      t0, QE_BAL-16(t4)
+    add     t0, a0, t0
+    slli    t2, a1, 7
+    add     t0, t0, t2
+    li      t2, COMPOUNDING_WITHDRAWAL_PREFIX
+    sb      t2, Validator_withdrawal_credentials(t0)
+    bltu    a4, a3, 3f
+    li      a0, LANTERN_OK
+    ret
+3:  addi    t1, t1, 1
+    sd      t1, DR_PART+8(t3)
+    sd      a4, 0(a2)
+    sub     a3, a3, a4
+    QE_FINISH
 SPEC_END switch_to_compounding_validator
 .endif
 

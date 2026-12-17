@@ -7779,6 +7779,42 @@
           ]
         }
       },
+      "lantern_switch_to_compounding_validator": {
+        "contract": "Lantern.Reference.SwitchToCompoundingValidator",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_switch_to_compounding_validator.equal",
+          "step_bound": "Lantern.X86_64.lantern_switch_to_compounding_validator.stepBound",
+          "machine": "Lantern.X86_64.lantern_switch_to_compounding_validator.machine",
+          "public_trace": "Lantern.X86_64.lantern_switch_to_compounding_validator.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_switch_to_compounding_validator.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_switch_to_compounding_validator.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_switch_to_compounding_validator.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_switch_to_compounding_validator.equal",
+          "step_bound": "Lantern.ARM64.lantern_switch_to_compounding_validator.stepBound",
+          "machine": "Lantern.ARM64.lantern_switch_to_compounding_validator.machine",
+          "public_trace": "Lantern.ARM64.lantern_switch_to_compounding_validator.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_switch_to_compounding_validator.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_switch_to_compounding_validator.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_switch_to_compounding_validator.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_switch_to_compounding_validator.equal",
+          "step_bound": "Lantern.RISCV64.lantern_switch_to_compounding_validator.stepBound",
+          "machine": "Lantern.RISCV64.lantern_switch_to_compounding_validator.machine",
+          "public_trace": "Lantern.RISCV64.lantern_switch_to_compounding_validator.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_switch_to_compounding_validator.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_switch_to_compounding_validator.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_switch_to_compounding_validator.Equal"
+          ]
+        }
+      },
       "lantern_queue_excess_active_balance": {
         "contract": "Lantern.Reference.QueueExcessActiveBalance",
         "x86_64": {

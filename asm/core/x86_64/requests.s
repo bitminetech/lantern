@@ -502,6 +502,21 @@ SPEC_END is_valid_switch_to_compounding_request
 .if (Validator__mem != 128) || (Validator_pubkey != 0) || (PendingDeposit_pubkey != 0) || (PendingDeposit_amount != 80) || (PendingDeposit_signature != 88) || (PendingDeposit_slot != 184) || (PendingDeposit__mem != 192) || (GENESIS_SLOT != 0)
 .error "excess deposit layout"
 .endif
+.set QE_SIG, 0xc0
+.macro QE_FINISH
+    add     %rax, %rdi
+    .irp k, 0, 8, 16, 24, 32, 40, 48, 56, 64, 72
+    mov     \k(%rsi), %rax
+    mov     %rax, \k(%rdi)
+    .endr
+    mov     %r9, PendingDeposit_amount(%rdi)
+    movq    $QE_SIG, PendingDeposit_signature(%rdi)
+    xor     %eax, %eax
+    .irp k, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184
+    mov     %rax, \k(%rdi)
+    .endr
+    ret
+.endm
 SPEC_LEAF queue_excess_active_balance
     mov     (%rsi), %rsi
     mov     BeaconState_balances(%rdi), %r8
@@ -532,18 +547,7 @@ SPEC_LEAF queue_excess_active_balance
     imul    $Validator__mem, %rsi, %rsi
     add     BeaconState_validators(%rdi), %rsi
     add     %rdi, %rsi
-    add     %rax, %rdi
-    .irp k, 0, 8, 16, 24, 32, 40, 48, 56, 64, 72
-    mov     \k(%rsi), %rax
-    mov     %rax, \k(%rdi)
-    .endr
-    mov     %r9, PendingDeposit_amount(%rdi)
-    movq    $0xc0, PendingDeposit_signature(%rdi)
-    xor     %eax, %eax
-    .irp k, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184
-    mov     %rax, \k(%rdi)
-    .endr
-    ret
+    QE_FINISH
 SPEC_END queue_excess_active_balance
 .endif
 
@@ -554,20 +558,43 @@ SPEC_END queue_excess_active_balance
 .endif
 
 .if FORK >= FORK_ELECTRA
-/* rbx state, rbp index pointer. */
-SPEC_FUNCTION switch_to_compounding_validator
-    ENTER 16
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    DEPOSIT_ROOM 9f                         # room for the excess deposit, before any change
-    VALIDATOR %rax, %rbx, (%rbp)
-    movb    $COMPOUNDING_WITHDRAWAL_PREFIX, Validator_withdrawal_credentials(%rax)
-    mov     %rbx, %rdi
-    mov     %rbp, %rsi
-    call    lantern_queue_excess_active_balance
-    LEAVE 16
+/* Reserve space even if there is no excess. Only after both checks may
+ * we set the prefix, so a failure always leaves the validator unchanged. */
+.if (Validator_withdrawal_credentials != 48) || (COMPOUNDING_WITHDRAWAL_PREFIX != 2)
+.error "compounding credential layout"
+.endif
+SPEC_LEAF switch_to_compounding_validator
+    mov     (%rsi), %rsi
+    mov     BeaconState_balances(%rdi), %r8
+    add     %rdi, %r8
+    lea     (%r8,%rsi,8), %r8
+    mov     (%r8), %r9
+    MOVQ    %r11, MIN_ACTIVATION_BALANCE
+    mov     BeaconState_pending_deposits(%rdi), %rax
+    mov     (BeaconState_pending_deposits+8)(%rdi), %rcx
+    mov     BeaconState_pending_partial_withdrawals(%rdi), %rdx
+    mov     %rcx, %r10
+    shr     $DR_SHIFT, %r10
+    jnz     9f
+    imul    $PendingDeposit__mem, %rcx, %r10
+    add     %r10, %rax
+    sub     %rax, %rdx
+    cmp     $PendingDeposit__mem, %rdx
+    jae     1f
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 16
+    ret
+1:  imul    $Validator__mem, %rsi, %rsi
+    add     BeaconState_validators(%rdi), %rsi
+    add     %rdi, %rsi
+    movb    $COMPOUNDING_WITHDRAWAL_PREFIX, Validator_withdrawal_credentials(%rsi)
+    cmp     %r11, %r9
+    ja      3f
+    RETURN_OK
+3:  add     $1, %rcx
+    mov     %rcx, (BeaconState_pending_deposits+8)(%rdi)
+    mov     %r11, (%r8)
+    sub     %r11, %r9
+    QE_FINISH
 SPEC_END switch_to_compounding_validator
 .endif
 

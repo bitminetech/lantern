@@ -314,6 +314,7 @@ import LanternReference.SrClean
 import LanternReference.SrLevelsUsed
 import LanternReference.StorePayloadStatus
 import LanternReference.StoreSize
+import LanternReference.SwitchToCompoundingValidator
 import LanternReference.TrieHp
 import LanternReference.TrieKey
 import LanternReference.U256Lo
@@ -395,6 +396,7 @@ import LanternProofs.SmokeCheck
 import LanternProofs.StorePayloadStatus
 import LanternProofs.StoreSize.Arithmetic
 import LanternProofs.StoreSlotDivision
+import LanternProofs.SwitchToCompoundingValidator
 import LanternProofs.TrieHpStores
 import LanternProofs.TrieKeyStores
 import LanternProofs.UpdatePayloadExpectedWithdrawals

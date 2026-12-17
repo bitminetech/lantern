@@ -516,6 +516,21 @@ SPEC_END is_valid_switch_to_compounding_request
 .if (Validator__mem != 128) || (Validator_pubkey != 0) || (PendingDeposit_pubkey != 0) || (PendingDeposit_amount != 80) || (PendingDeposit_signature != 88) || (PendingDeposit_slot != 184) || (PendingDeposit__mem != 192) || (GENESIS_SLOT != 0)
 .error "excess deposit layout"
 .endif
+.macro QE_FINISH reg
+    add     x5, x0, x5
+    .irp k, 0, 8, 16, 24, 32, 40, 48, 56, 64, 72
+    ldr     x10, [\reg, #\k]
+    str     x10, [x5, #\k]
+    .endr
+    str     x11, [x5, #PendingDeposit_amount]
+    mov     x10, #0xc0
+    str     x10, [x5, #PendingDeposit_signature]
+    .irp k, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184
+    str     xzr, [x5, #\k]
+    .endr
+    mov     x0, #LANTERN_OK
+    ret
+.endm
 SPEC_LEAF queue_excess_active_balance
     ldr     x1, [x1]
     add     x13, x0, #(BeaconState_balances >> 12), lsl #12
@@ -548,19 +563,7 @@ SPEC_LEAF queue_excess_active_balance
     ldr     x8, [x13, #(BeaconState_validators & 4095)]
     add     x8, x0, x8
     add     x8, x8, x1, lsl #7
-    add     x5, x0, x5
-    .irp k, 0, 8, 16, 24, 32, 40, 48, 56, 64, 72
-    ldr     x10, [x8, #\k]
-    str     x10, [x5, #\k]
-    .endr
-    str     x11, [x5, #PendingDeposit_amount]
-    mov     x10, #0xc0
-    str     x10, [x5, #PendingDeposit_signature]
-    .irp k, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184
-    str     xzr, [x5, #\k]
-    .endr
-    mov     x0, #LANTERN_OK
-    ret
+    QE_FINISH x8
 SPEC_END queue_excess_active_balance
 .endif
 
@@ -571,31 +574,46 @@ SPEC_END queue_excess_active_balance
 .endif
 
 .if FORK >= FORK_ELECTRA
-/* x19 state, x20 index pointer. */
-SPEC_FUNCTION switch_to_compounding_validator
-    ENTER 16
-    mov     x19, x0
-    mov     x20, x1
-    LDQ     x13, x19, BeaconState_pending_deposits      /* room for the excess deposit, before any change */
-    LDQ     x14, x19, BeaconState_pending_deposits + 8
-    LDQ     x15, x19, BeaconState_pending_partial_withdrawals
-    sub     x15, x15, x13
-    add     x14, x14, #1
-    mov     x13, #PendingDeposit__mem
-    mul     x14, x14, x13
-    cmp     x14, x15
-    b.hi    9f
-    ldr     x9, [x20]
-    PART    x10, x11, x19, BeaconState_validators
-    add     x10, x10, x9, lsl #7
-    mov     w11, #COMPOUNDING_WITHDRAWAL_PREFIX
-    strb    w11, [x10, #Validator_withdrawal_credentials]
-    mov     x0, x19
-    mov     x1, x20
-    bl      lantern_queue_excess_active_balance
-    LEAVE 16
+/* Reserve space even if there is no excess. Only after both checks may
+ * we set the prefix, so a failure always leaves the validator unchanged. */
+.if (Validator_withdrawal_credentials != 48) || (COMPOUNDING_WITHDRAWAL_PREFIX != 2)
+.error "compounding credential layout"
+.endif
+SPEC_LEAF switch_to_compounding_validator
+    ldr     x1, [x1]
+    add     x13, x0, #(BeaconState_balances >> 12), lsl #12
+    ldr     x8, [x13, #(BeaconState_balances & 4095)]
+    add     x8, x0, x8
+    add     x8, x8, x1, lsl #3
+    ldr     x11, [x8]
+    MOVQ    x12, MIN_ACTIVATION_BALANCE
+    add     x14, x0, #(BeaconState_pending_deposits >> 12), lsl #12
+    ldr     x5, [x14, #(BeaconState_pending_deposits & 4095)]
+    ldr     x9, [x14, #((BeaconState_pending_deposits+8) & 4095)]
+    ldr     x6, [x14, #(BeaconState_pending_partial_withdrawals & 4095)]
+    lsr     x7, x9, #DR_SHIFT
+    cbnz    x7, 9f
+    mov     x7, #PendingDeposit__mem
+    madd    x5, x9, x7, x5
+    sub     x6, x6, x5
+    cmp     x6, x7
+    b.hs    1f
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    ret
+1:  ldr     x2, [x13, #(BeaconState_validators & 4095)]
+    add     x2, x0, x2
+    add     x2, x2, x1, lsl #7
+    mov     x10, #COMPOUNDING_WITHDRAWAL_PREFIX
+    strb    w10, [x2, #Validator_withdrawal_credentials]
+    cmp     x11, x12
+    b.hi    3f
+    mov     x0, #LANTERN_OK
+    ret
+3:  add     x9, x9, #1
+    str     x9, [x14, #((BeaconState_pending_deposits+8) & 4095)]
+    str     x12, [x8]
+    sub     x11, x11, x12
+    QE_FINISH x2
 SPEC_END switch_to_compounding_validator
 .endif
 
