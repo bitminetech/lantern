@@ -344,7 +344,7 @@ FUNCTION lantern_seen_prune
     sub     a1, t2, t1
     slli    a1, a1, 5
     mv      a0, a2
-    ZERO_SPAN a0, a1, (88)
+    ZERO_SPAN a0, a1, (88 + 80)
     mv      a0, s1                          # the index of the keys that stay
     call    lantern_seen_index
     PART    t3, t4, s1, Seen_bits           # the bits that stay, moved down; zero after them
@@ -385,7 +385,7 @@ FUNCTION lantern_seen_prune
     sub     a1, t3, t1
     mul     a1, a1, t2
     mv      a0, a2
-    ZERO_SPAN a0, a1, (88)
+    ZERO_SPAN a0, a1, (88 + 80)
     PART    s7, s8, s1, Seen_roots          # the roots that stay, moved down; zero after them
     mv      s9, s7
 3:  beqz    s8, 39f
@@ -448,7 +448,7 @@ FUNCTION lantern_seen_prune
     sub     a1, t2, t1
     slli    a1, a1, 7
     mv      a0, s9
-    ZERO_SPAN a0, a1, (88)
+    ZERO_SPAN a0, a1, (88 + 80)
     li      a0, LANTERN_OK
     LEAVE 80
 END_FUNCTION lantern_seen_prune
