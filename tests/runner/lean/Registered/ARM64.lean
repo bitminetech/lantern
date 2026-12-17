@@ -482,6 +482,8 @@ import Registered.ARM64.lantern_node_envelope_import_event.Statement
 import Registered.ARM64.lantern_node_envelope_import_event.Axioms
 import Registered.ARM64.lantern_node_produce_fail_at.Statement
 import Registered.ARM64.lantern_node_produce_fail_at.Axioms
+import Registered.ARM64.lantern_node_envelope_import.Statement
+import Registered.ARM64.lantern_node_envelope_import.Axioms
 import Registered.ARM64.lantern_seen_init.Statement
 import Registered.ARM64.lantern_seen_init.Axioms
 import Registered.ARM64.lantern_db_init.Statement

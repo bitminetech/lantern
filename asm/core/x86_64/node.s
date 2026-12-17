@@ -1901,7 +1901,7 @@ END_FUNCTION lantern_node_envelope_gossip
  * import, VALID or NOT_VALIDATED with NODE_FLAG_OPTIMISTIC. r12 index, r13 entry.
  */
 LOCAL_FUNCTION lantern_node_envelope_go
-    ENTER 0
+    ENTER 32
     mov     %rdi, %r12
     PART    %r13, %rax, %rbx, Node_blocks
     cmp     %rax, %r12
@@ -1919,35 +1919,44 @@ LOCAL_FUNCTION lantern_node_envelope_go
     movq    $NODE_ENVELOPE_PAYLOAD, NodeBlock_envelope_status(%r13)
     mov     NodeBlock_slot(%r13), %rax
     mov     %rax, NodeBlock_retry(%r13)
-    LEAVE 0
+    LEAVE 32
 1:  mov     $PAYLOAD_STATUS_VALID, %esi
     mov     $PAYLOAD_STATUS_NOT_VALIDATED, %eax
     testq   $NODE_FLAG_OPTIMISTIC, Node_flags(%rbx)
     cmovnz  %rax, %rsi
     mov     %r12, %rdi
+    mov     %rsi, L(%rsp)
+    mov     %rdi, (L + 8)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     NodeBlock_state_id(%r13), %rsi
+    lea     (L + 16)(%rsp), %rdx
     call    lantern_node_envelope_import
-9:  LEAVE 0
+    test    %rax, %rax
+    jnz     971f
+    mov     $NODE_WORK_IMPORT_ENVELOPE, %edi
+    mov     (L + 16)(%rsp), %rsi
+    xor     %edx, %edx
+    mov     (L + 24)(%rsp), %rcx
+    mov     (L + 8)(%rsp), %r8
+    mov     L(%rsp), %r9
+    call    lantern_node_work
+971:
+9:  LEAVE 32
 END_FUNCTION lantern_node_envelope_go
 
-/*
- * The import of the envelope of the block of index rdi with the payload status rsi: an
- * IMPORT_ENVELOPE work with the block's post-state, NODE_ENVELOPE_IMPORTING. r13 entry.
- */
+/* Install the payload decision, mark the envelope importing and return
+ * the state and envelope IDs for the caller's IMPORT_ENVELOPE work. */
 LOCAL_FUNCTION lantern_node_envelope_import
-    ENTER 0
-    PART    %r13, %rax, %rbx, Node_blocks
-    imul    $NodeBlock__mem, %rdi, %rax
-    add     %rax, %r13
-    mov     %rsi, NodeBlock_payload_status(%r13)
-    movq    $NODE_ENVELOPE_IMPORTING, NodeBlock_envelope_status(%r13)
-    mov     %rdi, %r8
-    mov     %rsi, %r9
-    mov     $NODE_WORK_IMPORT_ENVELOPE, %edi
-    mov     NodeBlock_state_id(%r13), %rsi
-    xor     %edx, %edx
-    mov     NodeBlock_envelope_id(%r13), %rcx
-    call    lantern_node_work
-    LEAVE 0
+    mov     (%rdi), %rax
+    mov     (%rsi), %rcx
+    mov     136(%rsi), %r8
+    mov     $NODE_ENVELOPE_IMPORTING, %r9d
+    mov     %rax, 40(%rsi)
+    mov     %r9, 144(%rsi)
+    mov     %rcx, (%rdx)
+    mov     %r8, 8(%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_envelope_import
 
 /*
@@ -2882,7 +2891,22 @@ LOCAL_FUNCTION lantern_node_engine_read
     call    lantern_node_ids
 974:
     jmp     9f
-472: call   lantern_node_envelope_import
+472: mov     %rsi, L(%rsp)
+    mov     %rdi, (L + 8)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     NodeBlock_state_id(%rcx), %rsi
+    lea     (L + 16)(%rsp), %rdx
+    call    lantern_node_envelope_import
+    test    %rax, %rax
+    jnz     971f
+    mov     $NODE_WORK_IMPORT_ENVELOPE, %edi
+    mov     (L + 16)(%rsp), %rsi
+    xor     %edx, %edx
+    mov     (L + 24)(%rsp), %rcx
+    mov     (L + 8)(%rsp), %r8
+    mov     L(%rsp), %r9
+    call    lantern_node_work
+971:
     jmp     9f
 20: cmp     $ENGINE_STATUS_SYNCING, %rax
     je      21f

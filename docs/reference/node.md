@@ -131,7 +131,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_envelope_fetch`](#function-lantern_node_envelope_fetch): asks a peer for the envelopes waiting blocks need.
 - [`lantern_node_envelope_go`](#function-lantern_node_envelope_go): moves a waiting envelope on once its block is imported.
 - [`lantern_node_envelope_gossip`](#function-lantern_node_envelope_gossip): joins a valid envelope from gossip to its block entry.
-- [`lantern_node_envelope_import`](#function-lantern_node_envelope_import): queues the import of a block's envelope.
+- [`lantern_node_envelope_import`](#function-lantern_node_envelope_import): prepares the import of a block's envelope.
 - [`lantern_node_envelope_import_event`](#function-lantern_node_envelope_import_event): encodes an event of a block's imported envelope.
 - [`lantern_node_envelope_response`](#function-lantern_node_envelope_response): joins an envelope of an ExecutionPayloadEnvelopesByRoot response to its block entry.
 - [`lantern_node_eth1_answer`](#function-lantern_node_eth1_answer): handles the answer of the eth1 call in flight.
@@ -6304,6 +6304,7 @@ lantern_node_engine_read()
 - A whole HTTP response in `engine_in` of the call in flight ends it, and the node acts on its result.
 - Leaves the size of the scratch as it came.
 - On envelope rejection pass the ID and status words to [lantern_node_envelope_drop](#function-lantern_node_envelope_drop). Check its status and issue `NODE_ACT_BYTES_FREE` for a nonzero returned ID on success.
+- For an envelope import, save the checked index and the payload decision. Pass the decision and the block view to [lantern_node_envelope_import](#function-lantern_node_envelope_import) and check status. On success queue `NODE_WORK_IMPORT_ENVELOPE` with the returned IDs and the saved index and decision.
 
 ### Function never
 
@@ -6685,6 +6686,7 @@ lantern_node_envelope_go(index)
 
 - With the envelope in `NODE_ENVELOPE_WAITING` and the block `NODE_BLOCK_IMPORTED` with a post-state: with `NODE_FLAG_ENGINE`, `NODE_ENVELOPE_PAYLOAD` with `retry` the block's slot; else lantern_node_envelope_import with `PAYLOAD_STATUS_VALID`, or `PAYLOAD_STATUS_NOT_VALIDATED` with `NODE_FLAG_OPTIMISTIC`.
 - An index past the blocks part does nothing.
+- For an envelope import, save the checked index and the payload decision. Pass the decision and the block view to [lantern_node_envelope_import](#function-lantern_node_envelope_import) and check status. On success queue `NODE_WORK_IMPORT_ENVELOPE` with the returned IDs and the saved index and decision.
 
 ### Function never
 
@@ -6692,7 +6694,7 @@ lantern_node_envelope_go(index)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -6745,41 +6747,55 @@ lantern_node_envelope_gossip(root, id, length) -> flag
 
 ## Function `lantern_node_envelope_import`
 
-Queues the import of a block's envelope.
+Prepare the block and its opaque IDs for an envelope import.
 
 ### Signature
 
 ```
-lantern_node_envelope_import(index, status)
+lantern_node_envelope_import(payload, view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `index` | input | u64 in a register: the block's index |
-| `status` | input | u64 in a register: `PAYLOAD_STATUS_*` |
+| `payload` | input | pointer to a u64 payload status |
+| `view` | state | pointer to the 152 bytes from `NodeBlock_state_id` through `NodeBlock_envelope_status` |
+| `out` | output | pointer to two u64 words, the state and envelope IDs for the work item |
+
+### Returns
+
+- `LANTERN_OK` on all inputs meeting the safety conditions.
+
+### Caller must
+
+- Check the block index and select the matching entry. Provide disjoint 8-byte aligned extents of 8, 152 and 16 bytes with no address wrap. Keep the input stable and readable. Own the readable state exclusively. The two status words and the output must be writable and separate from code and the return address. All fields are public.
+- Check status before using the returned pair. On success queue `NODE_WORK_IMPORT_ENVELOPE` with the post-state ID as `state_a`, the envelope ID as `data`, the index as `target` and the payload status as `arg`.
 
 ### Function does
 
-- The entry's `payload_status` takes `status`, the envelope `NODE_ENVELOPE_IMPORTING`; then a `NODE_WORK_IMPORT_ENVELOPE` with the block's post-state as `state_a`, the envelope as `data`, `index` as `target` and `status` as `arg`.
+- Set `payload_status` to the supplied word and `envelope_status` to `NODE_ENVELOPE_IMPORTING`. Preserve all other state bytes and return both original IDs in `out`.
 
 ### Function never
 
-- Makes an OS call.
+- Dereferences either ID, retains a pointer, reads the output, queues work, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 10 modeled instructions on each ISA.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_envelope_import`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the scratch in x23, r14, s5; the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `index`, `status`.
+- Argument order: `payload`, `view`, `out`.
+
+### Reference
+
+- [ETHLIB decoding and import preparation](../../lean/Reference/LanternReference/NodeEnvelopeImport.lean), [guarded vectors](../../tests/generator/node_envelope_import.py) and [linked caller checks](../../tests/runner/check_node_envelope_import_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_envelope_import/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_envelope_import/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_envelope_import/Statement.lean).
 
 ## Function `lantern_node_envelope_import_event`
 

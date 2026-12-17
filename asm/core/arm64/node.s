@@ -1899,7 +1899,7 @@ END_FUNCTION lantern_node_envelope_gossip
  * import, VALID or NOT_VALIDATED with NODE_FLAG_OPTIMISTIC. x21 index, x22 entry.
  */
 LOCAL_FUNCTION lantern_node_envelope_go
-    ENTER 0
+    ENTER 32
     mov     x21, x0
     PART    x22, x9, x19, Node_blocks
     cmp     x21, x9
@@ -1920,37 +1920,44 @@ LOCAL_FUNCTION lantern_node_envelope_go
     str     x9, [x22, #NodeBlock_envelope_status]
     ldr     x9, [x22, #NodeBlock_slot]
     str     x9, [x22, #NodeBlock_retry]
-    LEAVE 0
+    LEAVE 32
 1:  ldr     x9, [x19, #Node_flags]
     tst     x9, #NODE_FLAG_OPTIMISTIC
     mov     x1, #PAYLOAD_STATUS_VALID
     mov     x9, #PAYLOAD_STATUS_NOT_VALIDATED
     csel    x1, x9, x1, ne
     mov     x0, x21
+    str     x1, [sp, #L]
+    str     x0, [sp, #(L + 8)]
+    add     x0, sp, #L
+    add     x1, x22, #NodeBlock_state_id
+    add     x2, sp, #(L + 16)
     bl      lantern_node_envelope_import
-9:  LEAVE 0
+    cbnz    x0, 971f
+    mov     x0, #NODE_WORK_IMPORT_ENVELOPE
+    ldr     x1, [sp, #(L + 16)]
+    mov     x2, #0
+    ldr     x3, [sp, #(L + 24)]
+    ldr     x4, [sp, #(L + 8)]
+    ldr     x5, [sp, #L]
+    bl      lantern_node_work
+971:
+9:  LEAVE 32
 END_FUNCTION lantern_node_envelope_go
 
-/*
- * The import of the envelope of the block of index x0 with the payload status x1: an
- * IMPORT_ENVELOPE work with the block's post-state, NODE_ENVELOPE_IMPORTING. x22 entry.
- */
+/* Install the payload decision, mark the envelope importing and return
+ * the state and envelope IDs for the caller's IMPORT_ENVELOPE work. */
 LOCAL_FUNCTION lantern_node_envelope_import
-    ENTER 0
-    PART    x22, x9, x19, Node_blocks
-    mov     x9, #NodeBlock__mem
-    madd    x22, x0, x9, x22
-    str     x1, [x22, #NodeBlock_payload_status]
-    mov     x9, #NODE_ENVELOPE_IMPORTING
-    str     x9, [x22, #NodeBlock_envelope_status]
-    mov     x4, x0
-    mov     x5, x1
-    mov     x0, #NODE_WORK_IMPORT_ENVELOPE
-    ldr     x1, [x22, #NodeBlock_state_id]
-    mov     x2, #0
-    ldr     x3, [x22, #NodeBlock_envelope_id]
-    bl      lantern_node_work
-    LEAVE 0
+    ldr     x9, [x0]
+    ldr     x10, [x1]
+    ldr     x11, [x1, #136]
+    mov     x12, #NODE_ENVELOPE_IMPORTING
+    str     x9, [x1, #40]
+    str     x12, [x1, #144]
+    str     x10, [x2]
+    str     x11, [x2, #8]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_envelope_import
 
 /*
@@ -5402,7 +5409,21 @@ LOCAL_FUNCTION lantern_node_engine_read
     bl      lantern_node_ids
 974:
     b       9f
-46: bl      lantern_node_envelope_import
+46: str     x1, [sp, #L]
+    str     x0, [sp, #(L + 8)]
+    add     x0, sp, #L
+    add     x1, x27, #NodeBlock_state_id
+    add     x2, sp, #(L + 16)
+    bl      lantern_node_envelope_import
+    cbnz    x0, 971f
+    mov     x0, #NODE_WORK_IMPORT_ENVELOPE
+    ldr     x1, [sp, #(L + 16)]
+    mov     x2, #0
+    ldr     x3, [sp, #(L + 24)]
+    ldr     x4, [sp, #(L + 8)]
+    ldr     x5, [sp, #L]
+    bl      lantern_node_work
+971:
     b       9f
 20: cmp     x9, #ENGINE_STATUS_SYNCING
     ccmp    x9, #ENGINE_STATUS_ACCEPTED, #4, ne

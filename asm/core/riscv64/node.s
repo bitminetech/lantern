@@ -1969,7 +1969,7 @@ END_FUNCTION lantern_node_envelope_gossip
  * import, VALID or NOT_VALIDATED with NODE_FLAG_OPTIMISTIC. s3 index, s4 entry.
  */
 LOCAL_FUNCTION lantern_node_envelope_go
-    ENTER 0
+    ENTER 32
     mv      s3, a0
     PART    s4, t0, s1, Node_blocks
     bgeu    s3, t0, 9f
@@ -1991,38 +1991,47 @@ LOCAL_FUNCTION lantern_node_envelope_go
     sd      t0, NodeBlock_envelope_status(s4)
     ld      t0, NodeBlock_slot(s4)
     sd      t0, NodeBlock_retry(s4)
-    LEAVE 0
+    LEAVE 32
 1:  ld      t0, Node_flags(s1)
     andi    t0, t0, NODE_FLAG_OPTIMISTIC
     li      a1, PAYLOAD_STATUS_VALID
     beqz    t0, 2f
     li      a1, PAYLOAD_STATUS_NOT_VALIDATED
 2:  mv      a0, s3
+    sd      a1, L(sp)
+    sd      a0, (L + 8)(sp)
+    addi    a0, sp, L
+    addi    a1, s4, NodeBlock_state_id
+    addi    a2, sp, (L + 16)
     call    lantern_node_envelope_import
-9:  LEAVE 0
+    bnez    a0, 971f
+    li      a0, NODE_WORK_IMPORT_ENVELOPE
+    ld      a1, (L + 16)(sp)
+    li      a2, 0
+    ld      a3, (L + 24)(sp)
+    ld      a4, (L + 8)(sp)
+    ld      a5, L(sp)
+    call    lantern_node_work
+971:
+9:  LEAVE 32
 END_FUNCTION lantern_node_envelope_go
 
-/*
- * The import of the envelope of the block of index a0 with the payload status a1: an
- * IMPORT_ENVELOPE work with the block's post-state, NODE_ENVELOPE_IMPORTING. s4 entry.
- */
+/* Install the payload decision, mark the envelope importing and return
+ * the state and envelope IDs for the caller's IMPORT_ENVELOPE work. */
 LOCAL_FUNCTION lantern_node_envelope_import
-    ENTER 0
-    PART    s4, t0, s1, Node_blocks
-    li      t0, NodeBlock__mem
-    mul     t0, a0, t0
-    add     s4, s4, t0
-    sd      a1, NodeBlock_payload_status(s4)
-    li      t0, NODE_ENVELOPE_IMPORTING
-    sd      t0, NodeBlock_envelope_status(s4)
-    mv      a4, a0
-    mv      a5, a1
-    li      a0, NODE_WORK_IMPORT_ENVELOPE
-    ld      a1, NodeBlock_state_id(s4)
-    li      a2, 0
-    ld      a3, NodeBlock_envelope_id(s4)
-    call    lantern_node_work
-    LEAVE 0
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 0(a1)
+    ld      t2, 136(a1)
+    li      t3, NODE_ENVELOPE_IMPORTING
+    sd      t0, 40(a1)
+    sd      t3, 144(a1)
+    sd      t1, 0(a2)
+    sd      t2, 8(a2)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_node_envelope_import
 
 /*
@@ -2989,7 +2998,21 @@ LOCAL_FUNCTION lantern_node_engine_read
     call    lantern_node_ids
 974:
     j       9f
-47: call    lantern_node_envelope_import
+47: sd      a1, L(sp)
+    sd      a0, (L + 8)(sp)
+    addi    a0, sp, L
+    addi    a1, s9, NodeBlock_state_id
+    addi    a2, sp, (L + 16)
+    call    lantern_node_envelope_import
+    bnez    a0, 971f
+    li      a0, NODE_WORK_IMPORT_ENVELOPE
+    ld      a1, (L + 16)(sp)
+    li      a2, 0
+    ld      a3, (L + 24)(sp)
+    ld      a4, (L + 8)(sp)
+    ld      a5, L(sp)
+    call    lantern_node_work
+971:
     j       9f
 20: li      t0, ENGINE_STATUS_SYNCING
     beq     s10, t0, 21f
