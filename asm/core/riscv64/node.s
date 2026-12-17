@@ -2031,7 +2031,7 @@ END_FUNCTION lantern_node_envelope_import
  * of the block (lantern_node_try_import); else lantern_node_envelope_drop. s3 index, s4 entry.
  */
 LOCAL_FUNCTION lantern_node_envelope_done
-    ENTER 16
+    ENTER 32
     mv      s3, a0
     PART    s4, t0, s1, Node_blocks
     bgeu    s3, t0, 9f
@@ -2044,13 +2044,43 @@ LOCAL_FUNCTION lantern_node_envelope_done
     bnez    a1, 8f
     li      t0, NODE_ENVELOPE_IMPORTED
     sd      t0, NodeBlock_envelope_status(s4)
-    li      a0, API_TOPIC_EXECUTION_PAYLOAD  # its events (node.md, The events): execution_payload, then execution_payload_available
+    li      a0, API_TOPIC_EXECUTION_PAYLOAD
+    sd      a0, L(sp)
+    call    lantern_node_api_subscribed
+    beqz    a0, 973f
+    addi    a0, sp, L
+    addi    a1, s4, NodeBlock_payload_status
+    addi    a2, sp, (L + 8)
     call    lantern_node_envelope_import_event
+    bnez    a0, 973f
+    li      a0, NODE_WORK_API_EVENT
+    li      a1, 0
+    li      a2, 0
+    ld      a3, (L + 8)(sp)
+    li      a4, 0
+    ld      a5, (L + 16)(sp)
+    call    lantern_node_work
+973:
     li      a0, API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE
+    sd      a0, L(sp)
+    call    lantern_node_api_subscribed
+    beqz    a0, 973f
+    addi    a0, sp, L
+    addi    a1, s4, NodeBlock_payload_status
+    addi    a2, sp, (L + 8)
     call    lantern_node_envelope_import_event
+    bnez    a0, 973f
+    li      a0, NODE_WORK_API_EVENT
+    li      a1, 0
+    li      a2, 0
+    ld      a3, (L + 8)(sp)
+    li      a4, 0
+    ld      a5, (L + 16)(sp)
+    call    lantern_node_work
+973:
     mv      a0, s4
     call    lantern_node_children
-    LEAVE 16
+    LEAVE 32
 8:  mv      a0, s4
     addi    a0, a0, NodeBlock_envelope_id
     addi    a1, sp, L
@@ -2062,32 +2092,26 @@ LOCAL_FUNCTION lantern_node_envelope_done
     li      a2, 0
     call    lantern_node_ids
 974:
-9:  LEAVE 16
+9:  LEAVE 32
 END_FUNCTION lantern_node_envelope_done
 
-/*
- * The event of the topic a0 of the imported envelope of the NodeBlock s4, when an entry has the
- * topic: a NODE_WORK_API_EVENT of its bytes, with the flag execution_optimistic (2) when the
- * entry's payload_status is PAYLOAD_STATUS_NOT_VALIDATED. Locals: the topic.
- */
+/* Encode data and arg for an imported envelope event. The caller checks
+ * the topic subscription and consumes the pair only on success. */
 LOCAL_FUNCTION lantern_node_envelope_import_event
-    FRAME 16
-    sd      a0, 0(sp)
-    call    lantern_node_api_subscribed
-    beqz    a0, 9f
-    ld      t0, NodeBlock_payload_status(s4)
-    addi    t0, t0, -PAYLOAD_STATUS_NOT_VALIDATED
-    seqz    t0, t0
-    slli    a5, t0, 9
-    ld      t0, 0(sp)
-    or      a5, a5, t0
-    li      a0, NODE_WORK_API_EVENT
-    li      a1, 0
-    li      a2, 0
-    ld      a3, NodeBlock_envelope_id(s4)
-    li      a4, 0
-    call    lantern_node_work
-9:  UNFRAME 16
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 0(a1)
+    ld      t2, 96(a1)
+    addi    t1, t1, -PAYLOAD_STATUS_NOT_VALIDATED
+    seqz    t1, t1
+    slli    t1, t1, 9
+    or      t0, t0, t1
+    sd      t2, 0(a2)
+    sd      t0, 8(a2)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_node_envelope_import_event
 
 /* Reject an existing envelope. Return its detached byte ID for the caller to free. */

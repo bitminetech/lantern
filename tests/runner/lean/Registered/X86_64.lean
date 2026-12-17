@@ -478,6 +478,8 @@ import Registered.X86_64.lantern_node_pool_drop.Statement
 import Registered.X86_64.lantern_node_pool_drop.Axioms
 import Registered.X86_64.lantern_node_envelope_drop.Statement
 import Registered.X86_64.lantern_node_envelope_drop.Axioms
+import Registered.X86_64.lantern_node_envelope_import_event.Statement
+import Registered.X86_64.lantern_node_envelope_import_event.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

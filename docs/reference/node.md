@@ -132,7 +132,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_envelope_go`](#function-lantern_node_envelope_go): moves a waiting envelope on once its block is imported.
 - [`lantern_node_envelope_gossip`](#function-lantern_node_envelope_gossip): joins a valid envelope from gossip to its block entry.
 - [`lantern_node_envelope_import`](#function-lantern_node_envelope_import): queues the import of a block's envelope.
-- [`lantern_node_envelope_import_event`](#function-lantern_node_envelope_import_event): queues an event of a block's imported envelope.
+- [`lantern_node_envelope_import_event`](#function-lantern_node_envelope_import_event): encodes an event of a block's imported envelope.
 - [`lantern_node_envelope_response`](#function-lantern_node_envelope_response): joins an envelope of an ExecutionPayloadEnvelopesByRoot response to its block entry.
 - [`lantern_node_eth1_answer`](#function-lantern_node_eth1_answer): handles the answer of the eth1 call in flight.
 - [`lantern_node_eth1_block_add`](#function-lantern_node_eth1_block_add): adds an Eth1Block to the follower's blocks.
@@ -6520,7 +6520,7 @@ lantern_node_envelope_done(index, result)
 
 ### Function does
 
-- With the envelope in `NODE_ENVELOPE_IMPORTING`: `LANTERN_VALID` makes it `NODE_ENVELOPE_IMPORTED`, calls lantern_node_envelope_import_event of `API_TOPIC_EXECUTION_PAYLOAD`, then of `API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE`, then lantern_node_children of the block; another result calls lantern_node_envelope_drop.
+- When the envelope is `NODE_ENVELOPE_IMPORTING`, a failed import calls lantern_node_envelope_drop. On `LANTERN_VALID` set the state to `NODE_ENVELOPE_IMPORTED` and check subscriptions for `API_TOPIC_EXECUTION_PAYLOAD` followed by `API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE`. For each subscribed topic call [lantern_node_envelope_import_event](#function-lantern_node_envelope_import_event) and on success queue `NODE_WORK_API_EVENT` with its `data` and `arg` and zero for the remaining work fields. Finally call lantern_node_children for the block.
 - On envelope rejection pass the ID and status words to [lantern_node_envelope_drop](#function-lantern_node_envelope_drop). Check its status and issue `NODE_ACT_BYTES_FREE` for a nonzero returned ID on success.
 
 ### Function never
@@ -6529,7 +6529,7 @@ lantern_node_envelope_done(index, result)
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -6781,39 +6781,56 @@ lantern_node_envelope_import(index, status)
 
 ## Function `lantern_node_envelope_import_event`
 
-Queues an event of a block's imported envelope.
+Encode the two variable work arguments of an imported envelope event.
 
 ### Signature
 
 ```
-lantern_node_envelope_import_event(topic)
+lantern_node_envelope_import_event(topic, view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `topic` | input | u64 in a register: `API_TOPIC_EXECUTION_PAYLOAD` or `API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE` |
+| `topic` | input | pointer to a public u64 topic |
+| `view` | input | pointer to the 104-byte span from `NodeBlock_payload_status` through `NodeBlock_envelope_id` |
+| `out` | output | pointer to the 16-byte pair of u64 words `data`, `arg` |
+
+### Returns
+
+- `LANTERN_OK` on all inputs meeting the safety conditions.
+
+### Caller must
+
+- Supply disjoint 8-byte aligned extents of 8, 104 and 16 bytes with no address wrap. Both input spans must remain stable and readable. Own the writable output exclusively and keep it separate from code and the return address. All fields are public.
+- For dispatch, check the topic subscription before encoding and check the returned status before consuming the pair. The two protocol topics are `API_TOPIC_EXECUTION_PAYLOAD` and `API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE`.
 
 ### Function does
 
-- With an entry of the topic (lantern_node_api_subscribed): a `NODE_WORK_API_EVENT` with the envelope's bytes (`envelope_id`) as `data` and as `arg` the topic + 2^8 times the values: 2 `execution_optimistic` when the entry's `payload_status` is `PAYLOAD_STATUS_NOT_VALIDATED`.
+- Write the envelope ID as `data` and the topic as `arg`, setting bit 9 of `arg` for `PAYLOAD_STATUS_NOT_VALIDATED`. This encodes the `execution_optimistic` flag. Preserve every other topic bit.
+- Define the same operation for every u64 topic, payload status and ID.
 
 ### Function never
 
-- Makes an OS call.
+- Dereferences the ID, retains any pointer, reads the output, queues a work item, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 11 modeled instructions on each ISA.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_envelope_import_event`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1; the actions in x24, r15, s6; the block's `NodeBlock` in x22, r13, s4.
-- Argument order: `topic`.
+- Argument order: `topic`, `view`, `out`.
+
+### Reference
+
+- [ETHLIB decoding and event encoding](../../lean/Reference/LanternReference/NodeEnvelopeImportEvent.lean), [guarded vectors](../../tests/generator/node_envelope_import_event.py) and [linked caller checks](../../tests/runner/check_node_envelope_import_event_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_envelope_import_event/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_envelope_import_event/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_envelope_import_event/Statement.lean).
 
 ## Function `lantern_node_envelope_response`
 

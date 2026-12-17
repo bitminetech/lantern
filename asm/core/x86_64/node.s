@@ -1956,7 +1956,7 @@ END_FUNCTION lantern_node_envelope_import
  * of the block (lantern_node_try_import); else lantern_node_envelope_drop. r12 index, r13 entry.
  */
 LOCAL_FUNCTION lantern_node_envelope_done
-    ENTER 16
+    ENTER 32
     mov     %rdi, %r12
     PART    %r13, %rax, %rbx, Node_blocks
     cmp     %rax, %r12
@@ -1968,13 +1968,47 @@ LOCAL_FUNCTION lantern_node_envelope_done
     test    %rsi, %rsi
     jnz     8f
     movq    $NODE_ENVELOPE_IMPORTED, NodeBlock_envelope_status(%r13)
-    mov     $API_TOPIC_EXECUTION_PAYLOAD, %edi  # its events (node.md, The events): execution_payload, then execution_payload_available
+    mov     $API_TOPIC_EXECUTION_PAYLOAD, %edi
+    mov     %rdi, L(%rsp)
+    call    lantern_node_api_subscribed
+    test    %rax, %rax
+    jz      973f
+    lea     L(%rsp), %rdi
+    lea     NodeBlock_payload_status(%r13), %rsi
+    lea     (L + 8)(%rsp), %rdx
     call    lantern_node_envelope_import_event
+    test    %rax, %rax
+    jnz     973f
+    mov     $NODE_WORK_API_EVENT, %edi
+    xor     %esi, %esi
+    xor     %edx, %edx
+    mov     (L + 8)(%rsp), %rcx
+    xor     %r8d, %r8d
+    mov     (L + 16)(%rsp), %r9
+    call    lantern_node_work
+973:
     mov     $API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE, %edi
+    mov     %rdi, L(%rsp)
+    call    lantern_node_api_subscribed
+    test    %rax, %rax
+    jz      973f
+    lea     L(%rsp), %rdi
+    lea     NodeBlock_payload_status(%r13), %rsi
+    lea     (L + 8)(%rsp), %rdx
     call    lantern_node_envelope_import_event
+    test    %rax, %rax
+    jnz     973f
+    mov     $NODE_WORK_API_EVENT, %edi
+    xor     %esi, %esi
+    xor     %edx, %edx
+    mov     (L + 8)(%rsp), %rcx
+    xor     %r8d, %r8d
+    mov     (L + 16)(%rsp), %r9
+    call    lantern_node_work
+973:
     mov     %r13, %rdi
     call    lantern_node_children
-    LEAVE 16
+    LEAVE 32
 8:  mov     %r13, %rdi
     lea     NodeBlock_envelope_id(%rdi), %rdi
     lea     L(%rsp), %rsi
@@ -1988,32 +2022,23 @@ LOCAL_FUNCTION lantern_node_envelope_done
     xor     %edx, %edx
     call    lantern_node_ids
 974:
-9:  LEAVE 16
+9:  LEAVE 32
 END_FUNCTION lantern_node_envelope_done
 
-/*
- * The event of the topic rdi of the imported envelope of the NodeBlock r13, when an entry has the
- * topic: a NODE_WORK_API_EVENT of its bytes, with the flag execution_optimistic (2) when the
- * entry's payload_status is PAYLOAD_STATUS_NOT_VALIDATED. Locals: the topic.
- */
+/* Encode data and arg for an imported envelope event. The caller checks
+ * the topic subscription and consumes the pair only on success. */
 LOCAL_FUNCTION lantern_node_envelope_import_event
-    FRAME 16
-    mov     %rdi, (%rsp)
-    call    lantern_node_api_subscribed
-    test    %rax, %rax
-    jz      9f
-    xor     %r9d, %r9d
-    cmpq    $PAYLOAD_STATUS_NOT_VALIDATED, NodeBlock_payload_status(%r13)
-    sete    %r9b
-    shl     $9, %r9
-    or      (%rsp), %r9
-    mov     $NODE_WORK_API_EVENT, %edi
-    xor     %esi, %esi
-    xor     %edx, %edx
-    mov     NodeBlock_envelope_id(%r13), %rcx
-    xor     %r8d, %r8d
-    call    lantern_node_work
-9:  UNFRAME 16
+    mov     (%rdi), %rax
+    mov     (%rsi), %rcx
+    mov     96(%rsi), %r8
+    mov     %rax, %r9
+    or      $512, %r9
+    cmp     $PAYLOAD_STATUS_NOT_VALIDATED, %rcx
+    cmove   %r9, %rax
+    mov     %r8, (%rdx)
+    mov     %rax, 8(%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_envelope_import_event
 
 /* Reject an existing envelope. Return its detached byte ID for the caller to free. */
