@@ -896,68 +896,65 @@ SPEC_LEAF is_valid_indexed_attestation
     j       lantern_indexed_attestation_valid
 SPEC_END is_valid_indexed_attestation
 
-/*
- * a0 = the valid of an entry of the SigTable of PubkeyCache a0 (or 0) with a3 keys, key k the 48 bytes at
- * a1 + 128 * (u64 k at a2), the 32 byte message at a4 and the signature at a5, all the same bytes; else -1.
- * A leaf; uses a6, a7, t0-t6.
- */
+/* SigTable, query (count, root, signature), indices, validators, answer.
+ * After the fixed bytes match, compare the six words of each indexed key.
+ * Return LANTERN_OK with the first known answer or UINT64_MAX on a miss. */
 LOCAL_FUNCTION lantern_sig_find_indexed
     UNWIND_END_PROLOGUE
-    beqz    a0, 9f
-    li      t0, PUBKEY_SIGS
-    add     t0, a0, t0
-    ld      t1, SigTable_used(t0)
-    addi    t0, t0, SigTable_entries
-    add     t1, t0, t1
-1:  bgeu    t0, t1, 9f
-    ld      t2, SigEntry_keys(t0)
-    li      t3, 48
-    mul     t3, t2, t3
-    addi    t3, t3, SigEntry_key            # the entry's bytes
-    bne     t2, a3, 8f
-    ld      a6, SigEntry_valid(t0)
-    li      t4, 1
-    bltu    t4, a6, 8f
-    li      t4, 0                           # the signature
-2:  add     t5, t0, t4
-    ld      t5, SigEntry_signature(t5)
-    add     t6, a5, t4
-    ld      t6, 0(t6)
-    bne     t5, t6, 8f
-    addi    t4, t4, 8
-    li      t5, 96
-    bltu    t4, t5, 2b
-    li      t4, 0                           # the message
-3:  add     t5, t0, t4
-    ld      t5, (SigEntry_message + 24)(t5)
-    add     t6, a4, t4
-    ld      t6, 0(t6)
-    bne     t5, t6, 8f
-    addi    t4, t4, 8
-    li      t5, 32
-    bltu    t4, t5, 3b
-    addi    t4, t0, SigEntry_key            # each key
+    .option push
+    .option norvc
+    ld      a5, 0(a0)
+    addi    a0, a0, 16
+1:  beqz    a5, 9f
+    ld      t0, 8(a0)
+    ld      t1, 0(a1)
+    bne     t0, t1, 8f
+    ld      t0, 0(a0)
+    li      t1, 1
+    bltu    t1, t0, 8f
     li      t2, 0
-4:  bgeu    t2, a3, 7f
-    slli    a7, t2, 3
-    add     a7, a2, a7
-    ld      a7, 0(a7)
-    slli    a7, a7, 7
-    add     a7, a1, a7
+2:  add     t3, a0, t2
+    ld      t3, 40(t3)
+    add     t4, a1, t2
+    ld      t4, 8(t4)
+    bne     t3, t4, 8f
+    addi    t2, t2, 8
+    li      t1, 128
+    bltu    t2, t1, 2b
+    li      t2, 0
+3:  ld      t1, 0(a1)
+    bgeu    t2, t1, 7f
+    slli    t3, t2, 3
+    add     t3, a2, t3
+    ld      t3, 0(t3)
+    slli    t3, t3, 7
+    add     t3, a3, t3
+    li      t4, 48
+    mul     t4, t2, t4
+    add     t4, a0, t4
     .irp o, 0, 8, 16, 24, 32, 40
-    ld      t5, \o(t4)
-    ld      t6, \o(a7)
-    bne     t5, t6, 8f
+    ld      t0, (168 + \o)(t4)
+    ld      t1, \o(t3)
+    bne     t0, t1, 8f
     .endr
-    addi    t4, t4, 48
     addi    t2, t2, 1
-    j       4b
-7:  mv      a0, a6
+    j       3b
+7:  ld      t0, 0(a0)
+    sd      t0, 0(a4)
+    li      a0, 0
     ret
-8:  add     t0, t0, t3
+8:  ld      t0, 8(a0)
+    li      t1, 48
+    mul     t1, t0, t1
+    addi    t1, t1, 168
+    add     a0, a0, t1
+    sub     a5, a5, t1
     j       1b
-9:  li      a0, -1
+9:  li      t0, -1
+    sd      t0, 0(a4)
+    li      a0, 0
     ret
+    .option pop
 END_FUNCTION lantern_sig_find_indexed
 
 /*
@@ -966,6 +963,8 @@ END_FUNCTION lantern_sig_find_indexed
  * PubkeyCache, the keys' sum may come from the cache's key sums (block-processing.md).
  * Locals as is_valid_indexed_attestation's, then L+96 the attestation, L+104 the committee
  * cache, L+112 the keys' sum (G1Point), L+256 its compressed form (48).
+ * Before computing the sum, reuse L+112 for the 136-byte SigTable query
+ * and L+248 for the answer.
  */
 LOCAL_FUNCTION lantern_indexed_attestation_valid
     ENTER 304
@@ -1056,17 +1055,27 @@ LOCAL_FUNCTION lantern_indexed_attestation_valid
     li      t0, 32
     sd      t0, (L + 56)(sp)
     beqz    s9, 42f                         # the SigTable's answer, when it holds the check
-    mv      a0, s9
-    PART    a1, t0, s1, BeaconState_validators
-    addi    a1, a1, Validator_pubkey
+    li      t0, PUBKEY_SIGS
+    add     a0, s9, t0
+    sd      s8, (L + 112)(sp)
+    .irp o, 0, 8, 16, 24
+    ld      t0, (L + 64 + \o)(sp)
+    sd      t0, (L + 120 + \o)(sp)
+    .endr
+    .irp o, 0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88
+    ld      t0, (IndexedAttestation_signature + \o)(s2)
+    sd      t0, (L + 152 + \o)(sp)
+    .endr
+    addi    a1, sp, (L + 112)
     mv      a2, s7
-    mv      a3, s8
-    addi    a4, sp, (L + 64)
-    addi    a5, s2, IndexedAttestation_signature
+    PART    a3, t0, s1, BeaconState_validators
+    addi    a3, a3, Validator_pubkey
+    addi    a4, sp, (L + 248)
     call    lantern_sig_find_indexed
-    bltz    a0, 42f
-    sd      a0, 0(s4)
-    li      a0, LANTERN_OK
+    bnez    a0, 7f
+    ld      a1, (L + 248)(sp)
+    bltz    a1, 42f
+    sd      a1, 0(s4)
     LEAVE 304
 42: bnez    s9, 40f
     mv      a0, s6                          # bls.FastAggregateVerify(pubkeys, signing_root, signature)

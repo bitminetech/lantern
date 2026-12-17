@@ -294,6 +294,7 @@ import LanternModels.RISCV64.lantern_should_build_on_fullImage
 import LanternModels.RISCV64.lantern_should_extend_payloadImage
 import LanternModels.RISCV64.lantern_sidecar_timeImage
 import LanternModels.RISCV64.lantern_sig_findImage
+import LanternModels.RISCV64.lantern_sig_find_indexedImage
 import LanternModels.RISCV64.lantern_sr_cleanImage
 import LanternModels.RISCV64.lantern_sr_levels_usedImage
 import LanternModels.RISCV64.lantern_store_payload_statusImage
@@ -1968,6 +1969,9 @@ import LanternProofs.RISCV64.lantern_sidecar_time.Witness
 import LanternProofs.RISCV64.lantern_sig_find.Equal
 import LanternProofs.RISCV64.lantern_sig_find.Program
 import LanternProofs.RISCV64.lantern_sig_find.Replay
+import LanternProofs.RISCV64.lantern_sig_find_indexed.Equal
+import LanternProofs.RISCV64.lantern_sig_find_indexed.Program
+import LanternProofs.RISCV64.lantern_sig_find_indexed.Replay
 import LanternProofs.RISCV64.lantern_sr_clean.Equal
 import LanternProofs.RISCV64.lantern_sr_levels_used.Equal
 import LanternProofs.RISCV64.lantern_sr_levels_used.Program

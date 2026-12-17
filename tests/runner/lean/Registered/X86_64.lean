@@ -456,6 +456,8 @@ import Registered.X86_64.lantern_committee_key.Statement
 import Registered.X86_64.lantern_committee_key.Axioms
 import Registered.X86_64.lantern_sig_find.Statement
 import Registered.X86_64.lantern_sig_find.Axioms
+import Registered.X86_64.lantern_sig_find_indexed.Statement
+import Registered.X86_64.lantern_sig_find_indexed.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

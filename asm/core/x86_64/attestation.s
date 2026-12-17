@@ -856,63 +856,56 @@ SPEC_LEAF is_valid_indexed_attestation
     jmp     lantern_indexed_attestation_valid
 SPEC_END is_valid_indexed_attestation
 
-/*
- * rax = the valid of an entry of the SigTable of PubkeyCache rdi (or 0) with rcx keys, key k the 48 bytes at
- * rsi + 128 * (u64 k at rdx), the 32 byte message at r8 and the signature at r9, all the same bytes; else -1.
- * rbx the entry, rbp the end, r12 its keys, r13 its bytes, r14 its valid, r15 a key.
- */
+/* SigTable, query (count, root, signature), indices, validators, answer.
+ * After the fixed bytes match, compare the six words of each indexed key.
+ * Return LANTERN_OK with the first known answer or UINT64_MAX on a miss. */
 LOCAL_FUNCTION lantern_sig_find_indexed
-    ENTER 0
-    test    %rdi, %rdi
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %r9
+    add     $16, %rdi
+1:  test    %r9, %r9
     jz      9f
-    lea     (PUBKEY_SIGS + SigTable_entries)(%rdi), %rbx
-    mov     (PUBKEY_SIGS + SigTable_used)(%rdi), %rbp
-    add     %rbx, %rbp
-1:  cmp     %rbp, %rbx
-    jae     9f
-    mov     SigEntry_keys(%rbx), %r12
-    imul    $48, %r12, %r13
-    add     $SigEntry_key, %r13             # the entry's bytes
-    cmp     %rcx, %r12
+    mov     8(%rdi), %rax
+    cmp     (%rsi), %rax
     jne     8f
-    mov     SigEntry_valid(%rbx), %r14
-    cmp     $1, %r14
+    mov     (%rdi), %rax
+    cmp     $1, %rax
     ja      8f
-    xor     %r10d, %r10d                    # the signature
-2:  mov     SigEntry_signature(%rbx,%r10), %r11
-    cmp     (%r9,%r10), %r11
+    xor     %r10d, %r10d
+2:  mov     40(%rdi,%r10), %r11
+    cmp     8(%rsi,%r10), %r11
     jne     8f
     add     $8, %r10
-    cmp     $96, %r10
+    cmp     $128, %r10
     jb      2b
-    xor     %r10d, %r10d                    # the message
-3:  mov     (SigEntry_message + 24)(%rbx,%r10), %r11
-    cmp     (%r8,%r10), %r11
-    jne     8f
-    add     $8, %r10
-    cmp     $32, %r10
-    jb      3b
-    lea     SigEntry_key(%rbx), %r10        # each key
-    xor     %r15d, %r15d
-4:  cmp     %rcx, %r15
+    xor     %r10d, %r10d
+3:  cmp     (%rsi), %r10
     jae     7f
-    mov     (%rdx,%r15,8), %r11
+    mov     (%rdx,%r10,8), %r11
     shl     $7, %r11
-    add     %rsi, %r11
+    add     %rcx, %r11
     .irp o, 0, 8, 16, 24, 32, 40
-    mov     \o(%r10), %rax
+    imul    $48, %r10, %rax
+    mov     (168 + \o)(%rdi,%rax), %rax
     cmp     \o(%r11), %rax
     jne     8f
     .endr
-    add     $48, %r10
-    inc     %r15
-    jmp     4b
-7:  mov     %r14, %rax
-    LEAVE 0
-8:  add     %r13, %rbx
+    add     $1, %r10
+    jmp     3b
+7:  mov     (%rdi), %rax
+    mov     %rax, (%r8)
+    xor     %eax, %eax
+    ret
+8:  mov     8(%rdi), %rax
+    imul    $48, %rax, %rax
+    add     $168, %rax
+    add     %rax, %rdi
+    sub     %rax, %r9
     jmp     1b
 9:  mov     $-1, %rax
-    LEAVE 0
+    mov     %rax, (%r8)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_sig_find_indexed
 
 /*
@@ -921,6 +914,8 @@ END_FUNCTION lantern_sig_find_indexed
  * PubkeyCache, the keys' sum may come from the cache's key sums (block-processing.md).
  * Locals as is_valid_indexed_attestation's, then L+96 the attestation, L+104 the committee
  * cache, L+112 the keys' sum (G1Point), L+256 its compressed form (48).
+ * Before computing the sum, reuse L+112 for the 136-byte SigTable query
+ * and L+248 for the answer.
  */
 LOCAL_FUNCTION lantern_indexed_attestation_valid
     ENTER 304
@@ -1012,17 +1007,28 @@ LOCAL_FUNCTION lantern_indexed_attestation_valid
     mov     S8(%rsp), %rdi                  # the SigTable's answer, when it holds the check
     test    %rdi, %rdi
     jz      42f
-    mov     BeaconState_validators(%rbx), %rsi
-    lea     Validator_pubkey(%rbx,%rsi), %rsi
+    add     $PUBKEY_SIGS, %rdi
+    mov     %r15, (L + 112)(%rsp)
+    .irp o, 0, 16
+    movdqu  (L + 64 + \o)(%rsp), %xmm0
+    movdqu  %xmm0, (L + 120 + \o)(%rsp)
+    .endr
+    .irp o, 0, 16, 32, 48, 64, 80
+    movdqu  (IndexedAttestation_signature + \o)(%rbp), %xmm0
+    movdqu  %xmm0, (L + 152 + \o)(%rsp)
+    .endr
+    lea     (L + 112)(%rsp), %rsi
     mov     %r14, %rdx
-    mov     %r15, %rcx
-    lea     (L + 64)(%rsp), %r8
-    lea     IndexedAttestation_signature(%rbp), %r9
+    mov     BeaconState_validators(%rbx), %rcx
+    lea     Validator_pubkey(%rbx,%rcx), %rcx
+    lea     (L + 248)(%rsp), %r8
     call    lantern_sig_find_indexed
     test    %rax, %rax
+    jnz     7f
+    mov     (L + 248)(%rsp), %rdx
+    test    %rdx, %rdx
     js      42f
-    mov     %rax, (%r13)
-    xor     %eax, %eax
+    mov     %rdx, (%r13)
     LEAVE 304
 42: cmpq    $0, S8(%rsp)
     jne     40f

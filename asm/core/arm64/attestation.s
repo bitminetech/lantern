@@ -869,76 +869,65 @@ SPEC_LEAF is_valid_indexed_attestation
     b       lantern_indexed_attestation_valid
 SPEC_END is_valid_indexed_attestation
 
-/*
- * x0 = the valid of an entry of the SigTable of PubkeyCache x0 (or 0) with x3 keys, key k the 48 bytes at
- * x1 + 128 * (u64 k at x2), the 32 byte message at x4 and the signature at x5, all the same bytes; else -1.
- * A leaf; uses x6-x17.
- */
+/* SigTable, query (count, root, signature), indices, validators, answer.
+ * After the fixed bytes match, compare the six words of each indexed key.
+ * Return LANTERN_OK with the first known answer or UINT64_MAX on a miss. */
 LOCAL_FUNCTION lantern_sig_find_indexed
     UNWIND_END_PROLOGUE
-    cbz     x0, 9f
-    add     x6, x0, #PUBKEY_SIGS
-    ldr     x7, [x6, #SigTable_used]
-    add     x6, x6, #SigTable_entries
-    add     x7, x6, x7
-1:  cmp     x6, x7
-    b.hs    9f
-    ldr     x8, [x6, #SigEntry_keys]
-    mov     x9, #48
-    mul     x10, x8, x9
-    add     x10, x10, #SigEntry_key         /* the entry's bytes */
-    cmp     x8, x3
+    ldr     x5, [x0]
+    add     x0, x0, #16
+1:  cbz     x5, 9f
+    ldr     x6, [x0, #8]
+    ldr     x7, [x1]
+    cmp     x6, x7
     b.ne    8f
-    ldr     x11, [x6, #SigEntry_valid]
-    cmp     x11, #1
+    ldr     x6, [x0]
+    cmp     x6, #1
     b.hi    8f
-    mov     x12, #0                         /* the signature */
-2:  add     x13, x6, x12
-    ldr     x14, [x13, #SigEntry_signature]
-    ldr     x15, [x5, x12]
-    cmp     x14, x15
+    mov     x8, #0
+2:  add     x9, x0, x8
+    ldr     x9, [x9, #40]
+    add     x10, x1, x8
+    ldr     x10, [x10, #8]
+    cmp     x9, x10
     b.ne    8f
-    add     x12, x12, #8
-    cmp     x12, #96
+    add     x8, x8, #8
+    cmp     x8, #128
     b.lo    2b
-    mov     x12, #0                         /* the message */
-3:  add     x13, x6, x12
-    ldr     x14, [x13, #(SigEntry_message + 24)]
-    ldr     x15, [x4, x12]
-    cmp     x14, x15
-    b.ne    8f
-    add     x12, x12, #8
-    cmp     x12, #32
-    b.lo    3b
-    mov     x12, #0                         /* each key */
-    add     x13, x6, #SigEntry_key
-4:  cmp     x12, x3
+    mov     x8, #0
+3:  ldr     x7, [x1]
+    cmp     x8, x7
     b.hs    7f
-    ldr     x9, [x2, x12, lsl #3]
-    add     x9, x1, x9, lsl #7
-    ldp     x14, x15, [x13]
-    ldp     x16, x17, [x9]
-    cmp     x14, x16
-    ccmp    x15, x17, #0, eq
+    lsl     x9, x8, #3
+    add     x9, x2, x9
+    ldr     x9, [x9]
+    lsl     x9, x9, #7
+    add     x9, x3, x9
+    mov     x10, #48
+    mul     x10, x8, x10
+    add     x10, x0, x10
+    .irp o, 0, 8, 16, 24, 32, 40
+    ldr     x11, [x10, #(168 + \o)]
+    ldr     x12, [x9, #\o]
+    cmp     x11, x12
     b.ne    8f
-    ldp     x14, x15, [x13, #16]
-    ldp     x16, x17, [x9, #16]
-    cmp     x14, x16
-    ccmp    x15, x17, #0, eq
-    b.ne    8f
-    ldp     x14, x15, [x13, #32]
-    ldp     x16, x17, [x9, #32]
-    cmp     x14, x16
-    ccmp    x15, x17, #0, eq
-    b.ne    8f
-    add     x13, x13, #48
-    add     x12, x12, #1
-    b       4b
-7:  mov     x0, x11
+    .endr
+    add     x8, x8, #1
+    b       3b
+7:  ldr     x6, [x0]
+    str     x6, [x4]
+    mov     x0, #0
     ret
-8:  add     x6, x6, x10
+8:  ldr     x6, [x0, #8]
+    mov     x7, #48
+    mul     x7, x6, x7
+    add     x7, x7, #168
+    add     x0, x0, x7
+    sub     x5, x5, x7
     b       1b
-9:  mov     x0, #-1
+9:  mov     x6, #-1
+    str     x6, [x4]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_sig_find_indexed
 
@@ -948,6 +937,8 @@ END_FUNCTION lantern_sig_find_indexed
  * PubkeyCache, the keys' sum may come from the cache's key sums (block-processing.md).
  * Locals as is_valid_indexed_attestation's, then L+96 the attestation, L+104 the committee
  * cache, L+112 the keys' sum (G1Point), L+256 its compressed form (48).
+ * Before computing the sum, reuse L+112 for the 136-byte SigTable query
+ * and L+248 for the answer.
  */
 LOCAL_FUNCTION lantern_indexed_attestation_valid
     ENTER 304
@@ -1040,17 +1031,26 @@ LOCAL_FUNCTION lantern_indexed_attestation_valid
     mov     x9, #32
     str     x9, [sp, #(L + 56)]
     cbz     x27, 42f                        /* the SigTable's answer, when it holds the check */
-    mov     x0, x27
-    PART    x1, x9, x19, BeaconState_validators
-    add     x1, x1, #Validator_pubkey
+    add     x0, x27, #PUBKEY_SIGS
+    str     x26, [sp, #(L + 112)]
+    .irp o, 0, 16
+    ldp     x5, x6, [sp, #(L + 64 + \o)]
+    stp     x5, x6, [sp, #(L + 120 + \o)]
+    .endr
+    .irp o, 0, 16, 32, 48, 64, 80
+    ldp     x5, x6, [x20, #(IndexedAttestation_signature + \o)]
+    stp     x5, x6, [sp, #(L + 152 + \o)]
+    .endr
+    add     x1, sp, #(L + 112)
     mov     x2, x25
-    mov     x3, x26
-    add     x4, sp, #(L + 64)
-    add     x5, x20, #IndexedAttestation_signature
+    PART    x3, x9, x19, BeaconState_validators
+    add     x3, x3, #Validator_pubkey
+    add     x4, sp, #(L + 248)
     bl      lantern_sig_find_indexed
-    tbnz    x0, #63, 42f
-    str     x0, [x22]
-    mov     x0, #LANTERN_OK
+    cbnz    x0, 7f
+    ldr     x1, [sp, #(L + 248)]
+    tbnz    x1, #63, 42f
+    str     x1, [x22]
     LEAVE 304
 42: cbnz    x27, 40f
     mov     x0, x24                         /* bls.FastAggregateVerify(pubkeys, signing_root, signature) */

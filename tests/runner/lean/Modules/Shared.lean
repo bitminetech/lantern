@@ -328,6 +328,7 @@ import LanternReference.ShouldExtendPayload
 import LanternReference.SidecarCall
 import LanternReference.SidecarTime
 import LanternReference.SigFind
+import LanternReference.SigFindIndexed
 import LanternReference.SrClean
 import LanternReference.SrLevelsUsed
 import LanternReference.StorePayloadStatus
@@ -431,6 +432,7 @@ import LanternProofs.ShouldBuildOnFull
 import LanternProofs.ShouldExtendPayload
 import LanternProofs.SidecarTime.Arithmetic
 import LanternProofs.SigFind
+import LanternProofs.SigFindIndexed
 import LanternProofs.SmokeCheck
 import LanternProofs.StorePayloadStatus
 import LanternProofs.StoreSize.Arithmetic

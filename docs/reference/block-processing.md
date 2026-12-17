@@ -5633,45 +5633,58 @@ lantern_attestation_memo(state, attestation, config, scratch, result, memo, pare
 
 ## Function `lantern_sig_find_indexed`
 
-The SigTable's answer for a check of the keys of some validator indices, a message and a signature.
+Looks up a signature check using the validator keys in the requested order.
 
 ### Signature
 
 ```
-lantern_sig_find_indexed(cache, keys, indices, count, message, signature) -> valid
+lantern_sig_find_indexed(table, query, indices, validators, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `cache` | input | [`PubkeyCache`](#type-pubkeycache), or 0 |
-| `keys` | input | key i: the 48 bytes at `keys` + 128 i |
-| `indices` | input | u64 each |
-| `count` | input | u64 |
-| `message` | input | 32 bytes |
-| `signature` | input | 96 bytes |
+| `table` | input | [SigTable](#type-sigtable), through its used entries |
+| `query` | input | u64 key count, 32-byte message, 96-byte signature (136 bytes total) |
+| `indices` | input | array of `count` u64 indices |
+| `validators` | input | validator records with a 128-byte stride and a 48-byte public key at offset zero |
+| `out` | output | u64 answer |
+
+### Returns
+
+- `LANTERN_OK`. The answer is the first matching 0 or 1, or 2^64 − 1 for a miss.
+
+### Caller must
+
+- Supply 8-byte aligned, non-wrapping buffers and keep the output separate from all inputs.
+- Establish all readable extents independently. The table has a 16-byte header followed by exactly `used` bytes of complete entries of `168 + 48 * keys` bytes each. Supply 136 bytes for the query, `8 * count` bytes for indices and `128 * slots` bytes for the validator array. Each index must be less than `slots`. Keep the inputs stable through return.
+- The caller supplies public cache entries and public signature inputs. It owns the accuracy of any cached answer. A null cache bypasses the lookup.
 
 ### Function does
 
-- Returns the `valid` of an entry of the cache's SigTable whose keys are the keys of the indices, in order, whose message and signature are those, byte for byte, and whose `valid` is 0 or 1; else -1, and -1 with no cache.
+- Skip entries with a different key count or a validity word above one. Compare the message, signature and selected keys byte for byte in index order, including repeated indices. Ignore the stored message descriptor. Stop at the first known match.
 
 ### Function never
 
-- Makes an OS call.
-- Writes memory.
+- Writes outside `out`, calls another function, performs an OS operation or retains a pointer.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most `9 * (used + 3)` modeled instructions.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_sig_find_indexed`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- A leaf on ARM64 and RISC-V.
-- Argument order: `cache`, `keys`, `indices`, `count`, `message`, `signature`.
+- Argument order: `table`, `query`, `indices`, `validators`, `out`.
+
+### Reference
+
+- [ETHLIB word decoding and first-match lookup](../../lean/Reference/LanternReference/SigFindIndexed.lean), [guarded vectors](../../tests/generator/sig_find_indexed.py) and [linked caller checks](../../tests/runner/check_sig_find_indexed_linked.py).
+- The [shared proof](../../lean/Proofs/LanternProofs/SigFindIndexed.lean) bounds the table walk and indexed comparisons. See the `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_sig_find_indexed/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_sig_find_indexed/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_sig_find_indexed/Statement.lean).
 
 ## Function `lantern_indexed_attestation_valid`
 
@@ -5711,7 +5724,7 @@ lantern_indexed_attestation_valid(state, indexed_attestation, cache, scratch, ou
 
 - Gives what lantern_is_valid_indexed_attestation gives.
 - With `attestation`, `committees` and `cache` not 0, the sum of the keys may come from the key sums of `committees` (lantern_attestation_key_sum).
-- With `cache` not 0 and an entry of every index: first the SigTable's answer (lantern_sig_find_indexed), when an entry holds the same keys, signing root and signature.
+- With a cache covering every index, pack the count, signing root and signature into a 136-byte query. Call [lantern_sig_find_indexed](#function-lantern_sig_find_indexed) with the SigTable, query, indices, validator array and separate answer word. Propagate any error before reading the answer. Use a known answer directly and fall back to verification on a miss.
 - Verifies a signature with `crypto_bls_verify` of asm-crypto.
 - Verifies an aggregate signature with `crypto_bls_fast_aggregate_verify` of asm-crypto.
 
