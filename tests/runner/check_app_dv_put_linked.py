@@ -21,7 +21,7 @@ BRANCHES = [(16, 28), (28, 76)]
 
 
 def callers(isa):
-    counts = dict(actions=1, boot_nodes=1, dv_start=1, dv_datagram=2)
+    counts = dict(actions=1, boot_nodes=1, dv_start=1)
     return {"lantern_app_" + k: v for k, v in counts.items()}
 
 

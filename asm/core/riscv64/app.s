@@ -5459,55 +5459,58 @@ LOCAL_FUNCTION lantern_app_dv_start
     LEAVE 256
 END_FUNCTION lantern_app_dv_start
 
-/*
- * a0 = 1 when the shell event a0 is a DATAGRAM of discv5's socket, which then joins the next
- * discv5 step as a DATAGRAM event (the sender as an Endpoint); else 0. s2 the event. Locals: L the header.
- */
+/* (event, socket, events, taken) -> status. A shell datagram has a
+ * 64-byte header and a padded payload. The discv5 header is 8 bytes shorter.
+ * Reorder port and family, then copy IP, length and payload together. */
 LOCAL_FUNCTION lantern_app_dv_datagram
-    ENTER 64
-    mv      s2, a0
-    ld      t0, 8(s2)
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 8(a0)
     li      t1, LIBP2P_EVENT_DATAGRAM
     bne     t0, t1, 8f
-    ld      t0, LIBP2P_EV_DG_SOCKET(s2)
-    LDQ     t1, s1, APP_DV_SOCKET
+    ld      t0, LIBP2P_EV_DG_SOCKET(a0)
+    ld      t1, 0(a1)
     bne     t0, t1, 8f
-    ld      t2, LIBP2P_EV_DG_COUNT(s2)
-    li      t0, APP_DV_DATAGRAM_MAX
-    bgtu    t2, t0, 9f
-    addi    t0, t2, (DISCV5_EV_DG_DATA + 7) # size, DATAGRAM, the Endpoint (port, family, address), len
-    andi    t0, t0, -8
-    sd      t0, L(sp)
+    ld      t0, LIBP2P_EV_DG_COUNT(a0)
+    li      t1, APP_DV_DATAGRAM_MAX
+    bltu    t1, t0, 7f
+    ld      t2, 0(a0)
+    addi    t2, t2, -8
+    ld      t4, 16(a2)
+    ld      t0, 0(a2)
+    addi    t0, t0, -24
+    sub     t0, t0, t4
+    bltu    t0, t2, 9f
+    add     t5, a2, t4
+    addi    t5, t5, 24
+    sd      t2, 0(t5)
     li      t0, DISCV5_EVENT_DATAGRAM
-    sd      t0, (L + 8)(sp)
-    addi    t3, s2, LIBP2P_EV_DG_ADDR
-    ld      t0, LIBP2P_ADDR_PORT(t3)
-    sd      t0, (L + 16)(sp)
-    ld      t0, LIBP2P_ADDR_FAMILY(t3)
-    sd      t0, (L + 24)(sp)
-    ld      t0, LIBP2P_ADDR_IP(t3)
-    sd      t0, (L + 32)(sp)
-    ld      t0, (LIBP2P_ADDR_IP + 8)(t3)
-    sd      t0, (L + 40)(sp)
-    sd      t2, (L + 48)(sp)
-    LDQ     t0, s1, APP_DV_EVENTS           # the header, then the bytes, if they fit
-    ld      t1, 16(t0)
-    ld      t3, L(sp)
-    add     t3, t3, t1
-    addi    t3, t3, 24
-    ld      t4, 0(t0)
-    bgtu    t3, t4, 9f
-    addi    a0, sp, L
-    li      a1, DISCV5_EV_DG_DATA
-    APP_DV_PUT
-    ld      t0, L(sp)
-    addi    a1, t0, -DISCV5_EV_DG_DATA
-    addi    a0, s2, LIBP2P_EV_DG_DATA
-    APP_DV_PUT
-9:  li      a0, 1
-    LEAVE 64
-8:  li      a0, 0
-    LEAVE 64
+    sd      t0, 8(t5)
+    ld      t0, (LIBP2P_EV_DG_ADDR + LIBP2P_ADDR_PORT)(a0)
+    sd      t0, 16(t5)
+    ld      t0, (LIBP2P_EV_DG_ADDR + LIBP2P_ADDR_FAMILY)(a0)
+    sd      t0, 24(t5)
+    li      t6, 32
+1:  add     t3, a0, t6
+    ld      t0, 8(t3)
+    add     a4, t5, t6
+    sd      t0, 0(a4)
+    addi    t6, t6, 8
+    bne     t6, t2, 1b
+    add     t4, t4, t2
+    sd      t4, 16(a2)
+7:  li      t0, 1
+    sd      t0, 0(a3)
+    li      a0, 0
+    ret
+8:  li      t0, 0
+    sd      t0, 0(a3)
+    li      a0, 0
+    ret
+9:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    ret
+    .option pop
 END_FUNCTION lantern_app_dv_datagram
 
 /*
@@ -7428,8 +7431,14 @@ LOCAL_FUNCTION lantern_app_p2p_events
     add     s3, s2, t2
 1:  bgeu    s2, s3, 9f
     mv      a0, s2                          # a datagram of discv5
+    ADDQ    a1, s1, APP_DV_SOCKET
+    LDQ     a2, s1, APP_DV_EVENTS
+    addi    a3, sp, L
     call    lantern_app_dv_datagram
-    beqz    a0, 11f
+    bnez    a0, 10f
+    ld      t0, L(sp)
+    beqz    t0, 11f
+10:
     AM_INC  dv_in
     j       2f
 11:

@@ -2316,39 +2316,60 @@ lantern_app_dup(bytes, n) -> memory
 
 ## Function `lantern_app_dv_datagram`
 
-Takes a shell DATAGRAM of discv5's socket.
+Routes a shell DATAGRAM to the discv5 queue.
 
 ### Signature
 
 ```
-lantern_app_dv_datagram(event) -> taken
+lantern_app_dv_datagram(event, socket, events, taken) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `event` | input | a shell event of asm-libp2p |
+| `event` | input | one framed shell event |
+| `socket` | input | u64 discv5 socket identifier |
+| `events` | state | discv5 list with a 24-byte header and a payload |
+| `taken` | output | u64 routing flag |
+
+### Returns
+
+- `LANTERN_OK` with `taken` set to 0 for another socket or event kind, 1 for this socket’s datagram.
+- `LANTERN_BUFFER_TOO_SMALL` when a matching datagram of at most 1280 bytes cannot fit. Both the queue and the flag stay byte-for-byte unchanged.
+
+### Caller must
+
+- Pass 8-byte aligned pointers to ranges that fit without wrapping. Keep the queue and flag disjoint from each other and both inputs.
+- Check the event extent independently. Its first two u64 words give the total bytes (at least 16) and kind. Kind 24 has a socket identifier at byte 16 and a payload count at byte 56. Its extent is 64 plus that count rounded up to eight bytes.
+- Supply the list’s actual byte capacity at byte 0 and the used payload length at byte 16. The latter is a multiple of eight and fits after the header.
 
 ### Function does
 
-- Returns 1 when the event is a DATAGRAM of discv5's socket, which then joins the next discv5 step as a DATAGRAM event, the sender as an Endpoint; else 0.
+- Leave the queue unchanged for unrelated events and consume oversized datagrams on this socket without queuing them.
+- For a matching datagram of at most 1280 bytes, check space for the entire record. Append its length, type 1, port, family, IP address, count and padded payload. Increase the used length by the input extent minus eight. All data are public.
 
 ### Function never
 
-- Makes an OS call.
+- Calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_dv_datagram`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `event`.
+- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x16 and flags, rax, r8 to r11 and flags, a0, a4, t0 to t6.
+- Argument order: `event`, `socket`, `events`, `taken`.
+
+### Reference
+
+- [ETHLIB word decoding and discv5 record layout](../../lean/Reference/LanternReference/AppDvDatagram.lean).
+- [Guarded routing and capacity vectors](../../tests/generator/app_dv_datagram.py) and [linked bodies and caller checks](../../tests/runner/check_app_dv_datagram_linked.py).
+- `equal` covers routing, record conversion, queue length, status, rollback and unchanged bytes. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_dv_datagram/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_dv_datagram/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_dv_datagram/Statement.lean).
 
 ## Function `lantern_app_dv_put`
 
@@ -2377,7 +2398,7 @@ lantern_app_dv_put(bytes, slice, events) -> status
 
 - Pass 8-byte aligned pointers. The 24-byte descriptor and requested byte span must be readable. The offset is 0 through 7. All ranges fit without wrapping.
 - Provide the actual payload capacity. The writable queue consists of the length word plus that capacity, disjoint from both inputs. The used length must fit.
-- The App lends the length and payload at the event list’s byte offset 16, passing the list size minus 24 as capacity via `APP_TMP[40:64]`. The caller is responsible for record framing. For a datagram it checks the combined space before appending the header and payload separately.
+- The App lends the length and payload at the event list’s byte offset 16, passing the list size minus 24 as capacity via `APP_TMP[40:64]`. The caller is responsible for record framing.
 
 ### Function does
 
@@ -4651,6 +4672,7 @@ lantern_app_p2p_events()
 ### Function does
 
 - Each event of the shell becomes a NODE_EV_P2P event of the next step, but those of the engine's, the builder's and discv5's connections, which their parts take.
+- Pass the discv5 socket, queue and a separate flag to `lantern_app_dv_datagram`. On a short queue, count the datagram as consumed and drop it without reading the flag.
 
 ### Function never
 

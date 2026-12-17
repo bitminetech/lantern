@@ -450,6 +450,8 @@ import Registered.RISCV64.lantern_node_sync_values.Statement
 import Registered.RISCV64.lantern_node_sync_values.Axioms
 import Registered.RISCV64.lantern_node_p2p_append.Statement
 import Registered.RISCV64.lantern_node_p2p_append.Axioms
+import Registered.RISCV64.lantern_app_dv_datagram.Statement
+import Registered.RISCV64.lantern_app_dv_datagram.Axioms
 import Registered.RISCV64.lantern_seen_init.Statement
 import Registered.RISCV64.lantern_seen_init.Axioms
 import Registered.RISCV64.lantern_db_init.Statement

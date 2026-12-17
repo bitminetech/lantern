@@ -19,6 +19,7 @@ import LanternReference.AppDbRecord
 import LanternReference.AppDecimal
 import LanternReference.AppDigits
 import LanternReference.AppDotted
+import LanternReference.AppDvDatagram
 import LanternReference.AppDvPut
 import LanternReference.AppEngineHandle
 import LanternReference.AppFork
@@ -359,6 +360,7 @@ import LanternModels.Image
 import LanternModels.OS
 import LanternModels.SailElab
 import LanternProofs.AppDbRecordStores
+import LanternProofs.AppDvDatagram
 import LanternProofs.ApplyWithdrawals
 import LanternProofs.AttestationSameSlot
 import LanternProofs.Baseline

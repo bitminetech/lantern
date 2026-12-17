@@ -5352,52 +5352,49 @@ LOCAL_FUNCTION lantern_app_dv_start
     LEAVE 256
 END_FUNCTION lantern_app_dv_start
 
-/*
- * rax = 1 when the shell event rdi is a DATAGRAM of discv5's socket, which then joins the next
- * discv5 step as a DATAGRAM event (the sender as an Endpoint); else 0. rbp the event. Locals: L the header.
- */
+/* (event, socket, events, taken) -> status. A shell datagram has a
+ * 64-byte header and a padded payload. The discv5 header is 8 bytes shorter.
+ * Reorder port and family, then copy IP, length and payload together. */
 LOCAL_FUNCTION lantern_app_dv_datagram
-    ENTER 64
-    mov     %rdi, %rbp
-    cmpq    $LIBP2P_EVENT_DATAGRAM, 8(%rbp)
+    UNWIND_END_PROLOGUE
+    cmpq    $LIBP2P_EVENT_DATAGRAM, 8(%rdi)
     jne     8f
-    mov     LIBP2P_EV_DG_SOCKET(%rbp), %rax
-    cmp     APP_DV_SOCKET(%rbx), %rax
+    mov     LIBP2P_EV_DG_SOCKET(%rdi), %rax
+    cmp     (%rsi), %rax
     jne     8f
-    mov     LIBP2P_EV_DG_COUNT(%rbp), %rcx
-    cmp     $APP_DV_DATAGRAM_MAX, %rcx
-    ja      9f
-    lea     (DISCV5_EV_DG_DATA + 7)(%rcx), %rax # size, DATAGRAM, the Endpoint (port, family, address), len
-    and     $-8, %rax
-    mov     %rax, L(%rsp)
-    movq    $DISCV5_EVENT_DATAGRAM, (L + 8)(%rsp)
-    lea     LIBP2P_EV_DG_ADDR(%rbp), %rdx
-    mov     LIBP2P_ADDR_PORT(%rdx), %rax
-    mov     %rax, (L + 16)(%rsp)
-    mov     LIBP2P_ADDR_FAMILY(%rdx), %rax
-    mov     %rax, (L + 24)(%rsp)
-    mov     LIBP2P_ADDR_IP(%rdx), %rax
-    mov     %rax, (L + 32)(%rsp)
-    mov     (LIBP2P_ADDR_IP + 8)(%rdx), %rax
-    mov     %rax, (L + 40)(%rsp)
-    mov     %rcx, (L + 48)(%rsp)
-    mov     APP_DV_EVENTS(%rbx), %rax       # the header, then the bytes, if they fit
-    mov     16(%rax), %rcx
-    add     L(%rsp), %rcx
-    add     $24, %rcx
-    cmp     (%rax), %rcx
-    ja      9f
-    lea     L(%rsp), %rdi
-    mov     $DISCV5_EV_DG_DATA, %esi
-    APP_DV_PUT
-    mov     L(%rsp), %rsi
-    sub     $DISCV5_EV_DG_DATA, %rsi
-    lea     LIBP2P_EV_DG_DATA(%rbp), %rdi
-    APP_DV_PUT
-9:  mov     $1, %eax
-    LEAVE 64
-8:  xor     %eax, %eax
-    LEAVE 64
+    cmpq    $APP_DV_DATAGRAM_MAX, LIBP2P_EV_DG_COUNT(%rdi)
+    ja      7f
+    mov     (%rdi), %r11
+    sub     $8, %r11
+    mov     16(%rdx), %r9
+    mov     (%rdx), %rax
+    sub     $24, %rax
+    sub     %r9, %rax
+    cmp     %r11, %rax
+    jb      9f
+    lea     24(%rdx,%r9), %r10
+    mov     %r11, (%r10)
+    movq    $DISCV5_EVENT_DATAGRAM, 8(%r10)
+    mov     (LIBP2P_EV_DG_ADDR + LIBP2P_ADDR_PORT)(%rdi), %rax
+    mov     %rax, 16(%r10)
+    mov     (LIBP2P_EV_DG_ADDR + LIBP2P_ADDR_FAMILY)(%rdi), %rax
+    mov     %rax, 24(%r10)
+    mov     $32, %r8d
+1:  mov     8(%rdi,%r8), %rax
+    mov     %rax, (%r10,%r8)
+    add     $8, %r8
+    cmp     %r11, %r8
+    jne     1b
+    add     %r11, %r9
+    mov     %r9, 16(%rdx)
+7:  movq    $1, (%rcx)
+    xor     %eax, %eax
+    ret
+8:  movq    $0, (%rcx)
+    xor     %eax, %eax
+    ret
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    ret
 END_FUNCTION lantern_app_dv_datagram
 
 /*
@@ -7241,9 +7238,15 @@ LOCAL_FUNCTION lantern_app_p2p_events
 1:  cmp     %r12, %rbp
     jae     9f
     mov     %rbp, %rdi                      # a datagram of discv5
+    lea     APP_DV_SOCKET(%rbx), %rsi
+    mov     APP_DV_EVENTS(%rbx), %rdx
+    lea     L(%rsp), %rcx
     call    lantern_app_dv_datagram
     test    %rax, %rax
-    jz      11f
+    jnz     10f
+    cmpq    $0, L(%rsp)
+    je      11f
+10:
     AM_INC  dv_in
     jmp     2f
 11:

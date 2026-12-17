@@ -15,6 +15,7 @@ import LanternModels.X86_64.lantern_app_db_recordImage
 import LanternModels.X86_64.lantern_app_decimalImage
 import LanternModels.X86_64.lantern_app_digitsImage
 import LanternModels.X86_64.lantern_app_dottedImage
+import LanternModels.X86_64.lantern_app_dv_datagramImage
 import LanternModels.X86_64.lantern_app_dv_putImage
 import LanternModels.X86_64.lantern_app_engine_handleImage
 import LanternModels.X86_64.lantern_app_forkImage
@@ -881,6 +882,7 @@ import LanternProofs.X86_64.lantern_app_db_record.Witness
 import LanternProofs.X86_64.lantern_app_decimal.Equal
 import LanternProofs.X86_64.lantern_app_digits.Equal
 import LanternProofs.X86_64.lantern_app_dotted.Equal
+import LanternProofs.X86_64.lantern_app_dv_datagram.Equal
 import LanternProofs.X86_64.lantern_app_dv_put.Equal
 import LanternProofs.X86_64.lantern_app_engine_handle.Equal
 import LanternProofs.X86_64.lantern_app_fork.Body
