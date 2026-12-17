@@ -304,6 +304,7 @@ import LanternReference.SeenRootRoom
 import LanternReference.SeenSize
 import LanternReference.SeenSuperset
 import LanternReference.SetOrAppendList
+import LanternReference.SettleBuilderPayment
 import LanternReference.Sha256At
 import LanternReference.Sha256Short
 import LanternReference.SidecarCall
@@ -386,6 +387,7 @@ import LanternProofs.SeenRebuild
 import LanternProofs.SeenRows
 import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SetOrAppendList
+import LanternProofs.SettleBuilderPayment
 import LanternProofs.SidecarTime.Arithmetic
 import LanternProofs.SmokeCheck
 import LanternProofs.StorePayloadStatus

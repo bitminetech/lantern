@@ -7779,6 +7779,42 @@
           ]
         }
       },
+      "lantern_settle_builder_payment": {
+        "contract": "Lantern.Reference.SettleBuilderPayment",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_settle_builder_payment.equal",
+          "step_bound": "Lantern.X86_64.lantern_settle_builder_payment.stepBound",
+          "machine": "Lantern.X86_64.lantern_settle_builder_payment.machine",
+          "public_trace": "Lantern.X86_64.lantern_settle_builder_payment.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_settle_builder_payment.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_settle_builder_payment.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_settle_builder_payment.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_settle_builder_payment.equal",
+          "step_bound": "Lantern.ARM64.lantern_settle_builder_payment.stepBound",
+          "machine": "Lantern.ARM64.lantern_settle_builder_payment.machine",
+          "public_trace": "Lantern.ARM64.lantern_settle_builder_payment.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_settle_builder_payment.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_settle_builder_payment.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_settle_builder_payment.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_settle_builder_payment.equal",
+          "step_bound": "Lantern.RISCV64.lantern_settle_builder_payment.stepBound",
+          "machine": "Lantern.RISCV64.lantern_settle_builder_payment.machine",
+          "public_trace": "Lantern.RISCV64.lantern_settle_builder_payment.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_settle_builder_payment.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_settle_builder_payment.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_settle_builder_payment.Equal"
+          ]
+        }
+      },
       "lantern_set_or_append_list": {
         "contract": "Lantern.Reference.SetOrAppendList",
         "x86_64": {

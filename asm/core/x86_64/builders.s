@@ -189,41 +189,49 @@ SPEC_LEAF initiate_builder_exit
     RETURN_OK
 SPEC_END initiate_builder_exit
 
-/* rbx state, rbp the payment. */
-.if BuilderPendingWithdrawal__mem != 40
-.error "builder withdrawal staging needs five words"
+/* Settle one Gloas payment. The queue ends at the execution payload bid.
+ * Test the remaining space before the first write, including for a full queue. */
+.if BuilderPendingWithdrawal__mem != 40 || BuilderPendingPayment__mem != 56
+.error "unexpected builder payment layout"
 .endif
-SPEC_FUNCTION settle_builder_payment
-    ENTER 48
-    mov     %rdi, %rbx
+.if BuilderPendingPayment_withdrawal != 8 || BuilderPendingWithdrawal_amount != 24
+.error "unexpected withdrawal layout"
+.endif
+.if BeaconState_latest_execution_payload_bid != (BeaconState_builder_pending_withdrawals + 16)
+.error "unexpected pending withdrawals boundary"
+.endif
+SPEC_LEAF settle_builder_payment
     mov     (%rsi), %rax
-    cmp     $(2 * SLOTS_PER_EPOCH), %rax    # assert payment_index < len(state.builder_pending_payments)
+    cmp     $(2 * SLOTS_PER_EPOCH), %rax
     jae     6f
-    imul    $BuilderPendingPayment__mem, %rax, %rax
-    lea     BeaconState_builder_pending_payments(%rbx,%rax), %rbp
-    cmpq    $0, (BuilderPendingPayment_withdrawal + BuilderPendingWithdrawal_amount)(%rbp)
+    imul    $56, %rax, %rax
+    lea     BeaconState_builder_pending_payments(%rdi,%rax), %rsi
+    cmpq    $0, 32(%rsi)
     je      1f
-    mov     %rbx, %rdi                      # state.builder_pending_withdrawals.append(payment.withdrawal)
-    ADDRESS %rsi, part_builder_pending_withdrawals
-    /* Keep the index and value disjoint from the writable state. */
-    mov     (BeaconState_builder_pending_withdrawals + 8)(%rbx), %rax
-    mov     %rax, (L + 0)(%rsp)
-    lea     (L + 0)(%rsp), %rdx
-    lea     (L + 8)(%rsp), %rcx
+    lea     BeaconState_builder_pending_withdrawals(%rdi), %rcx
+    mov     8(%rcx), %rdx
+    imul    $40, %rdx, %rax
+    add     (%rcx), %rax
+    mov     16(%rcx), %r8
+    sub     %rax, %r8
+    cmp     $40, %r8
+    jb      9f
+    inc     %rdx
+    mov     %rdx, 8(%rcx)
+    add     %rax, %rdi
     .irp k, 0, 8, 16, 24, 32
-    mov     (BuilderPendingPayment_withdrawal + \k)(%rbp), %rax
-    mov     %rax, \k(%rcx)
+    mov     (8 + \k)(%rsi), %rax
+    mov     %rax, \k(%rdi)
     .endr
-    call    lantern_set_or_append_list
-    test    %rax, %rax
-    jnz     7f
-1:  mov     %rbp, %rdi                      # state.builder_pending_payments[payment_index] = BuilderPendingPayment.empty()
-    mov     $BuilderPendingPayment__mem, %esi
-    ZERO_ALIGNED %rdi, %rsi, (L + 48)
-    xor     %eax, %eax
-7:  LEAVE 48
+1:  xor     %eax, %eax
+    .irp k, 0, 8, 16, 24, 32, 40, 48
+    mov     %rax, \k(%rsi)
+    .endr
+    ret
 6:  mov     $LANTERN_INVALID_INDEX, %eax
-    LEAVE 48
+    ret
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    ret
 SPEC_END settle_builder_payment
 
 /* ---------------------------------------------------------------- Builder deposit requests */

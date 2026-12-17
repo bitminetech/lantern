@@ -2516,7 +2516,7 @@ lantern_set_or_append_list(state, part, index, value) -> status
 
 ### Effects
 
-All arguments and list metadata are public. Only the selected entry and, on append, the count can change. The Gloas payment callers stage the index and withdrawal outside the state before making this call.
+All arguments and list metadata are public. Only the selected entry and, on append, the count can change.
 
 ### Function never
 

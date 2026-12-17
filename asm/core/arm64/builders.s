@@ -194,41 +194,53 @@ SPEC_LEAF initiate_builder_exit
     RETURN_OK
 SPEC_END initiate_builder_exit
 
-/* x19 state, x20 the payment. */
-.if BuilderPendingWithdrawal__mem != 40
-.error "builder withdrawal staging needs five words"
+/* Settle one Gloas payment. The queue ends at the execution payload bid.
+ * Test the remaining space before the first write, including for a full queue. */
+.if BuilderPendingWithdrawal__mem != 40 || BuilderPendingPayment__mem != 56
+.error "unexpected builder payment layout"
 .endif
-SPEC_FUNCTION settle_builder_payment
-    ENTER 64
-    mov     x19, x0
-    ldr     x9, [x1]
-    cmp     x9, #(2 * SLOTS_PER_EPOCH)      /* assert payment_index < len(state.builder_pending_payments) */
+.if BuilderPendingPayment_withdrawal != 8 || BuilderPendingWithdrawal_amount != 24
+.error "unexpected withdrawal layout"
+.endif
+.if BeaconState_latest_execution_payload_bid != (BeaconState_builder_pending_withdrawals + 16)
+.error "unexpected pending withdrawals boundary"
+.endif
+SPEC_LEAF settle_builder_payment
+    ldr     x2, [x1]
+    cmp     x2, #(2 * SLOTS_PER_EPOCH)
     b.hs    6f
-    mov     x10, #BuilderPendingPayment__mem
-    ADDQ    x20, x19, BeaconState_builder_pending_payments
-    madd    x20, x9, x10, x20
-    ldr     x9, [x20, #(BuilderPendingPayment_withdrawal + BuilderPendingWithdrawal_amount)]
-    cbz     x9, 1f
-    mov     x0, x19                         /* state.builder_pending_withdrawals.append(payment.withdrawal) */
-    ADDRESS x1, part_builder_pending_withdrawals
-    /* Keep the index and value disjoint from the writable state. */
-    LDQ     x9, x19, BeaconState_builder_pending_withdrawals + 8
-    str     x9, [sp, #(L + 0)]
-    add     x2, sp, #(L + 0)
-    add     x3, sp, #(L + 8)
+    mov     x3, #56
+    add     x4, x0, #(BeaconState_builder_pending_payments >> 12), lsl #12
+    add     x4, x4, #(BeaconState_builder_pending_payments & 4095)
+    madd    x4, x2, x3, x4
+    ldr     x5, [x4, #32]
+    cbz     x5, 1f
+    add     x1, x0, #(BeaconState_builder_pending_withdrawals >> 12), lsl #12
+    add     x1, x1, #(BeaconState_builder_pending_withdrawals & 4095)
+    ldr     x2, [x1, #8]
+    ldr     x3, [x1]
+    mov     x5, #40
+    madd    x3, x2, x5, x3
+    ldr     x6, [x1, #16]
+    sub     x6, x6, x3
+    cmp     x6, #40
+    b.lo    9f
+    add     x2, x2, #1
+    str     x2, [x1, #8]
+    add     x3, x0, x3
     .irp k, 0, 8, 16, 24, 32
-    ldr     x9, [x20, #(BuilderPendingPayment_withdrawal + \k)]
-    str     x9, [x3, #\k]
+    ldr     x5, [x4, #(8 + \k)]
+    str     x5, [x3, #\k]
     .endr
-    bl      lantern_set_or_append_list
-    cbnz    x0, 7f
-1:  mov     x0, x20                         /* state.builder_pending_payments[payment_index] = BuilderPendingPayment.empty() */
-    mov     x1, #BuilderPendingPayment__mem
-    ZERO_ALIGNED x0, x1, (L + 48)
+1:  .irp k, 0, 8, 16, 24, 32, 40, 48
+    str     xzr, [x4, #\k]
+    .endr
     mov     x0, #LANTERN_OK
-7:  LEAVE 64
+    ret
 6:  mov     x0, #LANTERN_INVALID_INDEX
-    LEAVE 64
+    ret
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    ret
 SPEC_END settle_builder_payment
 
 /* ---------------------------------------------------------------- Builder deposit requests */

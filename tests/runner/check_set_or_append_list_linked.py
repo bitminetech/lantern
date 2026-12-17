@@ -70,28 +70,25 @@ def check_adapter(isa, caller, start, off, fork, name, seq, constants, path, pre
     else:
         expected = (withdrawals, withdrawals+16, 40)
         # Read the count from the state and pass separate stack inputs. The
-        # payment callers stage all five words, the parent already has a copy.
-        idx = ("settle_builder_payment", "process_builder_pending_payments",
+        # epoch caller stages all five words, the parent already has a copy.
+        idx = ("process_builder_pending_payments",
                "apply_parent_execution_payload").index(name)
         if isa == "x86_64":
             setup = "488b83" + struct.pack("<I", withdrawals+8).hex() + (
-                "4889442420488d542420488d4c2428488b4508488901488b451048894108488b451848894110488b452048894118488b452848894120",
                 "4889442430488d542430488d4c2438498b4708488901498b471048894108498b471848894110498b472048894118498b472848894120",
                 "4889442428488d542428488d4c2430")[idx]
-            resume = "4885c00f85" if idx == 2 else "4885c075"
+            resume = "4885c00f85" if idx == 1 else "4885c075"
         elif isa == "arm64":
             setup = ("10e39ad23005a0f2696a70f8" if mainnet else "699256f9") + (
-                "e93300f9e2830191e3a30191890640f9690000f9890a40f9690400f9890e40f9690800f9891240f9690c00f9891640f9691000f9",
                 "e93b00f9e2c30191e3e30191090740f9690000f9090b40f9690400f9090f40f9690800f9091340f9690c00f9091740f9691000f9",
                 "e93700f9e2a30191e3c30191")[idx]
-            resume = (("000100b5", "a00200b5", "e00d00b5") if mainnet else
-                      ("000100b5", "400200b5", "a00d00b5"))[idx]
+            resume = (("a00200b5", "e00d00b5") if mainnet else
+                      ("400200b5", "a00d00b5"))[idx]
         else:
             setup = ("b7d8290093888871a69883b20800" if mainnet else "8d68938808d2a69883b20800") + (
-                "16e00a8634008332890023b056008332090123b456008332890123b856008332090223bc56008332890223b05602",
                 "16e81008340883328b0023b0560083320b0123b4560083328b0123b8560083320b0223bc560083328b0223b05602",
                 "16e430001408")[idx]
-            resume = (("01ed", "31e5", "63110518") if mainnet else ("01ed", "29e5", "631f0516"))[idx]
+            resume = (("31e5", "63110518") if mainnet else ("29e5", "631f0516"))[idx]
     ac.require(addr % 8 == 0 and spec == expected, f"{path}: {name} invalid PartSpec {spec}")
     ac.require(caller[at:off].hex() == setup, f"{path}: {name} wrong list arguments {seq}")
     ac.require(caller[after:].startswith(bytes.fromhex(resume)), f"{path}: {name} wrong continuation {seq}")
@@ -148,7 +145,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 calls = []
                 callers = ["add_validator_to_registry"]
                 if fork == "gloas":
-                    callers += ["settle_builder_payment", "add_builder_to_registry",
+                    callers += ["add_builder_to_registry",
                                 "process_builder_pending_payments", "apply_parent_execution_payload"]
                 for name in callers:
                     fn = obj.functions["lantern_" + name]

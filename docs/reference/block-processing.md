@@ -1988,11 +1988,18 @@ lantern_settle_builder_payment(state, payment_index) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- Pass a valid Gloas `BeaconState` and a separate readable eight-byte index. Both pointers must be eight-byte aligned and the ranges must fit the address space.
+- The aligned withdrawal list starts at or beyond the fixed state. Its live entries fit before the next list, whose offset is at most the state size. The list may be full.
 
 ### Function does
 
-- The append is its first change to `state`, so a failure leaves `state` unchanged.
+- Rejects an out-of-range index before reading the payment.
+- For a nonzero amount, checks the remaining capacity before incrementing the withdrawal count and copying the 40-byte withdrawal to the old end of the list.
+- Clears the selected 56-byte payment on success, including when the amount is zero and the list is full.
+
+### Effects
+
+The state and index are public. Only the selected payment and, for a nonzero amount, the withdrawal count and appended entry can change. Both errors preserve every byte. The function has no callees.
 
 ### Function never
 
@@ -2001,7 +2008,7 @@ lantern_settle_builder_payment(state, payment_index) -> status
 
 ### Limits
 
-- Stack of its own: 144 bytes on x86-64 (return address included), 160 bytes on ARM64, 144 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 - Room: one more entry in state.builder_pending_withdrawals when the payment's amount is not 0.
 
 ### ABI
@@ -2010,6 +2017,27 @@ lantern_settle_builder_payment(state, payment_index) -> status
 - Symbol: `lantern_<fork>_settle_builder_payment` in the object of gloas, with `_` before it on macOS; `lantern_settle_builder_payment` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `payment_index`.
+
+### Reference
+
+The [contract](../../lean/Reference/LanternReference/SettleBuilderPayment.lean) and [shared proof](../../lean/Proofs/LanternProofs/SettleBuilderPayment.lean) relate payment clearing, the appended withdrawal and invalid-index rejection to pinned [ETHLIB settleBuilderPayment](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Builders.lean). A separate capacity check handles insufficient room in Lantern's packed state.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_settle_builder_payment/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_settle_builder_payment/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_settle_builder_payment/Statement.lean) cover both presets.
+- The [linked checker](../../tests/runner/check_settle_builder_payment_linked.py) checks each body and the call from `lantern_apply_parent_execution_payload`, including argument setup, target and continuation.
+- The [generator](../../tests/generator/settle_builder_payment.py) supplies 288 cases to the [ETHLIB runner](../../tests/runner/settle_builder_payment_reference.sh) and the [binary harness](../../tests/runner/settle_builder_payment.c).
+
+### Performance
+
+The leaf implementation checks capacity in place and copies the withdrawal directly. On Linux x86-64 mainnet Gloas, ten alternating pairs of one million calls after warmup on AMD EPYC 4345P core 12 gave the following nanoseconds per call with `CLOCK_MONOTONIC_RAW`. Each call resets the count and amount as needed.
+
+| Path | Previous median (range) | Leaf median (range) |
+|---|---|---|
+| Zero amount | 2.206 (2.194–2.209) | 1.142 (1.140–1.153) |
+| Append | 6.245 (6.242–6.247) | 1.653 (1.616–1.699) |
+| Insufficient room | 2.242 (2.236–2.245) | 1.143 (1.141–1.144) |
+| Invalid index | 0.951 (0.949–0.952) | 0.760 (0.757–0.762) |
 
 ## Function `lantern_process_execution_payload`
 

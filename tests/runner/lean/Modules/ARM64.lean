@@ -271,6 +271,7 @@ import LanternModels.ARM64.lantern_seen_root_roomImage
 import LanternModels.ARM64.lantern_seen_sizeImage
 import LanternModels.ARM64.lantern_seen_supersetImage
 import LanternModels.ARM64.lantern_set_or_append_listImage
+import LanternModels.ARM64.lantern_settle_builder_paymentImage
 import LanternModels.ARM64.lantern_sha256_atImage
 import LanternModels.ARM64.lantern_sha256_shortImage
 import LanternModels.ARM64.lantern_sidecar_timeImage
@@ -1344,6 +1345,7 @@ import LanternProofs.ARM64.lantern_seen_size.TailOps
 import LanternProofs.ARM64.lantern_seen_size.Traversal
 import LanternProofs.ARM64.lantern_seen_superset.Equal
 import LanternProofs.ARM64.lantern_set_or_append_list.Equal
+import LanternProofs.ARM64.lantern_settle_builder_payment.Equal
 import LanternProofs.ARM64.lantern_sha256_at.Equal
 import LanternProofs.ARM64.lantern_sha256_at.Guards
 import LanternProofs.ARM64.lantern_sha256_at.Linked
