@@ -254,6 +254,7 @@ import LanternModels.RISCV64.lantern_node_proposer_lookaheadImage
 import LanternModels.RISCV64.lantern_node_protocolImage
 import LanternModels.RISCV64.lantern_node_ptc_eventImage
 import LanternModels.RISCV64.lantern_node_recon_countImage
+import LanternModels.RISCV64.lantern_node_reorg_countImage
 import LanternModels.RISCV64.lantern_node_reward_entryImage
 import LanternModels.RISCV64.lantern_node_seg_endImage
 import LanternModels.RISCV64.lantern_node_serveImage
@@ -1807,6 +1808,9 @@ import LanternProofs.RISCV64.lantern_node_ptc_event.Equal
 import LanternProofs.RISCV64.lantern_node_ptc_event.Program
 import LanternProofs.RISCV64.lantern_node_ptc_event.Replay
 import LanternProofs.RISCV64.lantern_node_recon_count.Equal
+import LanternProofs.RISCV64.lantern_node_reorg_count.Equal
+import LanternProofs.RISCV64.lantern_node_reorg_count.Program
+import LanternProofs.RISCV64.lantern_node_reorg_count.Replay
 import LanternProofs.RISCV64.lantern_node_reward_entry.Equal
 import LanternProofs.RISCV64.lantern_node_seg_end.Equal
 import LanternProofs.RISCV64.lantern_node_serve.Equal

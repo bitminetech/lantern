@@ -5668,36 +5668,32 @@ LOCAL_FUNCTION lantern_node_blob_added
 END_FUNCTION lantern_node_blob_added
 
 /*
- * A new head, the root at x0: NodeMetrics reorgs takes 1 when get_ancestor of it at the old
- * head's slot (of Node_head_root) is not the old head. With either not among the node's blocks, or a
- * gap in the new head's chain, nothing. Locals: the old head's slot, the root.
+ * Compare the previous head and the ancestor reached at or below its slot.
+ * Increment the u64 reorg counter on a root change, including wraparound.
  */
 LOCAL_FUNCTION lantern_node_reorg_count
-    FRAME 16
-    str     x0, [sp, #24]
-    add     x0, x19, #Node_head_root
-    bl      lantern_node_find_block
-    cmn     x0, #1
-    b.eq    9f
-    ldr     x9, [x1, #NodeBlock_slot]
-    str     x9, [sp, #16]
-    ldr     x0, [sp, #24]
-1:  bl      lantern_node_find_block                 /* the new head's chain down to the old head's slot */
-    cmn     x0, #1
-    b.eq    9f
-    ldr     x9, [x1, #NodeBlock_slot]
-    ldr     x10, [sp, #16]
-    cmp     x9, x10
-    b.ls    2f
-    add     x0, x1, #NodeBlock_parent_root
-    b       1b
-2:  add     x0, x19, #Node_head_root
-    NE32    x0, x1, 3f
-    b       9f
-3:  LDQ     x9, x19, Node_metrics + NodeMetrics_reorgs
-    add     x9, x9, #1
-    STQ     x9, x19, Node_metrics + NodeMetrics_reorgs
-9:  UNFRAME 16
+    ldr     x9, [x0]
+    ldr     x11, [x1]
+    eor     x9, x9, x11
+    ldr     x10, [x0, #8]
+    ldr     x11, [x1, #8]
+    eor     x10, x10, x11
+    orr     x9, x9, x10
+    ldr     x10, [x0, #16]
+    ldr     x11, [x1, #16]
+    eor     x10, x10, x11
+    orr     x9, x9, x10
+    ldr     x10, [x0, #24]
+    ldr     x11, [x1, #24]
+    eor     x10, x10, x11
+    orr     x9, x9, x10
+    ldr     x12, [x2]
+    add     x13, x12, #1
+    cmp     x9, #0
+    csel    x12, x12, x13, eq
+    str     x12, [x2]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_reorg_count
 
 /*
@@ -5760,8 +5756,26 @@ LOCAL_FUNCTION lantern_node_head
     ccmp    x12, x14, #0, eq
     b.eq    3f
 2:  str     x10, [sp, #(L + 8)]
-    mov     x0, x10
+    add     x0, x19, #Node_head_root
+    bl      lantern_node_find_block
+    cmn     x0, #1
+    b.eq    83f
+    ldr     x9, [x1, #NodeBlock_slot]
+    str     x9, [sp, #L]
+    ldr     x0, [sp, #(L + 8)]
+81: bl      lantern_node_find_block                 /* the new head's chain down to the old head's slot */
+    cmn     x0, #1
+    b.eq    83f
+    ldr     x9, [x1, #NodeBlock_slot]
+    ldr     x10, [sp, #L]
+    cmp     x9, x10
+    b.ls    82f
+    add     x0, x1, #NodeBlock_parent_root
+    b       81b
+82: add     x0, x19, #Node_head_root
+    ADDQ    x2, x19, Node_metrics + NodeMetrics_reorgs
     bl      lantern_node_reorg_count
+83:
     ldr     x10, [sp, #(L + 8)]
     add     x9, x19, #Node_head_root
     ldr     x11, [x19, #Node_flags]

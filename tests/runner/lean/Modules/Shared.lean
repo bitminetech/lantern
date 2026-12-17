@@ -276,6 +276,7 @@ import LanternReference.NodeProposerLookahead
 import LanternReference.NodeProtocol
 import LanternReference.NodePtcEvent
 import LanternReference.NodeReconCount
+import LanternReference.NodeReorgCount
 import LanternReference.NodeRequestLimit
 import LanternReference.NodeRewardEntry
 import LanternReference.NodeSegEnd

@@ -5863,35 +5863,34 @@ LOCAL_FUNCTION lantern_node_blob_added
 END_FUNCTION lantern_node_blob_added
 
 /*
- * A new head, the root at a0: NodeMetrics reorgs takes 1 when get_ancestor of it at the old head's
- * slot (of Node_head_root) is not the old head. With either not among the node's blocks, or a gap in
- * the new head's chain, nothing. Locals: the old head's slot, the root.
+ * Compare the previous head and the ancestor reached at or below its slot.
+ * Increment the u64 reorg counter on a root change, including wraparound.
  */
 LOCAL_FUNCTION lantern_node_reorg_count
-    FRAME 16
-    sd      a0, 8(sp)
-    addi    a0, s1, Node_head_root
-    call    lantern_node_find_block
-    li      t0, -1
-    beq     a0, t0, 9f
-    ld      t0, NodeBlock_slot(a1)
-    sd      t0, 0(sp)
-    ld      a0, 8(sp)
-1:  call    lantern_node_find_block                 # the new head's chain down to the old head's slot
-    li      t0, -1
-    beq     a0, t0, 9f
-    ld      t0, NodeBlock_slot(a1)
-    ld      t1, 0(sp)
-    bleu    t0, t1, 2f
-    addi    a0, a1, NodeBlock_parent_root
-    j       1b
-2:  addi    t0, s1, Node_head_root
-    NE32    t0, a1, 3f
-    j       9f
-3:  LDQ     t0, s1, Node_metrics + NodeMetrics_reorgs
-    addi    t0, t0, 1
-    STQ     t0, s1, Node_metrics + NodeMetrics_reorgs
-9:  UNFRAME 16
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t2, 0(a1)
+    xor     t0, t0, t2
+    ld      t1, 8(a0)
+    ld      t2, 8(a1)
+    xor     t1, t1, t2
+    or      t0, t0, t1
+    ld      t1, 16(a0)
+    ld      t2, 16(a1)
+    xor     t1, t1, t2
+    or      t0, t0, t1
+    ld      t1, 24(a0)
+    ld      t2, 24(a1)
+    xor     t1, t1, t2
+    or      t0, t0, t1
+    ld      t1, 0(a2)
+    sltu    t0, zero, t0
+    add     t0, t1, t0
+    sd      t0, 0(a2)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_node_reorg_count
 
 /*
@@ -5944,8 +5943,25 @@ LOCAL_FUNCTION lantern_node_head
     NE32    t0, t1, 2f                      # a new head: the reorg count; with NODE_FLAG_ENGINE, a forkchoiceUpdated is due
     j       3f
 2:  sd      t1, (L + 8)(sp)
-    mv      a0, t1
+    addi    a0, s1, Node_head_root
+    call    lantern_node_find_block
+    li      t0, -1
+    beq     a0, t0, 83f
+    ld      t0, NodeBlock_slot(a1)
+    sd      t0, L(sp)
+    ld      a0, (L + 8)(sp)
+81: call    lantern_node_find_block                 # the new head's chain down to the old head's slot
+    li      t0, -1
+    beq     a0, t0, 83f
+    ld      t0, NodeBlock_slot(a1)
+    ld      t1, L(sp)
+    bleu    t0, t1, 82f
+    addi    a0, a1, NodeBlock_parent_root
+    j       81b
+82: addi    a0, s1, Node_head_root
+    ADDQ    a2, s1, Node_metrics + NodeMetrics_reorgs
     call    lantern_node_reorg_count
+83:
     ld      t1, (L + 8)(sp)
     addi    t0, s1, Node_head_root
     ld      t2, Node_flags(s1)

@@ -8474,7 +8474,7 @@ lantern_node_head()
 - On `LANTERN_NEED_JUSTIFIED_STATE`, skip checkpoint resolution if the work is pending. Otherwise resolve the store's justified checkpoint and pass the current flags and state ID to [lantern_node_justified](#function-lantern_node_justified). On success with a selected ID, queue `NODE_WORK_JUSTIFIED_STATE` for it before publishing the returned flags.
 
 - Only when a work changed the store or the store's slot is new: the node's head root takes the root of get_head of the fork of the store's slot.
-- A new head counts a reorg (lantern_node_reorg_count); with `NODE_FLAG_ENGINE` it sets `NODE_FLAG_FCU` and `fcu_wait` 0.
+- For a changed root, look up the previous head slot. Walk the new head’s parent links until reaching a block at or below that slot. On a hit, call [lantern_node_reorg_count](#function-lantern_node_reorg_count) with the previous head root, the reached root and the reorg counter. Skip counting on any missing block. With `NODE_FLAG_ENGINE`, set `NODE_FLAG_FCU` and clear `fcu_wait` even if a block was missing.
 - With no head: again at the next step; for `LANTERN_NEED_JUSTIFIED_STATE`, lantern_node_justified.
 
 ### Function never
@@ -11214,35 +11214,53 @@ Counts a reorg at a new head.
 ### Signature
 
 ```
-lantern_node_reorg_count(root)
+lantern_node_reorg_count(old, ancestor, count) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `root` | input | Bytes32: the new head |
+| `old` | input | Previous head root, 32 bytes |
+| `ancestor` | input | Root reached at or below the previous head slot, 32 bytes |
+| `count` | state | Little-endian u64 reorg counter |
+
+### Returns
+
+- Returns `OK` (0).
+
+### Caller must
+
+- Provide two readable roots and an exclusively held writable counter of 8 bytes disjoint from both. Lend all three at 8-byte alignment for the call. All bytes are public.
+- Resolve the ancestor before the call. The head handler skips this call when the previous head, new head or a required parent is missing.
 
 ### Function does
 
-- NodeMetrics `reorgs` takes 1 when get_ancestor of the new head at the old head's slot is not the old head.
-- With either not among the node's blocks, or a gap in the new head's chain, nothing.
+- Compare all 32 bytes. Store the unchanged count for equal roots and the count plus one modulo 2^64 otherwise.
 
 ### Function never
 
-- Makes an OS call.
+- Modifies either root, traverses the block table, calls another function or retains pointers.
+
+### Effects
+
+- Writes exactly the counter. No OS effects.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Uses 8 stack bytes on x86-64 including the return address and none on ARM64 or RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_reorg_count`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `root`.
+- L0, local to the core object. The section 6 argument order is `old`, `ancestor`, `count`.
+
+### Reference
+
+- `Lantern.Reference.NodeReorgCount.ref` compares ETHLIB roots. The theorem `ancestorAgreement` connects a successful ordered ancestor walk to ETHLIB’s `Store.getAncestor` under the store representation assumptions.
+
+### Proofs
+
+- `Lantern.<ISA>.lantern_node_reorg_count.equal` covers the root comparison and state update. The linked checks bind both lookups, the loop, the missing-block exits and the argument transfer in `lantern_node_head`. The machine proof of the counter starts after the walk.
 
 ## Function `lantern_node_request`
 

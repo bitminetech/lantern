@@ -5686,33 +5686,33 @@ LOCAL_FUNCTION lantern_node_blob_added
 END_FUNCTION lantern_node_blob_added
 
 /*
- * A new head, the root at rdi: NodeMetrics reorgs takes 1 when get_ancestor of it at the old head's
- * slot (of Node_head_root) is not the old head. With either not among the node's blocks, or a gap in
- * the new head's chain, nothing. Locals: the old head's slot, the root.
+ * Compare the previous head and the ancestor reached at or below its slot.
+ * Increment the u64 reorg counter on a root change, including wraparound.
  */
 LOCAL_FUNCTION lantern_node_reorg_count
-    FRAME 16
-    mov     %rdi, 8(%rsp)
-    lea     Node_head_root(%rbx), %rdi
-    call    lantern_node_find_block
-    cmp     $-1, %rax
-    je      9f
-    mov     NodeBlock_slot(%rdx), %rax
-    mov     %rax, (%rsp)
-    mov     8(%rsp), %rdi
-1:  call    lantern_node_find_block                 # the new head's chain down to the old head's slot
-    cmp     $-1, %rax
-    je      9f
-    mov     NodeBlock_slot(%rdx), %rax
-    cmp     (%rsp), %rax
-    jbe     2f
-    lea     NodeBlock_parent_root(%rdx), %rdi
-    jmp     1b
-2:  lea     Node_head_root(%rbx), %rdi
-    NE32    %rdi, %rdx, 3f
-    jmp     9f
-3:  incq    (Node_metrics + NodeMetrics_reorgs)(%rbx)
-9:  UNFRAME 16
+    mov     (%rdi), %rax
+    mov     (%rsi), %r9
+    xor     %r9, %rax
+    mov     8(%rdi), %rcx
+    mov     8(%rsi), %r9
+    xor     %r9, %rcx
+    or      %rcx, %rax
+    mov     16(%rdi), %rcx
+    mov     16(%rsi), %r9
+    xor     %r9, %rcx
+    or      %rcx, %rax
+    mov     24(%rdi), %rcx
+    mov     24(%rsi), %r9
+    xor     %r9, %rcx
+    or      %rcx, %rax
+    mov     (%rdx), %r8
+    mov     %r8, %r9
+    add     $1, %r9
+    test    %rax, %rax
+    cmovne  %r9, %r8
+    mov     %r8, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_reorg_count
 
 /*
@@ -5765,8 +5765,26 @@ LOCAL_FUNCTION lantern_node_head
     NE32    %rdi, %rcx, 2f                  # a new head: the reorg count; with NODE_FLAG_ENGINE, a forkchoiceUpdated is due
     jmp     3f
 2:  mov     %rcx, (L + 8)(%rsp)
-    mov     %rcx, %rdi
+    lea     Node_head_root(%rbx), %rdi
+    call    lantern_node_find_block
+    cmp     $-1, %rax
+    je      83f
+    mov     NodeBlock_slot(%rdx), %rax
+    mov     %rax, L(%rsp)
+    mov     (L + 8)(%rsp), %rdi
+81: call    lantern_node_find_block                 # the new head's chain down to the old head's slot
+    cmp     $-1, %rax
+    je      83f
+    mov     NodeBlock_slot(%rdx), %rax
+    cmp     L(%rsp), %rax
+    jbe     82f
+    lea     NodeBlock_parent_root(%rdx), %rdi
+    jmp     81b
+82: lea     Node_head_root(%rbx), %rdi
+    mov     %rdx, %rsi
+    lea     (Node_metrics + NodeMetrics_reorgs)(%rbx), %rdx
     call    lantern_node_reorg_count
+83:
     mov     (L + 8)(%rsp), %rcx
     lea     Node_head_root(%rbx), %rdi
     testq   $NODE_FLAG_ENGINE, Node_flags(%rbx)
