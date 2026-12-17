@@ -3834,53 +3834,21 @@ LOCAL_FUNCTION lantern_node_body_item
     ret
 END_FUNCTION lantern_node_body_item
 
-/*
- * The votes of the imported block entry x0 (node.md): a BLOCK_ATTESTATION of each of its x1
- * attestations, then a BLOCK_SLASHING of each of its x2 attester slashings with the post-state of
- * the justified root; at most NODE_VOTES_MAX in all. x21 the entry, x22 the index, x26 the
- * attestations, x27 the slashings, x28 the justified state.
- */
+/* Event view at NodeEvent_root. Write the two work budgets in queue order. */
 LOCAL_FUNCTION lantern_node_votes
-    ENTER 0
-    mov     x21, x0
-    mov     x9, #128
-    cmp     x1, x9
-    csel    x26, x9, x1, hi
-    cmp     x2, #2
-    mov     x9, #2
-    csel    x27, x9, x2, hi
-    mov     x22, #0
-1:  cmp     x22, x26
-    b.hs    2f
-    mov     x0, #NODE_WORK_BLOCK_ATTESTATION
-    mov     x1, #0
-    mov     x2, #0
-    ldr     x3, [x21, #NodeBlock_data_id]
-    mov     x4, #0
-    mov     x5, x22
-    bl      lantern_node_work
-    add     x22, x22, #1
-    b       1b
-2:  cbz     x27, 9f
-    add     x0, x20, #(Store_justified_checkpoint + 8)
-    bl      lantern_node_find_block
-    mov     x28, #0
-    cmn     x0, #1
-    b.eq    3f
-    ldr     x28, [x1, #NodeBlock_state_id]
-3:  mov     x22, #0
-4:  cmp     x22, x27
-    b.hs    9f
-    mov     x0, #NODE_WORK_BLOCK_SLASHING
-    mov     x1, x28
-    mov     x2, #0
-    ldr     x3, [x21, #NodeBlock_data_id]
-    mov     x4, #0
-    mov     x5, x22
-    bl      lantern_node_work
-    add     x22, x22, #1
-    b       4b
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0, #32]
+    ldr     x10, [x0]
+    mov     x11, #MAX_ATTESTATIONS
+    cmp     x9, #MAX_ATTESTATIONS
+    csel    x11, x9, x11, lo
+    mov     x12, #MAX_ATTESTER_SLASHINGS
+    cmp     x10, #MAX_ATTESTER_SLASHINGS
+    csel    x10, x10, x12, lo
+    str     x11, [x1]
+    str     x10, [x1, #8]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_votes
 
 /* (bytes, out) -> status. On success publish the aggregate's offset from
@@ -6150,10 +6118,55 @@ LOCAL_FUNCTION lantern_node_event
     bl      lantern_node_work
     mov     x9, #NODE_LC_ID
     str     x9, [x0, #NodeAction_state_c]
-    mov     x0, x22
-    ldr     x1, [x21, #NodeEvent_index]
-    ldr     x2, [x21, #NodeEvent_root]
+    /* Attestations precede slashings. The last word holds the justified state ID. */
+    add     x0, x21, #NodeEvent_root
+    add     x1, sp, #L
     bl      lantern_node_votes
+    cbnz    x0, 989f
+    str     xzr, [sp, #(L + 16)]
+981:
+    ldr     x5, [sp, #(L + 16)]
+    ldr     x9, [sp, #L]
+    cmp     x5, x9
+    b.hs    982f
+    mov     x0, #NODE_WORK_BLOCK_ATTESTATION
+    mov     x1, #0
+    mov     x2, #0
+    ldr     x3, [x22, #NodeBlock_data_id]
+    mov     x4, #0
+    bl      lantern_node_work
+    ldr     x9, [sp, #(L + 16)]
+    add     x9, x9, #1
+    str     x9, [sp, #(L + 16)]
+    b       981b
+982:
+    ldr     x9, [sp, #(L + 8)]
+    cbz     x9, 989f
+    add     x0, x20, #(Store_justified_checkpoint + 8)
+    bl      lantern_node_find_block
+    str     xzr, [sp, #(L + 24)]
+    cmn     x0, #1
+    b.eq    983f
+    ldr     x9, [x1, #NodeBlock_state_id]
+    str     x9, [sp, #(L + 24)]
+983:
+    str     xzr, [sp, #(L + 16)]
+984:
+    ldr     x5, [sp, #(L + 16)]
+    ldr     x9, [sp, #(L + 8)]
+    cmp     x5, x9
+    b.hs    989f
+    mov     x0, #NODE_WORK_BLOCK_SLASHING
+    ldr     x1, [sp, #(L + 24)]
+    mov     x2, #0
+    ldr     x3, [x22, #NodeBlock_data_id]
+    mov     x4, #0
+    bl      lantern_node_work
+    ldr     x9, [sp, #(L + 16)]
+    add     x9, x9, #1
+    str     x9, [sp, #(L + 16)]
+    b       984b
+989:
     NODE_IMPORT_CHILDREN
     ldr     x0, [x21, #NodeAction_target]   /* gloas: its envelope */
     bl      lantern_node_envelope_go

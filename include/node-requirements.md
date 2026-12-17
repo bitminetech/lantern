@@ -5,3 +5,5 @@ The [node reference](../docs/reference/node.md) defines the callable requirement
 The [step function](../docs/reference/node.md#function-lantern_node_step) coordinates list traversal, state changes and action delivery. Its [custody search](../docs/reference/node.md#function-lantern_node_custody_due) takes a borrowed expiry table and a query. Its [notice fold](../docs/reference/node.md#function-lantern_node_p2p_notices) processes one action at a time. Both return status and write their results into separate output buffers.
 
 The [subscription driver](../docs/reference/node.md#function-lantern_node_subscribe) emits events for the [subnet topic masks](../docs/reference/node.md#function-lantern_node_subnet_topics) in each direction.
+
+The [event handler](../docs/reference/node.md#function-lantern_node_event) applies [vote work limits](../docs/reference/node.md#function-lantern_node_votes) to the [block import counts](../docs/reference/node.md#function-lantern_node_vote_counts).

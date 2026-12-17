@@ -4480,53 +4480,28 @@ LOCAL_FUNCTION lantern_node_body_item
     ret
 END_FUNCTION lantern_node_body_item
 
-/*
- * The votes of the imported block entry a0 (node.md): a BLOCK_ATTESTATION of each of its a1
- * attestations, then a BLOCK_SLASHING of each of its a2 attester slashings with the post-state of
- * the justified root; at most NODE_VOTES_MAX in all. s3 the entry, s4 the index, s7 the
- * attestations, s8 the slashings, s9 the justified state.
- */
+/* Event view at NodeEvent_root. Write the two work budgets in queue order. */
 LOCAL_FUNCTION lantern_node_votes
-    ENTER 0
-    mv      s3, a0
-    li      t0, 128
-    mv      s7, a1
-    bleu    s7, t0, 1f
-    mv      s7, t0
-1:  li      t0, 2
-    mv      s8, a2
-    bleu    s8, t0, 2f
-    mv      s8, t0
-2:  li      s4, 0
-3:  bgeu    s4, s7, 4f
-    li      a0, NODE_WORK_BLOCK_ATTESTATION
-    li      a1, 0
-    li      a2, 0
-    ld      a3, NodeBlock_data_id(s3)
-    li      a4, 0
-    mv      a5, s4
-    call    lantern_node_work
-    addi    s4, s4, 1
-    j       3b
-4:  beqz    s8, 9f
-    addi    a0, s2, Store_justified_checkpoint + 8
-    call    lantern_node_find_block
-    li      s9, 0
-    li      t0, -1
-    beq     a0, t0, 5f
-    ld      s9, NodeBlock_state_id(a1)
-5:  li      s4, 0
-6:  bgeu    s4, s8, 9f
-    li      a0, NODE_WORK_BLOCK_SLASHING
-    mv      a1, s9
-    li      a2, 0
-    ld      a3, NodeBlock_data_id(s3)
-    li      a4, 0
-    mv      a5, s4
-    call    lantern_node_work
-    addi    s4, s4, 1
-    j       6b
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 32(a0)
+    ld      t1, 0(a0)
+    sltiu   t2, t0, MAX_ATTESTATIONS
+    sub     t2, zero, t2
+    addi    t0, t0, -MAX_ATTESTATIONS
+    and     t0, t0, t2
+    addi    t0, t0, MAX_ATTESTATIONS
+    sltiu   t2, t1, MAX_ATTESTER_SLASHINGS
+    sub     t2, zero, t2
+    addi    t1, t1, -MAX_ATTESTER_SLASHINGS
+    and     t1, t1, t2
+    addi    t1, t1, MAX_ATTESTER_SLASHINGS
+    sd      t0, 0(a1)
+    sd      t1, 8(a1)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_node_votes
 
 /* (bytes, out) -> status. On success publish the aggregate's offset from
@@ -6353,10 +6328,53 @@ LOCAL_FUNCTION lantern_node_event
     call    lantern_node_work
     li      t0, NODE_LC_ID
     sd      t0, NodeAction_state_c(a0)
-    mv      a0, s4
-    ld      a1, NodeEvent_index(s3)
-    ld      a2, NodeEvent_root(s3)
+    /* Attestations precede slashings. The last word holds the justified state ID. */
+    addi    a0, s3, NodeEvent_root
+    addi    a1, sp, L
     call    lantern_node_votes
+    bnez    a0, 989f
+    sd      zero, (L + 16)(sp)
+981:
+    ld      a5, (L + 16)(sp)
+    ld      t0, L(sp)
+    bgeu    a5, t0, 982f
+    li      a0, NODE_WORK_BLOCK_ATTESTATION
+    li      a1, 0
+    li      a2, 0
+    ld      a3, NodeBlock_data_id(s4)
+    li      a4, 0
+    call    lantern_node_work
+    ld      t0, (L + 16)(sp)
+    addi    t0, t0, 1
+    sd      t0, (L + 16)(sp)
+    j       981b
+982:
+    ld      t0, (L + 8)(sp)
+    beqz    t0, 989f
+    addi    a0, s2, Store_justified_checkpoint + 8
+    call    lantern_node_find_block
+    sd      zero, (L + 24)(sp)
+    li      t0, -1
+    beq     a0, t0, 983f
+    ld      t0, NodeBlock_state_id(a1)
+    sd      t0, (L + 24)(sp)
+983:
+    sd      zero, (L + 16)(sp)
+984:
+    ld      a5, (L + 16)(sp)
+    ld      t0, (L + 8)(sp)
+    bgeu    a5, t0, 989f
+    li      a0, NODE_WORK_BLOCK_SLASHING
+    ld      a1, (L + 24)(sp)
+    li      a2, 0
+    ld      a3, NodeBlock_data_id(s4)
+    li      a4, 0
+    call    lantern_node_work
+    ld      t0, (L + 16)(sp)
+    addi    t0, t0, 1
+    sd      t0, (L + 16)(sp)
+    j       984b
+989:
     NODE_IMPORT_CHILDREN
     ld      a0, NodeAction_target(s3)       # gloas: its envelope
     call    lantern_node_envelope_go

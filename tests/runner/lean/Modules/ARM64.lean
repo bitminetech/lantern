@@ -275,6 +275,7 @@ import LanternModels.ARM64.lantern_node_sync_valuesImage
 import LanternModels.ARM64.lantern_node_syncnets_wantImage
 import LanternModels.ARM64.lantern_node_vote_countsImage
 import LanternModels.ARM64.lantern_node_vote_dueImage
+import LanternModels.ARM64.lantern_node_votesImage
 import LanternModels.ARM64.lantern_node_windowImage
 import LanternModels.ARM64.lantern_on_tick_per_slotImage
 import LanternModels.ARM64.lantern_parent_roomImage
@@ -1302,6 +1303,7 @@ import LanternProofs.ARM64.lantern_node_sync_values.Equal
 import LanternProofs.ARM64.lantern_node_syncnets_want.Equal
 import LanternProofs.ARM64.lantern_node_vote_counts.Equal
 import LanternProofs.ARM64.lantern_node_vote_due.Equal
+import LanternProofs.ARM64.lantern_node_votes.Equal
 import LanternProofs.ARM64.lantern_node_window.Equal
 import LanternProofs.ARM64.lantern_on_tick_per_slot.Equal
 import LanternProofs.ARM64.lantern_parent_room.Builders

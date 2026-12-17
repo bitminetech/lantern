@@ -256,7 +256,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_validation`](#function-lantern_node_validation): queues a VALIDATION of a gossip message.
 - [`lantern_node_vote_counts`](#function-lantern_node_vote_counts): the vote counts of a block for its event.
 - [`lantern_node_vote_due`](#function-lantern_node_vote_due): finds the first queued vote whose slot has ended.
-- [`lantern_node_votes`](#function-lantern_node_votes): queues the vote works of an imported block.
+- [`lantern_node_votes`](#function-lantern_node_votes): bounds attestation and slashing work for an imported block.
 - [`lantern_node_window`](#function-lantern_node_window): the first epoch of a sidecar window.
 - [`lantern_node_work`](#function-lantern_node_work): queues a WORK action.
 - [`lantern_produce_add_signature`](#function-lantern_produce_add_signature): adds a signature to an aggregate.
@@ -7561,6 +7561,8 @@ lantern_node_event(event)
 
 ### Function does
 
+- After a successful block import, call [lantern_node_votes](#function-lantern_node_votes) on the event counts. Submit one `NODE_WORK_BLOCK_ATTESTATION` per selected index, then one `NODE_WORK_BLOCK_SLASHING` per selected slashing index. Supply the block data ID to both and the justified post-state ID, or zero if absent, to the slashings.
+
 - On `NODE_EV_DB_ARCHIVE`, clear the busy flag even on failure. Require a nonzero record kind and a segment matching the slot divided by 8192. Call `lantern_db_add` with the record at event offset 32 and the offset word at 24. On success pass the slot, previous first slot, offset and length to [lantern_node_archive_done](#function-lantern_node_archive_done) to update the cursor.
 
 - On `NODE_EV_PAYLOAD_ATTESTATION`, require exactly 146 bytes before reading the block root at offset 8. Look up the block and, if found, pass the byte count, state ID and status to [lantern_node_ptc_event](#function-lantern_node_ptc_event). On success with a nonzero kind, put the bytes and submit that kind with the returned state ID and new byte ID.
@@ -13132,42 +13134,57 @@ lantern_node_vote_due(table, query, out) -> status
 
 ## Function `lantern_node_votes`
 
-Queues the vote works of an imported block.
+Bounds the two vote work lists of an imported block.
 
 ### Signature
 
 ```
-lantern_node_votes(entry, attestations, slashings)
+lantern_node_votes(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `entry` | input | the `NodeBlock` entry |
-| `attestations` | input | u64 in a register: its attestation count |
-| `slashings` | input | u64 in a register: its attester slashing count |
+| `view` | input | The 40-byte event view beginning at `NodeEvent_root`. The first little-endian u64 counts attester slashings and the word at byte 32 counts attestations. |
+| `out` | output | Two little-endian u64 counts in work order, attestations then slashings |
+
+### Returns
+
+- Returns `OK` (0).
+
+### Caller must
+
+- Lend a readable public input and a separate exclusively writable output of 16 bytes, each aligned to 8 bytes. Keep both valid for the call.
+- Use the import result of [lantern_node_vote_counts](#function-lantern_node_vote_counts) for a block that completed import.
 
 ### Function does
 
-- A BLOCK_ATTESTATION of each attestation, then a BLOCK_SLASHING of each attester slashing with the post-state of the justified root; at most `NODE_VOTES_MAX` in all (node.md).
+- Take at most 128 attestations and at most two attester slashings, preserving smaller counts. This bounds the queue at `NODE_VOTES_MAX` across all supported forks.
 
 ### Function never
 
-- Makes an OS call.
+- Validates a block, reads old output, modifies its input, retains pointers, calls another function or queues work.
+
+### Effects
+
+- Writes both work counts. No OS effects.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Uses 8 stack bytes on x86-64 including the return address and none on ARM64 or RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_votes`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `entry`, `attestations`, `slashings`.
+- L0, local to the core object. The section 6 argument order is `view`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodeVotes.ref` uses ETHLIB list bounds. The theorem `budgets` checks the two presets and `totalBound` bounds the combined queue space.
+
+### Proofs
+
+- `Lantern.<ISA>.lantern_node_votes.equal` covers both counts. The linked checks bind the work loops and justified state lookup in the event handler.
 
 ## Function `lantern_node_window`
 

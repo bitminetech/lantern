@@ -37,7 +37,7 @@ def result (m : Memory) (a : Args) (st : Nat) (f : Memory) :=
   st = Status.OK ∧ ∀ i < 2, HoldsU64 f (cell a i) (ref m a i)
 
 def spec : Spec Args where
-  name := "lantern_app_api_due"
+  name := "lantern_node_vote_counts"
   entry := Entry
   readable := fun _ => Readable
   writable := fun _ => Writable

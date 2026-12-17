@@ -532,6 +532,8 @@ import Registered.RISCV64.lantern_node_p2p_notices.Statement
 import Registered.RISCV64.lantern_node_p2p_notices.Axioms
 import Registered.RISCV64.lantern_node_subnet_topics.Statement
 import Registered.RISCV64.lantern_node_subnet_topics.Axioms
+import Registered.RISCV64.lantern_node_votes.Statement
+import Registered.RISCV64.lantern_node_votes.Axioms
 import Registered.RISCV64.lantern_seen_init.Statement
 import Registered.RISCV64.lantern_seen_init.Axioms
 import Registered.RISCV64.lantern_db_init.Statement

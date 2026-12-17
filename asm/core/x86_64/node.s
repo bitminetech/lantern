@@ -4316,57 +4316,21 @@ LOCAL_FUNCTION lantern_node_body_item
     ret
 END_FUNCTION lantern_node_body_item
 
-/*
- * The votes of the imported block entry rdi (node.md): a BLOCK_ATTESTATION of each of its rsi
- * attestations, then a BLOCK_SLASHING of each of its rdx attester slashings with the post-state of
- * the justified root; at most NODE_VOTES_MAX in all. r12 the entry, r13 the index, S7 the
- * attestations, S8 the slashings, S9 the justified state.
- */
+/* Event view at NodeEvent_root. Write the two work budgets in queue order. */
 LOCAL_FUNCTION lantern_node_votes
-    ENTER 0
-    mov     %rdi, %r12
-    mov     $128, %eax
-    cmp     %rax, %rsi
-    cmova   %rax, %rsi
-    mov     %rsi, S7(%rsp)
-    mov     $2, %eax
-    cmp     %rax, %rdx
-    cmova   %rax, %rdx
-    mov     %rdx, S8(%rsp)
-    xor     %r13d, %r13d
-1:  cmp     S7(%rsp), %r13
-    jae     2f
-    mov     $NODE_WORK_BLOCK_ATTESTATION, %edi
-    xor     %esi, %esi
-    xor     %edx, %edx
-    mov     NodeBlock_data_id(%r12), %rcx
-    xor     %r8d, %r8d
-    mov     %r13, %r9
-    call    lantern_node_work
-    inc     %r13
-    jmp     1b
-2:  cmpq    $0, S8(%rsp)
-    je      9f
-    lea     (Store_justified_checkpoint + 8)(%rbp), %rdi
-    call    lantern_node_find_block
-    movq    $0, S9(%rsp)
-    cmp     $-1, %rax
-    je      3f
-    mov     NodeBlock_state_id(%rdx), %rax
-    mov     %rax, S9(%rsp)
-3:  xor     %r13d, %r13d
-4:  cmp     S8(%rsp), %r13
-    jae     9f
-    mov     $NODE_WORK_BLOCK_SLASHING, %edi
-    mov     S9(%rsp), %rsi
-    xor     %edx, %edx
-    mov     NodeBlock_data_id(%r12), %rcx
-    xor     %r8d, %r8d
-    mov     %r13, %r9
-    call    lantern_node_work
-    inc     %r13
-    jmp     4b
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    mov     32(%rdi), %rax
+    mov     (%rdi), %rcx
+    mov     $MAX_ATTESTATIONS, %r8d
+    cmp     %r8, %rax
+    cmovae  %r8, %rax
+    mov     $MAX_ATTESTER_SLASHINGS, %r9d
+    cmp     %r9, %rcx
+    cmovae  %r9, %rcx
+    mov     %rax, (%rsi)
+    mov     %rcx, 8(%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_votes
 
 /* (bytes, out) -> status. On success publish the aggregate's offset from
@@ -6166,10 +6130,50 @@ LOCAL_FUNCTION lantern_node_event
     xor     %r9d, %r9d
     call    lantern_node_work
     movq    $NODE_LC_ID, NodeAction_state_c(%rax)
-    mov     %r13, %rdi
-    mov     NodeEvent_index(%r12), %rsi
-    mov     NodeEvent_root(%r12), %rdx
+    /* Attestations precede slashings. The last word holds the justified state ID. */
+    lea     NodeEvent_root(%r12), %rdi
+    lea     L(%rsp), %rsi
     call    lantern_node_votes
+    test    %rax, %rax
+    jnz     989f
+    movq    $0, (L + 16)(%rsp)
+981:
+    mov     (L + 16)(%rsp), %r9
+    cmp     L(%rsp), %r9
+    jae     982f
+    mov     $NODE_WORK_BLOCK_ATTESTATION, %edi
+    xor     %esi, %esi
+    xor     %edx, %edx
+    mov     NodeBlock_data_id(%r13), %rcx
+    xor     %r8d, %r8d
+    call    lantern_node_work
+    incq    (L + 16)(%rsp)
+    jmp     981b
+982:
+    cmpq    $0, (L + 8)(%rsp)
+    je      989f
+    lea     (Store_justified_checkpoint + 8)(%rbp), %rdi
+    call    lantern_node_find_block
+    movq    $0, (L + 24)(%rsp)
+    cmp     $-1, %rax
+    je      983f
+    mov     NodeBlock_state_id(%rdx), %rax
+    mov     %rax, (L + 24)(%rsp)
+983:
+    movq    $0, (L + 16)(%rsp)
+984:
+    mov     (L + 16)(%rsp), %r9
+    cmp     (L + 8)(%rsp), %r9
+    jae     989f
+    mov     $NODE_WORK_BLOCK_SLASHING, %edi
+    mov     (L + 24)(%rsp), %rsi
+    xor     %edx, %edx
+    mov     NodeBlock_data_id(%r13), %rcx
+    xor     %r8d, %r8d
+    call    lantern_node_work
+    incq    (L + 16)(%rsp)
+    jmp     984b
+989:
     NODE_IMPORT_CHILDREN
     mov     NodeAction_target(%r12), %rdi   # gloas: its envelope
     call    lantern_node_envelope_go
