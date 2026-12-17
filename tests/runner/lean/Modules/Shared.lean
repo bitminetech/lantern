@@ -227,6 +227,7 @@ import LanternReference.NodeFindPeer
 import LanternReference.NodeFindStream
 import LanternReference.NodeFork
 import LanternReference.NodeForkLimit
+import LanternReference.NodeFreeEnvelope
 import LanternReference.NodeFreeResponses
 import LanternReference.NodeGossipHeld
 import LanternReference.NodeMaxBlobs

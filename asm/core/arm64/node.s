@@ -2842,7 +2842,16 @@ LOCAL_FUNCTION lantern_node_prune
     mov     x9, #NODE_BLOCK_FREE
     str     x9, [x26, #NodeBlock_status]
     mov     x0, x26
+    add     x0, x0, #NodeBlock_envelope_id
+    add     x1, sp, #L
     bl      lantern_node_free_envelope
+    cbnz    x0, 984f
+    ldr     x1, [sp, #L]
+    cbz     x1, 984f
+    mov     x0, #NODE_ACT_BYTES_FREE
+    mov     x2, #0
+    bl      lantern_node_ids
+984:
 19: add     x25, x25, #1
     b       3b
 20: mov     x25, #0                         /* each sidecar at or below the finalized slot and of no kept block */
@@ -3337,23 +3346,34 @@ LOCAL_FUNCTION lantern_node_free_block
     stp     xzr, xzr, [x0, #NodeBlock_data_id]
     mov     x9, #NODE_BLOCK_FREE
     str     x9, [x0, #NodeBlock_status]
+    add     x0, x0, #NodeBlock_envelope_id
+    add     x1, sp, #16
     bl      lantern_node_free_envelope
-    UNFRAME 16
-END_FUNCTION lantern_node_free_block
-
-/* The envelope of the NodeBlock entry x0 goes (gloas): its bytes (a BYTES_FREE), NODE_ENVELOPE_NONE. x0 kept. */
-LOCAL_FUNCTION lantern_node_free_envelope
-    FRAME 16
-    str     x0, [sp, #16]
-    ldr     x1, [x0, #NodeBlock_envelope_id]
-    cbz     x1, 1f
+    cbnz    x0, 984f
+    ldr     x1, [sp, #16]
+    cbz     x1, 984f
     mov     x0, #NODE_ACT_BYTES_FREE
     mov     x2, #0
     bl      lantern_node_ids
-1:  ldr     x0, [sp, #16]
-    stp     xzr, xzr, [x0, #NodeBlock_envelope_id]
-    str     xzr, [x0, #NodeBlock_envelope_length]
+984:
     UNFRAME 16
+END_FUNCTION lantern_node_free_block
+
+/* Detach a 24-byte envelope descriptor and return its former ID.
+ * The caller immediately transfers any nonzero ID to lantern_node_ids. */
+.if NodeBlock_envelope_status != NodeBlock_envelope_id + 8 || NodeBlock_envelope_length != NodeBlock_envelope_id + 16
+.error "NodeBlock envelope layout"
+.endif
+LOCAL_FUNCTION lantern_node_free_envelope
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    str     x9, [x1]
+    mov     x9, #0
+    str     x9, [x0]
+    str     x9, [x0, #8]
+    str     x9, [x0, #16]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_node_free_envelope
 
 /*
@@ -4169,7 +4189,16 @@ LOCAL_FUNCTION lantern_node_archive
     cmp     x26, x21                        /* and its envelope and entry, but the finalized block's */
     b.eq    30f
     mov     x0, x26
+    add     x0, x0, #NodeBlock_envelope_id
+    add     x1, sp, #L
     bl      lantern_node_free_envelope
+    cbnz    x0, 984f
+    ldr     x1, [sp, #L]
+    cbz     x1, 984f
+    mov     x0, #NODE_ACT_BYTES_FREE
+    mov     x2, #0
+    bl      lantern_node_ids
+984:
     mov     x9, #-1
     stp     x9, x9, [x26]
     stp     x9, x9, [x26, #16]

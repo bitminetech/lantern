@@ -206,6 +206,7 @@ import LanternModels.X86_64.lantern_node_find_openingImage
 import LanternModels.X86_64.lantern_node_find_peerImage
 import LanternModels.X86_64.lantern_node_find_streamImage
 import LanternModels.X86_64.lantern_node_forkImage
+import LanternModels.X86_64.lantern_node_free_envelopeImage
 import LanternModels.X86_64.lantern_node_free_responsesImage
 import LanternModels.X86_64.lantern_node_gossip_heldImage
 import LanternModels.X86_64.lantern_node_max_blobsImage
@@ -1226,6 +1227,7 @@ import LanternProofs.X86_64.lantern_node_find_stream.Equal
 import LanternProofs.X86_64.lantern_node_fork.Equal
 import LanternProofs.X86_64.lantern_node_fork.Model
 import LanternProofs.X86_64.lantern_node_fork.Placement
+import LanternProofs.X86_64.lantern_node_free_envelope.Equal
 import LanternProofs.X86_64.lantern_node_free_responses.Equal
 import LanternProofs.X86_64.lantern_node_gossip_held.Equal
 import LanternProofs.X86_64.lantern_node_max_blobs.Equal

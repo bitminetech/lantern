@@ -4510,6 +4510,8 @@ lantern_node_archive(block)
 
 ### Function does
 
+- When freeing an envelope, pass its ID, status and length as a single descriptor to [lantern_node_free_envelope](#function-lantern_node_free_envelope). Check status before reading the released ID. Hand a nonzero ID directly to lantern_node_ids for BYTES_FREE.
+
 - With `NODE_FLAG_DB`: the canonical blocks from `db_next_slot` to the finalized block and their sidecars go to the Db in slot order: a record of each in the index and in a DB_APPEND action, then their bytes and entries go.
 - Gloas: first the envelope of the parent of the chain's lowest block (the former finalized block); then the envelope of each block after its record, when the next block builds on its payload (lantern_node_db_envelope_put).
 - Keeps the finalized block's entry and envelope, and the bytes and envelopes a stream sends.
@@ -7881,6 +7883,8 @@ lantern_node_free_block(entry)
 
 ### Function does
 
+- When freeing an envelope, pass its ID, status and length as a single descriptor to [lantern_node_free_envelope](#function-lantern_node_free_envelope). Check status before reading the released ID. Hand a nonzero ID directly to lantern_node_ids for BYTES_FREE.
+
 - Queues a BYTES_FREE of its bytes.
 - Its root and parent_root become all 0xff bytes.
 
@@ -7902,39 +7906,55 @@ lantern_node_free_block(entry)
 
 ## Function `lantern_node_free_envelope`
 
-Frees the envelope of a block entry.
+Detach the envelope from a block and transfer the old byte ID to its caller.
 
 ### Signature
 
 ```
-lantern_node_free_envelope(entry)
+lantern_node_free_envelope(envelope, released) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `entry` | state | the `NodeBlock` entry, kept in its register |
+| `envelope` | state | 24 bytes starting at `NodeBlock_envelope_id`, followed by status and length |
+| `released` | output | u64 byte ID, zero if absent |
+
+### Returns
+
+- `LANTERN_OK` with the former ID and a cleared descriptor.
+
+### Caller must
+
+- Supply exclusive, 8-byte aligned, non-wrapping buffers with independent extents of 24 and 8 bytes. Keep them separate from each other, the code and the callee’s return address. All fields are public.
+- The caller owns the block and reserves room for the release action before detachment. It must account for each returned nonzero ID exactly once through [lantern_node_ids](#function-lantern_node_ids) with `NODE_ACT_BYTES_FREE` and argument zero. A live pool or stream may retain the bytes.
 
 ### Function does
 
-- A `NODE_ACT_BYTES_FREE` of its envelope's bytes when it has some; then `envelope_id`, `envelope_status` and `envelope_length` 0 (`NODE_ENVELOPE_NONE`).
+- Copy the old ID to `released`. Set the ID, status and length to zero, giving `NODE_ENVELOPE_NONE`. This works for all previous field values, including an absent ID with stale metadata.
+- Leave the adjacent envelope time and the rest of the block unchanged.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the bytes behind the ID, calls another function, accesses the queue, retains a pointer or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 7 modeled instructions on x86-64 and 8 on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_free_envelope`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `entry`.
+- Argument order: `envelope`, `released`.
+
+### Reference
+
+- [ETHLIB ID decoding and descriptor update](../../lean/Reference/LanternReference/NodeFreeEnvelope.lean), [guarded vectors](../../tests/generator/node_free_envelope.py) and [linked ID transfers](../../tests/runner/check_node_free_envelope_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_free_envelope/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_free_envelope/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_free_envelope/Statement.lean).
 
 ## Function `lantern_node_free_responses`
 
@@ -10606,6 +10626,8 @@ lantern_node_prune()
 ```
 
 ### Function does
+
+- When freeing an envelope, pass its ID, status and length as a single descriptor to [lantern_node_free_envelope](#function-lantern_node_free_envelope). Check status before reading the released ID. Hand a nonzero ID directly to lantern_node_ids for BYTES_FREE.
 
 - At a new finalized epoch of the store: lantern_store_prune.
 - Then the node keeps the finalized block, the blocks of the store, and the bytes and sidecars of the finalized block's ancestors.

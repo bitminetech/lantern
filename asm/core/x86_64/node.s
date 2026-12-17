@@ -3237,7 +3237,18 @@ LOCAL_FUNCTION lantern_node_prune
     movq    $0, NodeBlock_state_id(%r12)
     movq    $NODE_BLOCK_FREE, NodeBlock_status(%r12)
     mov     %r12, %rdi
+    lea     NodeBlock_envelope_id(%rdi), %rdi
+    lea     L(%rsp), %rsi
     call    lantern_node_free_envelope
+    test    %rax, %rax
+    jnz     984f
+    mov     L(%rsp), %rsi
+    test    %rsi, %rsi
+    jz      984f
+    mov     $NODE_ACT_BYTES_FREE, %edi
+    xor     %edx, %edx
+    call    lantern_node_ids
+984:
 19: incq    S7(%rsp)
     jmp     3b
 20: movq    $0, S7(%rsp)                    # each sidecar at or below the finalized slot and of no kept block
@@ -3747,25 +3758,35 @@ LOCAL_FUNCTION lantern_node_free_block
     movq    $0, NodeBlock_data_id(%rdi)
     movq    $0, NodeBlock_state_id(%rdi)
     movq    $NODE_BLOCK_FREE, NodeBlock_status(%rdi)
+    lea     NodeBlock_envelope_id(%rdi), %rdi
+    lea     0(%rsp), %rsi
     call    lantern_node_free_envelope
-    UNFRAME 16
-END_FUNCTION lantern_node_free_block
-
-/* The envelope of the NodeBlock entry rdi goes (gloas): its bytes (a BYTES_FREE), NODE_ENVELOPE_NONE. rdi kept. Locals: rsp+0 the entry. */
-LOCAL_FUNCTION lantern_node_free_envelope
-    FRAME 16
-    mov     %rdi, 0(%rsp)
-    mov     NodeBlock_envelope_id(%rdi), %rsi
+    test    %rax, %rax
+    jnz     984f
+    mov     0(%rsp), %rsi
     test    %rsi, %rsi
-    jz      1f
+    jz      984f
     mov     $NODE_ACT_BYTES_FREE, %edi
     xor     %edx, %edx
     call    lantern_node_ids
-1:  mov     0(%rsp), %rdi
-    movq    $0, NodeBlock_envelope_id(%rdi)
-    movq    $0, NodeBlock_envelope_status(%rdi)
-    movq    $0, NodeBlock_envelope_length(%rdi)
+984:
     UNFRAME 16
+END_FUNCTION lantern_node_free_block
+
+/* Detach a 24-byte envelope descriptor and return its former ID.
+ * The caller immediately transfers any nonzero ID to lantern_node_ids. */
+.if NodeBlock_envelope_status != NodeBlock_envelope_id + 8 || NodeBlock_envelope_length != NodeBlock_envelope_id + 16
+.error "NodeBlock envelope layout"
+.endif
+LOCAL_FUNCTION lantern_node_free_envelope
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     %rax, (%rsi)
+    movq    $0, (%rdi)
+    movq    $0, 8(%rdi)
+    movq    $0, 16(%rdi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_free_envelope
 
 /*
@@ -4601,7 +4622,18 @@ LOCAL_FUNCTION lantern_node_archive
     movq    $0, NodeBlock_data_id(%rdi)
     cmp     %r12, %rdi                      # and its envelope and entry, but the finalized block's
     je      30f
+    lea     NodeBlock_envelope_id(%rdi), %rdi
+    lea     L(%rsp), %rsi
     call    lantern_node_free_envelope
+    test    %rax, %rax
+    jnz     984f
+    mov     L(%rsp), %rsi
+    test    %rsi, %rsi
+    jz      984f
+    mov     $NODE_ACT_BYTES_FREE, %edi
+    xor     %edx, %edx
+    call    lantern_node_ids
+984:
     mov     S8(%rsp), %rdx
     mov     $-1, %rax
     mov     %rax, (%rdx)

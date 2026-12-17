@@ -462,6 +462,8 @@ import Registered.ARM64.lantern_app_builder_fail.Statement
 import Registered.ARM64.lantern_app_builder_fail.Axioms
 import Registered.ARM64.lantern_app_identity_put.Statement
 import Registered.ARM64.lantern_app_identity_put.Axioms
+import Registered.ARM64.lantern_node_free_envelope.Statement
+import Registered.ARM64.lantern_node_free_envelope.Axioms
 import Registered.ARM64.lantern_seen_init.Statement
 import Registered.ARM64.lantern_seen_init.Axioms
 import Registered.ARM64.lantern_db_init.Statement

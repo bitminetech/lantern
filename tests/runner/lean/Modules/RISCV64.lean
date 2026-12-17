@@ -206,6 +206,7 @@ import LanternModels.RISCV64.lantern_node_find_openingImage
 import LanternModels.RISCV64.lantern_node_find_peerImage
 import LanternModels.RISCV64.lantern_node_find_streamImage
 import LanternModels.RISCV64.lantern_node_forkImage
+import LanternModels.RISCV64.lantern_node_free_envelopeImage
 import LanternModels.RISCV64.lantern_node_free_responsesImage
 import LanternModels.RISCV64.lantern_node_gossip_heldImage
 import LanternModels.RISCV64.lantern_node_max_blobsImage
@@ -1643,6 +1644,9 @@ import LanternProofs.RISCV64.lantern_node_find_stream.Equal
 import LanternProofs.RISCV64.lantern_node_fork.Equal
 import LanternProofs.RISCV64.lantern_node_fork.Model
 import LanternProofs.RISCV64.lantern_node_fork.Placement
+import LanternProofs.RISCV64.lantern_node_free_envelope.Equal
+import LanternProofs.RISCV64.lantern_node_free_envelope.Program
+import LanternProofs.RISCV64.lantern_node_free_envelope.Replay
 import LanternProofs.RISCV64.lantern_node_free_responses.Equal
 import LanternProofs.RISCV64.lantern_node_gossip_held.Equal
 import LanternProofs.RISCV64.lantern_node_max_blobs.Equal
