@@ -3080,44 +3080,27 @@ LOCAL_FUNCTION lantern_node_children
     ret
 END_FUNCTION lantern_node_children
 
-/*
- * At a tick (node.md, NODE_EV_TICK): when the store's slot is after the slot of the time rdi, the node's
- * time before the tick, the import of each waiting block whose slot is the store's slot or before
- * (phase0 fork-choice.md, on_block: a block of a later slot is delayed until it is in the past).
- * r12 index, r13 the store's slot.
- */
+/* Search the slot column for the first waiting block at or before the current slot. */
 LOCAL_FUNCTION lantern_node_early
-    ENTER (0 + NODE_CURRENT_SLOT_BYTES)
-    mov     %rdi, %rax                      # the slot of the time before the tick, 0 before genesis
-    sub     Store_genesis_time_ms(%rbp), %rax
-    jae     1f
+    UNWIND_END_PROLOGUE
     xor     %eax, %eax
-1:  mov     (Store_config + CONFIG_SLOT_DURATION_MS)(%rbp), %rcx
-    test    %rcx, %rcx
-    jz      9f
-    xor     %edx, %edx
-    div     %rcx
-    mov     %rax, %r12
-    mov     %rbp, %rdi
-    NODE_CURRENT_SLOT (L + 0)
-    cmp     %r12, %rax
-    jbe     9f                              # no new slot
-    mov     %rax, %r13
-    xor     %r12d, %r12d
-2:  cmp     (Node_blocks + 8)(%rbx), %r12
-    jae     9f
-    PART    %rdi, %rax, %rbx, Node_blocks
-    imul    $NodeBlock__mem, %r12, %rax
-    add     %rax, %rdi
-    cmpq    $NODE_BLOCK_WAITING, NodeBlock_status(%rdi)
-    jne     3f
-    cmp     %r13, NodeBlock_slot(%rdi)
-    ja      3f
-    mov     %r12, %rdi
-    call    lantern_node_try_import
-3:  inc     %r12
-    jmp     2b
-9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
+1:  cmp     8(%rsi), %rax
+    jae     2f
+    mov     (%rsi), %rcx
+    cmp     (%rdi), %rcx
+    mov     $0, %ecx
+    setb    %cl
+    mov     (NodeBlock_status - NodeBlock_slot)(%rdi), %r8
+    xor     $NODE_BLOCK_WAITING, %r8
+    or      %r8, %rcx
+    je      3f
+    add     16(%rsi), %rdi
+    add     $(1), %rax
+    jmp     1b
+2:  mov     $-1, %rax
+3:  mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_early
 
 /* Reserve the first free block or append one. Clear it and publish its index through out. */
@@ -5796,7 +5779,44 @@ LOCAL_FUNCTION lantern_node_event
     test    %rax, %rax
     jnz     9f
     mov     (L + 40)(%rsp), %rdi            # the waiting blocks of the slots that began
+    mov     %rdi, %rax                      # the slot of the time before the tick, 0 before genesis
+    sub     Store_genesis_time_ms(%rbp), %rax
+    jae     779f
+    xor     %eax, %eax
+779: mov     (Store_config + CONFIG_SLOT_DURATION_MS)(%rbp), %rcx
+    test    %rcx, %rcx
+    jz      778f
+    xor     %edx, %edx
+    div     %rcx
+    mov     %rax, %r12
+    mov     %rbp, %rdi
+    NODE_CURRENT_SLOT (L + 48)
+    cmp     %r12, %rax
+    jbe     778f                              # no new slot
+    movq    $NodeBlock__mem, (L + 64)(%rsp)
+    movq    $0, S7(%rsp)
+777:
+    mov     (Node_blocks + 8)(%rbx), %rcx
+    sub     S7(%rsp), %rcx
+    jbe     778f
+    mov     %rcx, (L + 56)(%rsp)
+    imul    $NodeBlock__mem, S7(%rsp), %rdi
+    add     Node_blocks(%rbx), %rdi
+    lea     NodeBlock_slot(%rbx,%rdi), %rdi
+    lea     (L + 48)(%rsp), %rsi
+    lea     (L + 72)(%rsp), %rdx
     call    lantern_node_early
+    test    %rax, %rax
+    jnz     778f
+    mov     (L + 72)(%rsp), %rdi
+    cmp     $-1, %rdi
+    je      778f
+    add     S7(%rsp), %rdi
+    lea     1(%rdi), %rax
+    mov     %rax, S7(%rsp)
+    call    lantern_node_try_import
+    jmp     777b
+778:
     xor     %eax, %eax
 9:  LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 10: cmp     $NODE_EV_BLOCK, %rax

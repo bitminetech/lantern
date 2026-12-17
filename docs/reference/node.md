@@ -95,7 +95,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_body_item`](#function-lantern_node_body_item): an item of a list of a block's body.
 - [`lantern_node_checkpoint_state`](#function-lantern_node_checkpoint_state): the state id of a checkpoint state.
 - [`lantern_node_children`](#function-lantern_node_children): finds the first child with a given parent root and status.
-- [`lantern_node_early`](#function-lantern_node_early): imports the waiting blocks whose slot began at a tick.
+- [`lantern_node_early`](#function-lantern_node_early): finds the first waiting block whose slot has begun.
 - [`lantern_node_el_hash`](#function-lantern_node_el_hash): the execution block hash of a store node for engine_forkchoiceUpdated.
 - [`lantern_node_column_count`](#function-lantern_node_column_count): the columns the node samples.
 - [`lantern_node_column_raise_topics`](#function-lantern_node_column_raise_topics): subscribes to the column topics of newly custodied columns.
@@ -5175,41 +5175,56 @@ lantern_node_checkpoint_state(epoch, root) -> id
 
 ## Function `lantern_node_early`
 
-Imports the waiting blocks whose slot began at a tick.
+Find the first waiting block whose slot has begun in a suffix of the block table.
 
 ### Signature
 
 ```
-lantern_node_early(time_ms)
+lantern_node_early(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `time_ms` | input | u64 in a register: the node's `time_ms` before the tick |
+| `table` | input | pointer to the first row's `slot` |
+| `query` | input | pointer to three u64 words for the current store slot, count and byte stride |
+| `out` | output | pointer to a u64 index relative to the suffix |
+
+### Returns
+
+- `LANTERN_OK` on every admitted call, including a search with no match.
+
+### Caller must
+
+- Supply 8-byte aligned, nonwrapping extents. Keep the 24-byte query and table readable and stable. Hold the 8-byte output exclusively, separate from both inputs, code and the return address. All data is public.
+- Obtain the count and stride from the owner of the table before writing the query. For a nonempty table the stride is a multiple of eight of at least 32 bytes and the extent from the first slot is at least `(count - 1) * stride + 32` bytes. For an empty table supply a zero extent and an aligned stride.
+- For import scheduling use the `NodeBlock` stride of 248 bytes. Check status before consuming the index.
 
 ### Function does
 
-- When the store's slot is after the slot of `time_ms` (0 before genesis): the import of each `NODE_BLOCK_WAITING` block whose slot is the store's slot or before (lantern_node_try_import). Its parent may still not be imported; then it waits on.
-- Nothing when the store's slot is not after it.
+- Search in increasing index order. Select a block when its slot is at or before the store slot and its status 24 bytes after the slot is `NODE_BLOCK_WAITING` (1). Write the first matching relative index, or 2^64 - 1 if none match.
 
 ### Function never
 
-- Makes an OS call.
+- Reads an empty table or prior output, retains pointers, starts an import, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
-- Time: the `NodeBlock` entries, at a tick of a new slot.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most `13 * count + 7` instructions on x86-64, `17 * count + 8` on ARM64 and `13 * count + 7` on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_early`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1; the store in x20, rbp, s2.
-- Argument order: `time_ms`.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [ETHLIB slot and waiting status search](../../lean/Reference/LanternReference/NodeEarly.lean), [guarded vectors](../../tests/generator/node_early.py) and [linked tick and import loop](../../tests/runner/check_node_early_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_early/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_early/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_early/Statement.lean).
 
 ## Function `lantern_node_el_hash`
 
@@ -7434,6 +7449,8 @@ lantern_node_event(event)
 - Does what node.md says the step does for the event's kind.
 - On envelope rejection pass the ID and status words to [lantern_node_envelope_drop](#function-lantern_node_envelope_drop). Check its status and issue `NODE_ACT_BYTES_FREE` for a nonzero returned ID on success.
 - After successful block import, query [lantern_node_children](#function-lantern_node_children) with the imported block's root and `NODE_BLOCK_WAITING`. Stop on failure or a missing index. Add the suffix start to each match, call [lantern_node_try_import](#function-lantern_node_try_import) with that absolute index and resume at the next row, reloading the table and count.
+- After a successful tick, compute the previous slot from the saved time, clamping pre-genesis times to slot zero. Skip the scan for a zero slot duration or when [lantern_node_store_slot](#function-lantern_node_store_slot) fails or returns a slot no later than the previous one.
+- Pass the current slot and each remaining suffix of the blocks to [lantern_node_early](#function-lantern_node_early). Stop on failure or a missing index. Call [lantern_node_try_import](#function-lantern_node_try_import) with each absolute index and resume one row later, reloading the table and its count.
 
 ### Function never
 

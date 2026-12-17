@@ -2578,43 +2578,31 @@ LOCAL_FUNCTION lantern_node_el_hash
     ret
 END_FUNCTION lantern_node_el_hash
 
-/*
- * At a tick (node.md, NODE_EV_TICK): when the store's slot is after the slot of the time x0, the node's
- * time before the tick, the import of each waiting block whose slot is the store's slot or before
- * (phase0 fork-choice.md, on_block: a block of a later slot is delayed until it is in the past).
- * x21 index, x22 the store's slot.
- */
+/* Search the slot column for the first waiting block at or before the current slot. */
 LOCAL_FUNCTION lantern_node_early
-    ENTER (0 + NODE_CURRENT_SLOT_BYTES)
-    ldr     x9, [x20, #Store_genesis_time_ms]   /* the slot of the time before the tick, 0 before genesis */
-    subs    x9, x0, x9
-    csel    x9, xzr, x9, lo
-    LDQ     x10, x20, Store_config + CONFIG_SLOT_DURATION_MS
-    cbz     x10, 9f
-    udiv    x21, x9, x10
-    mov     x0, x20
-    NODE_CURRENT_SLOT (L + 0)
-    cmp     x0, x21
-    b.ls    9f                              /* no new slot */
-    mov     x22, x0
-    mov     x21, #0
-2:  ldr     x10, [x19, #(Node_blocks + 8)]
-    cmp     x21, x10
-    b.hs    9f
-    PART    x9, x10, x19, Node_blocks
-    mov     x10, #NodeBlock__mem
-    madd    x9, x21, x10, x9
-    ldr     x10, [x9, #NodeBlock_status]
-    cmp     x10, #NODE_BLOCK_WAITING
-    b.ne    3f
-    ldr     x10, [x9, #NodeBlock_slot]
-    cmp     x10, x22
-    b.hi    3f
-    mov     x0, x21
-    bl      lantern_node_try_import
-3:  add     x21, x21, #1
-    b       2b
-9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    mov     x9, #0
+1:  ldr     x10, [x1, #8]
+    cmp     x9, x10
+    b.hs    2f
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    cmp     x11, x10
+    cset    x10, lo
+    ldr     x11, [x0, #(NodeBlock_status - NodeBlock_slot)]
+    mov     x12, #NODE_BLOCK_WAITING
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    cmp     x10, xzr
+    b.eq    3f
+    ldr     x10, [x1, #16]
+    add     x0, x0, x10
+    add     x9, x9, #1
+    b       1b
+2:  mov     x9, #-1
+3:  str     x9, [x2]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_early
 
 /* Find the first row in a suffix with matching parent root and status. */
@@ -5792,7 +5780,40 @@ LOCAL_FUNCTION lantern_node_event
     FORK_CALL on_tick
     cbnz    x0, 9f
     ldr     x0, [sp, #(L + 40)]             /* the waiting blocks of the slots that began */
+    ldr     x9, [x20, #Store_genesis_time_ms]   /* the slot of the time before the tick, 0 before genesis */
+    subs    x9, x0, x9
+    csel    x9, xzr, x9, lo
+    LDQ     x10, x20, Store_config + CONFIG_SLOT_DURATION_MS
+    cbz     x10, 778f
+    udiv    x21, x9, x10
+    mov     x0, x20
+    NODE_CURRENT_SLOT (L + 48)
+    cmp     x0, x21
+    b.ls    778f                              /* no new slot */
+    mov     x9, #NodeBlock__mem
+    str     x9, [sp, #(L + 64)]
+    mov     x25, #0
+777:
+    ldp     x9, x10, [x19, #Node_blocks]
+    subs    x10, x10, x25
+    b.ls    778f
+    str     x10, [sp, #(L + 56)]
+    add     x0, x19, x9
+    mov     x11, #NodeBlock__mem
+    madd    x0, x25, x11, x0
+    add     x0, x0, #NodeBlock_slot
+    add     x1, sp, #(L + 48)
+    add     x2, sp, #(L + 72)
     bl      lantern_node_early
+    cbnz    x0, 778f
+    ldr     x0, [sp, #(L + 72)]
+    cmn     x0, #1
+    b.eq    778f
+    add     x0, x0, x25
+    add     x25, x0, #1
+    bl      lantern_node_try_import
+    b       777b
+778:
     mov     x0, #LANTERN_OK
 9:  LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 10: cmp     x9, #NODE_EV_BLOCK

@@ -203,6 +203,7 @@ import LanternModels.X86_64.lantern_node_db_appendImage
 import LanternModels.X86_64.lantern_node_db_envelopeImage
 import LanternModels.X86_64.lantern_node_db_envelope_putImage
 import LanternModels.X86_64.lantern_node_drop_peerImage
+import LanternModels.X86_64.lantern_node_earlyImage
 import LanternModels.X86_64.lantern_node_el_hashImage
 import LanternModels.X86_64.lantern_node_engine_consumeImage
 import LanternModels.X86_64.lantern_node_enr_pairImage
@@ -610,6 +611,7 @@ import LanternProofs.X86_64.NodeDbEnvelope.Row
 import LanternProofs.X86_64.NodeDbEnvelope.Steps
 import LanternProofs.X86_64.NodeDbEnvelope.Tag
 import LanternProofs.X86_64.NodeDbEnvelope.Word
+import LanternProofs.X86_64.NodeEarly
 import LanternProofs.X86_64.NodeElHash
 import LanternProofs.X86_64.NodeEngineConsume
 import LanternProofs.X86_64.NodeEngineConsume.Program
@@ -1229,6 +1231,7 @@ import LanternProofs.X86_64.lantern_node_db_append.Equal
 import LanternProofs.X86_64.lantern_node_db_envelope.Equal
 import LanternProofs.X86_64.lantern_node_db_envelope_put.Equal
 import LanternProofs.X86_64.lantern_node_drop_peer.Equal
+import LanternProofs.X86_64.lantern_node_early.Equal
 import LanternProofs.X86_64.lantern_node_el_hash.Equal
 import LanternProofs.X86_64.lantern_node_engine_consume.Equal
 import LanternProofs.X86_64.lantern_node_enr_pair.Equal

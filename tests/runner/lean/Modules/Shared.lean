@@ -221,6 +221,7 @@ import LanternReference.NodeDbAppend
 import LanternReference.NodeDbEnvelope
 import LanternReference.NodeDbEnvelopePut
 import LanternReference.NodeDropPeer
+import LanternReference.NodeEarly
 import LanternReference.NodeElHash
 import LanternReference.NodeEngineConsume
 import LanternReference.NodeEnrPair

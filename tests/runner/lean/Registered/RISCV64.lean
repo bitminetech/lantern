@@ -504,6 +504,8 @@ import Registered.RISCV64.lantern_node_db_envelope_put.Statement
 import Registered.RISCV64.lantern_node_db_envelope_put.Axioms
 import Registered.RISCV64.lantern_node_children.Statement
 import Registered.RISCV64.lantern_node_children.Axioms
+import Registered.RISCV64.lantern_node_early.Statement
+import Registered.RISCV64.lantern_node_early.Axioms
 import Registered.RISCV64.lantern_seen_init.Statement
 import Registered.RISCV64.lantern_seen_init.Axioms
 import Registered.RISCV64.lantern_db_init.Statement

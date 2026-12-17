@@ -3157,43 +3157,39 @@ LOCAL_FUNCTION lantern_node_engine_read
     LEAVE (160 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_engine_read
 
-/*
- * At a tick (node.md, NODE_EV_TICK): when the store's slot is after the slot of the time a0, the node's
- * time before the tick, the import of each waiting block whose slot is the store's slot or before
- * (phase0 fork-choice.md, on_block: a block of a later slot is delayed until it is in the past).
- * s3 index, s4 the store's slot.
- */
+/* Search the slot column for the first waiting block at or before the current slot. */
 LOCAL_FUNCTION lantern_node_early
-    ENTER (0 + NODE_CURRENT_SLOT_BYTES)
-    ld      t1, Store_genesis_time_ms(s2)   # the slot of the time before the tick, 0 before genesis
-    sub     t2, a0, t1
-    sltu    t0, a0, t1
-    addi    t0, t0, -1
-    and     t0, t2, t0
-    LDQ     t1, s2, Store_config + CONFIG_SLOT_DURATION_MS
-    beqz    t1, 9f
-    divu    s3, t0, t1
-    mv      a0, s2
-    NODE_CURRENT_SLOT (L + 0)
-    bgeu    s3, a0, 9f                      # no new slot
-    mv      s4, a0
-    li      s3, 0
-2:  ld      t0, (Node_blocks + 8)(s1)
-    bgeu    s3, t0, 9f
-    PART    t0, t1, s1, Node_blocks
-    li      t1, NodeBlock__mem
-    mul     t1, s3, t1
-    add     t0, t0, t1
-    ld      t1, NodeBlock_status(t0)
-    li      t2, NODE_BLOCK_WAITING
-    bne     t1, t2, 3f
-    ld      t1, NodeBlock_slot(t0)
-    bltu    s4, t1, 3f
-    mv      a0, s3
-    call    lantern_node_try_import
-3:  addi    s3, s3, 1
-    j       2b
-9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    li      t0, 0
+1:  ld      t1, 8(a1)
+    bltu    t0, t1, 2f
+    li      t0, -1
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    sltu    t1, t2, t1
+    ld      t2, (NodeBlock_status - NodeBlock_slot)(a0)
+    xori    t2, t2, NODE_BLOCK_WAITING
+    or      t1, t1, t2
+    bne     t1, zero, 3f
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+3:  ld      t1, 16(a1)
+    add     a0, a0, t1
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_node_early
 
 /* Find the first row in a suffix with matching parent root and status. */
@@ -5939,7 +5935,43 @@ LOCAL_FUNCTION lantern_node_event
     FORK_CALL on_tick
     bnez    a0, 9f
     ld      a0, (L + 40)(sp)                # the waiting blocks of the slots that began
+    ld      t1, Store_genesis_time_ms(s2)   # the slot of the time before the tick, 0 before genesis
+    sub     t2, a0, t1
+    sltu    t0, a0, t1
+    addi    t0, t0, -1
+    and     t0, t2, t0
+    LDQ     t1, s2, Store_config + CONFIG_SLOT_DURATION_MS
+    beqz    t1, 778f
+    divu    s3, t0, t1
+    mv      a0, s2
+    NODE_CURRENT_SLOT (L + 48)
+    bgeu    s3, a0, 778f                      # no new slot
+    li      t0, NodeBlock__mem
+    sd      t0, (L + 64)(sp)
+    li      s7, 0
+777:
+    ld      t0, (Node_blocks + 8)(s1)
+    bgeu    s7, t0, 778f
+    sub     t0, t0, s7
+    sd      t0, (L + 56)(sp)
+    ld      t0, Node_blocks(s1)
+    add     a0, s1, t0
+    li      t1, NodeBlock__mem
+    mul     t1, t1, s7
+    add     a0, a0, t1
+    addi    a0, a0, NodeBlock_slot
+    addi    a1, sp, (L + 48)
+    addi    a2, sp, (L + 72)
     call    lantern_node_early
+    bnez    a0, 778f
+    ld      a0, (L + 72)(sp)
+    li      t0, -1
+    beq     a0, t0, 778f
+    add     a0, a0, s7
+    addi    s7, a0, 1
+    call    lantern_node_try_import
+    j       777b
+778:
     li      a0, LANTERN_OK
 9:  LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 10: li      t1, NODE_EV_BLOCK

@@ -203,6 +203,7 @@ import LanternModels.RISCV64.lantern_node_db_appendImage
 import LanternModels.RISCV64.lantern_node_db_envelopeImage
 import LanternModels.RISCV64.lantern_node_db_envelope_putImage
 import LanternModels.RISCV64.lantern_node_drop_peerImage
+import LanternModels.RISCV64.lantern_node_earlyImage
 import LanternModels.RISCV64.lantern_node_el_hashImage
 import LanternModels.RISCV64.lantern_node_engine_consumeImage
 import LanternModels.RISCV64.lantern_node_enr_pairImage
@@ -723,6 +724,9 @@ import LanternProofs.RISCV64.NodeDbEnvelope.Row
 import LanternProofs.RISCV64.NodeDbEnvelope.Steps
 import LanternProofs.RISCV64.NodeDbEnvelope.Tag
 import LanternProofs.RISCV64.NodeDbEnvelope.Word
+import LanternProofs.RISCV64.NodeEarly
+import LanternProofs.RISCV64.NodeEarly.Program
+import LanternProofs.RISCV64.NodeEarly.Replay
 import LanternProofs.RISCV64.NodeElHash
 import LanternProofs.RISCV64.NodeElHash.Program
 import LanternProofs.RISCV64.NodeElHash.Replay
@@ -1658,6 +1662,7 @@ import LanternProofs.RISCV64.lantern_node_db_envelope_put.Replay
 import LanternProofs.RISCV64.lantern_node_drop_peer.Equal
 import LanternProofs.RISCV64.lantern_node_drop_peer.Program
 import LanternProofs.RISCV64.lantern_node_drop_peer.Replay
+import LanternProofs.RISCV64.lantern_node_early.Equal
 import LanternProofs.RISCV64.lantern_node_el_hash.Equal
 import LanternProofs.RISCV64.lantern_node_engine_consume.Equal
 import LanternProofs.RISCV64.lantern_node_enr_pair.Equal

@@ -504,6 +504,8 @@ import Registered.X86_64.lantern_node_db_envelope_put.Statement
 import Registered.X86_64.lantern_node_db_envelope_put.Axioms
 import Registered.X86_64.lantern_node_children.Statement
 import Registered.X86_64.lantern_node_children.Axioms
+import Registered.X86_64.lantern_node_early.Statement
+import Registered.X86_64.lantern_node_early.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement
