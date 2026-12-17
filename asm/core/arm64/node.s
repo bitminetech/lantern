@@ -1122,35 +1122,33 @@ LOCAL_FUNCTION lantern_node_pool_checks
 9:  UNFRAME (32 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_pool_checks
 
-/*
- * The NODE_EV_WORK_DONE x0 of a NODE_WORK_POOL_CHECK, of the entry at index target in
- * NODE_POOL_CHECKING with its bytes: LANTERN_VALID, it takes NODE_POOL_KEPT; else it goes.
- */
+/* Resolve a pool check against the selected entry. Only a live matching
+ * work may promote the state or request removal. */
+.if NODE_POOL_CHECKING != 2 || NODE_POOL_KEPT != 1
+    .error "pool state transition requires CHECKING 2 and KEPT 1"
+.endif
 LOCAL_FUNCTION lantern_node_pool_check_done
-    FRAME 0
-    ldr     x9, [x0, #NodeAction_target]
-    PART    x10, x11, x19, Node_pool
-    cmp     x9, x11
-    b.hs    9f
-    mov     x12, #NodePool__mem
-    madd    x10, x9, x12, x10
-    ldr     x12, [x10, #NodePool_topic]
-    cbz     x12, 9f
-    ldr     x12, [x10, #NodePool_state]
-    cmp     x12, #NODE_POOL_CHECKING
-    b.ne    9f
-    ldr     x12, [x10, #NodePool_data_id]
-    ldr     x13, [x0, #NodeAction_data]
-    cmp     x12, x13
-    b.ne    9f
-    ldr     x12, [x0, #NodeEvent_result]
-    cbnz    x12, 1f
-    mov     x12, #NODE_POOL_KEPT
-    str     x12, [x10, #NodePool_state]
-    b       9f
-1:  mov     x0, x10
-    bl      lantern_node_pool_drop
-9:  UNFRAME 0
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0, #NodeAction_data]
+    ldr     x10, [x1, #NodePool_data_id]
+    mov     x12, #1
+    cmp     x9, x10
+    csel    x12, x12, xzr, eq
+    ldr     x9, [x1, #NodePool_topic]
+    cmp     x9, #0
+    csel    x12, xzr, x12, eq
+    ldr     x11, [x1, #NodePool_state]
+    cmp     x11, #NODE_POOL_CHECKING
+    csel    x12, x12, xzr, eq
+    ldr     x9, [x0, #NodeEvent_result]
+    cmp     x9, #0
+    csel    x13, x12, xzr, eq
+    sub     x12, x12, x13
+    sub     x11, x11, x13
+    str     x11, [x1, #NodePool_state]
+    str     x12, [x2]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_node_pool_check_done
 
 /* x0 = the slot of the block of the store's finalized root, or 2^64 - 1 when the node keeps none. Uses x9-x15. */
@@ -6500,8 +6498,22 @@ LOCAL_FUNCTION lantern_node_event
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 706: cmp    x9, #NODE_WORK_POOL_CHECK          /* POOL_CHECK: the entry stays, or goes */
     b.ne    707f
+    ldr     x9, [x21, #NodeAction_target]
+    PART    x10, x11, x19, Node_pool
+    cmp     x9, x11
+    b.hs    7061f
+    mov     x12, #NodePool__mem
+    madd    x22, x9, x12, x10
     mov     x0, x21
+    mov     x1, x22
+    add     x2, sp, #(L + 48)
     bl      lantern_node_pool_check_done
+    cbnz    x0, 7061f
+    ldr     x9, [sp, #(L + 48)]
+    cbz     x9, 7061f
+    mov     x0, x22
+    bl      lantern_node_pool_drop
+7061:
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 707: cmp    x9, #NODE_WORK_PRODUCE_CHECK       /* the works of block production: their entry goes on */
     ccmp    x9, #NODE_WORK_PRODUCE_FOLD, #4, ne

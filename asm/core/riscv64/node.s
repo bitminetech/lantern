@@ -1179,34 +1179,36 @@ LOCAL_FUNCTION lantern_node_pool_checks
 9:  UNFRAME (32 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_pool_checks
 
-/*
- * The NODE_EV_WORK_DONE a0 of a NODE_WORK_POOL_CHECK, of the entry at index target in
- * NODE_POOL_CHECKING with its bytes: LANTERN_VALID, it takes NODE_POOL_KEPT; else it goes.
- */
+/* Resolve a pool check against the selected entry. Only a live matching
+ * work may promote the state or request removal. */
+.if NODE_POOL_CHECKING != 2 || NODE_POOL_KEPT != 1
+    .error "pool state transition requires CHECKING 2 and KEPT 1"
+.endif
 LOCAL_FUNCTION lantern_node_pool_check_done
-    FRAME 0
-    ld      t2, NodeAction_target(a0)
-    PART    t0, t1, s1, Node_pool
-    bgeu    t2, t1, 9f
-    li      t1, NodePool__mem
-    mul     t2, t2, t1
-    add     t0, t0, t2
-    ld      t1, NodePool_topic(t0)
-    beqz    t1, 9f
-    ld      t1, NodePool_state(t0)
-    li      t2, NODE_POOL_CHECKING
-    bne     t1, t2, 9f
-    ld      t1, NodePool_data_id(t0)
-    ld      t2, NodeAction_data(a0)
-    bne     t1, t2, 9f
-    ld      t1, NodeEvent_result(a0)
-    bnez    t1, 1f
-    li      t1, NODE_POOL_KEPT
-    sd      t1, NodePool_state(t0)
-    j       9f
-1:  mv      a0, t0
-    call    lantern_node_pool_drop
-9:  UNFRAME 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, NodeAction_data(a0)
+    ld      t1, NodePool_data_id(a1)
+    sub     t1, t1, t0
+    sltiu   t1, t1, 1
+    ld      t0, NodePool_topic(a1)
+    sltu    t0, zero, t0
+    and     t1, t1, t0
+    ld      t2, NodePool_state(a1)
+    addi    t0, t2, -NODE_POOL_CHECKING
+    sltiu   t0, t0, 1
+    and     t1, t1, t0
+    ld      t0, NodeEvent_result(a0)
+    sltiu   t0, t0, 1
+    and     t0, t1, t0
+    sub     t1, t1, t0
+    sub     t2, t2, t0
+    sd      t2, NodePool_state(a1)
+    sd      t1, 0(a2)
+    li      a0, LANTERN_OK
+    ret
+    .option pop
 END_FUNCTION lantern_node_pool_check_done
 
 /* a0 = the slot of the block of the store's finalized root, or 2^64 - 1 when the node keeps none. Uses t0-t2, a6, a7. */
@@ -6613,8 +6615,22 @@ LOCAL_FUNCTION lantern_node_event
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 706: li     t2, NODE_WORK_POOL_CHECK        # POOL_CHECK: the entry stays, or goes
     bne     t0, t2, 707f
+    ld      t2, NodeAction_target(s3)
+    PART    t0, t1, s1, Node_pool
+    bgeu    t2, t1, 7061f
+    li      t1, NodePool__mem
+    mul     t2, t2, t1
+    add     s4, t0, t2
     mv      a0, s3
+    mv      a1, s4
+    addi    a2, sp, L + 48
     call    lantern_node_pool_check_done
+    bnez    a0, 7061f
+    ld      t0, (L + 48)(sp)
+    beqz    t0, 7061f
+    mv      a0, s4
+    call    lantern_node_pool_drop
+7061:
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 707: li     t2, NODE_WORK_PRODUCE_CHECK     # the works of block production: their entry goes on
     beq     t0, t2, 708f

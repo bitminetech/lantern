@@ -8391,6 +8391,42 @@
           ]
         }
       },
+      "lantern_node_pool_check_done": {
+        "contract": "Lantern.Reference.NodePoolCheckDone",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_node_pool_check_done.equal",
+          "step_bound": "Lantern.X86_64.lantern_node_pool_check_done.stepBound",
+          "machine": "Lantern.X86_64.lantern_node_pool_check_done.machine",
+          "public_trace": "Lantern.X86_64.lantern_node_pool_check_done.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_node_pool_check_done.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_node_pool_check_done.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_node_pool_check_done.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_node_pool_check_done.equal",
+          "step_bound": "Lantern.ARM64.lantern_node_pool_check_done.stepBound",
+          "machine": "Lantern.ARM64.lantern_node_pool_check_done.machine",
+          "public_trace": "Lantern.ARM64.lantern_node_pool_check_done.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_node_pool_check_done.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_node_pool_check_done.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_node_pool_check_done.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_node_pool_check_done.equal",
+          "step_bound": "Lantern.RISCV64.lantern_node_pool_check_done.stepBound",
+          "machine": "Lantern.RISCV64.lantern_node_pool_check_done.machine",
+          "public_trace": "Lantern.RISCV64.lantern_node_pool_check_done.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_node_pool_check_done.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_node_pool_check_done.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_node_pool_check_done.Equal"
+          ]
+        }
+      },
       "lantern_seen_init": {
         "contract": "Lantern.Reference.SeenInit",
         "x86_64": {

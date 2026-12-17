@@ -7322,6 +7322,8 @@ lantern_node_event(event)
 
 ### Function does
 
+- On POOL_CHECK completion, ignore an out-of-range target. Otherwise pass the event and selected entry to [lantern_node_pool_check_done](#function-lantern_node_pool_check_done). Check status and call [lantern_node_pool_drop](#function-lantern_node_pool_drop) for a nonzero removal flag.
+
 - On GOSSIP completion, pass the proposer state ID and cache to [lantern_node_gossip_state_done](#function-lantern_node_gossip_state_done). Check status and queue a STATE_FREE for a nonzero result.
 
 - Pass the column from the event or the pending blob entry. Check [lantern_node_sampled](#function-lantern_node_sampled) status before testing the output flag.
@@ -10193,40 +10195,58 @@ lantern_node_pool_add(topic, bytes, length, fork, slot, index, member, root) -> 
 
 ## Function `lantern_node_pool_check_done`
 
-Ends a POOL_CHECK work.
+Apply a POOL_CHECK completion to the selected pool entry.
 
 ### Signature
 
 ```
-lantern_node_pool_check_done(event)
+lantern_node_pool_check_done(event, rows, drop) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `event` | input | `NodeEvent` of kind `NODE_EV_WORK_DONE` |
+| `event` | input | pointer to an 80-byte NodeEvent with the completed work |
+| `rows` | state | pointer to the selected NodePool entry's first 24 bytes |
+| `drop` | output | pointer to a u64 removal flag |
+
+### Returns
+
+- `LANTERN_OK` on all inputs meeting the safety conditions.
+
+### Caller must
+
+- Check the event target against the pool length before selecting the entry.
+- Establish independent 80, 24 and 8 byte extents, aligned to 8 bytes and disjoint, with no address wrap. Keep the input stable and readable, the entry readable and exclusively owned, and its state word and the output writable. Keep writes separate from code and the return address. All fields are public.
+- Check status before reading the flag and remove the selected entry if the flag is one.
 
 ### Function does
 
-- The pool entry at index `target` in `NODE_POOL_CHECKING`: for `LANTERN_VALID` it takes `NODE_POOL_KEPT`; else it goes.
+- Treat the completion as current only if the topic is nonzero, the state is `NODE_POOL_CHECKING` and the stored BufferId equals the work's data ID.
+- Set a current entry to `NODE_POOL_KEPT` for a zero result. Set `drop` to one only for a current entry with a nonzero result. Otherwise write zero to `drop`.
+- Write back the original state on rejection or a stale completion. Preserve all other entry bytes.
 
 ### Function never
 
-- Makes an OS call.
+- Dereferences the BufferId, retains a pointer, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 22 modeled instructions on x86-64, 20 on ARM64 and 20 on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_pool_check_done`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `event`.
+- Argument order: `event`, `rows`, `drop`.
+
+### Reference
+
+- [ETHLIB decoding and pool completion decision](../../lean/Reference/LanternReference/NodePoolCheckDone.lean), [guarded vectors](../../tests/generator/node_pool_check_done.py) and [linked caller checks](../../tests/runner/check_node_pool_check_done_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_pool_check_done/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_pool_check_done/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_pool_check_done/Statement.lean).
 
 ## Function `lantern_node_pool_checks`
 

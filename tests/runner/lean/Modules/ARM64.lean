@@ -229,6 +229,7 @@ import LanternModels.ARM64.lantern_node_payload_retryImage
 import LanternModels.ARM64.lantern_node_peer_roomImage
 import LanternModels.ARM64.lantern_node_peer_servesImage
 import LanternModels.ARM64.lantern_node_pendingImage
+import LanternModels.ARM64.lantern_node_pool_check_doneImage
 import LanternModels.ARM64.lantern_node_pow_blockImage
 import LanternModels.ARM64.lantern_node_proposer_lookaheadImage
 import LanternModels.ARM64.lantern_node_protocolImage
@@ -1192,6 +1193,7 @@ import LanternProofs.ARM64.lantern_node_pending.Placement
 import LanternProofs.ARM64.lantern_node_pending.Points
 import LanternProofs.ARM64.lantern_node_pending.Route
 import LanternProofs.ARM64.lantern_node_pending.Values
+import LanternProofs.ARM64.lantern_node_pool_check_done.Equal
 import LanternProofs.ARM64.lantern_node_pow_block.Equal
 import LanternProofs.ARM64.lantern_node_proposer_lookahead.Equal
 import LanternProofs.ARM64.lantern_node_protocol.Early

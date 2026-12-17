@@ -251,6 +251,7 @@ import LanternReference.NodePeerRoom
 import LanternReference.NodePeerServes
 import LanternReference.NodePending
 import LanternReference.NodePendingWitness
+import LanternReference.NodePoolCheckDone
 import LanternReference.NodePowBlock
 import LanternReference.NodeProposerLookahead
 import LanternReference.NodeProtocol

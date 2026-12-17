@@ -472,6 +472,8 @@ import Registered.RISCV64.lantern_node_attnets_set.Statement
 import Registered.RISCV64.lantern_node_attnets_set.Axioms
 import Registered.RISCV64.lantern_node_gossip_state_done.Statement
 import Registered.RISCV64.lantern_node_gossip_state_done.Axioms
+import Registered.RISCV64.lantern_node_pool_check_done.Statement
+import Registered.RISCV64.lantern_node_pool_check_done.Axioms
 import Registered.RISCV64.lantern_seen_init.Statement
 import Registered.RISCV64.lantern_seen_init.Axioms
 import Registered.RISCV64.lantern_db_init.Statement

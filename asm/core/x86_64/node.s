@@ -1117,32 +1117,35 @@ LOCAL_FUNCTION lantern_node_pool_checks
 9:  UNFRAME (32 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_pool_checks
 
-/*
- * The NODE_EV_WORK_DONE rdi of a NODE_WORK_POOL_CHECK, of the entry at index target in
- * NODE_POOL_CHECKING with its bytes: LANTERN_VALID, it takes NODE_POOL_KEPT; else it goes.
- */
+/* Resolve a pool check against the selected entry. Only a live matching
+ * work may promote the state or request removal. */
+.if NODE_POOL_CHECKING != 2 || NODE_POOL_KEPT != 1
+    .error "pool state transition requires CHECKING 2 and KEPT 1"
+.endif
 LOCAL_FUNCTION lantern_node_pool_check_done
-    FRAME 0
-    mov     NodeAction_target(%rdi), %rcx
-    PART    %rax, %r10, %rbx, Node_pool
-    cmp     %r10, %rcx
-    jae     9f
-    imul    $NodePool__mem, %rcx, %rcx
-    add     %rcx, %rax
-    cmpq    $0, NodePool_topic(%rax)
-    je      9f
-    cmpq    $NODE_POOL_CHECKING, NodePool_state(%rax)
-    jne     9f
-    mov     NodePool_data_id(%rax), %rcx
-    cmp     NodeAction_data(%rdi), %rcx
-    jne     9f
-    cmpq    $0, NodeEvent_result(%rdi)
-    jne     1f
-    movq    $NODE_POOL_KEPT, NodePool_state(%rax)
-    jmp     9f
-1:  mov     %rax, %rdi
-    call    lantern_node_pool_drop
-9:  UNFRAME 0
+    UNWIND_END_PROLOGUE
+    mov     NodeAction_data(%rdi), %rax
+    mov     NodePool_data_id(%rsi), %rcx
+    mov     $1, %r9d
+    xor     %r10d, %r10d
+    cmp     %rcx, %rax
+    cmovne  %r10, %r9
+    mov     NodePool_topic(%rsi), %rax
+    test    %rax, %rax
+    cmove   %r10, %r9
+    mov     NodePool_state(%rsi), %rcx
+    cmp     $NODE_POOL_CHECKING, %rcx
+    cmovne  %r10, %r9
+    mov     NodeEvent_result(%rdi), %rax
+    mov     %r9, %r8
+    test    %rax, %rax
+    cmovne  %r10, %r9
+    sub     %r9, %r8
+    sub     %r9, %rcx
+    mov     %rcx, NodePool_state(%rsi)
+    mov     %r8, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_pool_check_done
 
 /* rax = the slot of the block of the store's finalized root, or 2^64 - 1 when the node keeps none. Uses rcx, rdx, r11, xmm0-xmm2. */
@@ -6468,8 +6471,23 @@ LOCAL_FUNCTION lantern_node_event
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 706: cmp    $NODE_WORK_POOL_CHECK, %rax     # POOL_CHECK: the entry stays, or goes
     jne     707f
+    mov     NodeAction_target(%r12), %rcx
+    PART    %rax, %r10, %rbx, Node_pool
+    cmp     %r10, %rcx
+    jae     7061f
+    imul    $NodePool__mem, %rcx, %rcx
+    lea     (%rax,%rcx), %r13
     mov     %r12, %rdi
+    mov     %r13, %rsi
+    lea     (L + 48)(%rsp), %rdx
     call    lantern_node_pool_check_done
+    test    %rax, %rax
+    jnz     7061f
+    cmpq    $0, (L + 48)(%rsp)
+    je      7061f
+    mov     %r13, %rdi
+    call    lantern_node_pool_drop
+7061:
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 707: cmp    $NODE_WORK_PRODUCE_CHECK, %rax  # the works of block production: their entry goes on
     je      708f
