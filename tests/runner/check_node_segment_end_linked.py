@@ -42,6 +42,10 @@ def image(target, preset, name):
 def wrapper(raw, name, isa, leaf):
     shape = {"arm64": slot.arm_wrapper, "x86_64": slot.x86_wrapper, "riscv64": slot.rv_wrapper}[isa]
     prologue, frame, _, _, _ = shape(raw, name)
+    # Backfill reuses the last part of its 112 local bytes for a fork
+    # lookup after the append loop. Recover the original frame boundary.
+    if name == "lantern_node_backfill_link":
+        frame += slot.NODE_FORK_LOCALS[isa]
     ac.require(frame == {"x86_64": 96, "arm64": 160, "riscv64": 64}[isa],
                f"{name}: unexpected caller frame {frame}")
     local = {"x86_64": 32, "arm64": 96, "riscv64": 0}[isa]

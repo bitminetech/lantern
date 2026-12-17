@@ -4841,6 +4841,7 @@ lantern_node_backfill_ask()
 ### Function does
 
 - With `NODE_FLAG_DB`, after the sync's requests: a request of the slots below `backfill_next` to a peer from `backfill_peer` on, when no request is open or unweighed, from `backfill_ms` on, while `backfill_next` is above the target and the streams part has room for three entries (node.md).
+- When choosing the lower bound of a request, read the store slot and select the corresponding fork. Obtain its [minimum block lookback](networking.md#function-lantern_compute_min_epochs_for_block_requests), using the maximum u64 value on overflow. Pass the slot and lookback to [lantern_node_serve_slot](#function-lantern_node_serve_slot). Use slot zero if the slot read or conversion fails.
 
 ### Function never
 
@@ -4873,6 +4874,7 @@ lantern_node_backfill_link()
 - With `NODE_FLAG_DB`: while a block in `NODE_BLOCK_BACKFILL` has the root `backfill_root` and a slot below `backfill_slot`, its record goes at the end of the segment of its slot with a DB_APPEND; `backfill_slot` and `backfill_root` follow, and the entry is free (node.md).
 - Then, with no backfill stream and no block in `NODE_BLOCK_BF_CHECKING`, the blocks left in `NODE_BLOCK_BACKFILL` go, and the last request is weighed.
 - In both loops retire the prefix with [lantern_node_free_block](#function-lantern_node_free_block), then detach the descriptor with [lantern_node_free_envelope](#function-lantern_node_free_envelope). Check each status before reading its output. Pass each nonzero ID to lantern_node_ids for BYTES_FREE before reusing the output word.
+- When weighing an empty range, read the store slot and select the corresponding fork. Obtain its [minimum block lookback](networking.md#function-lantern_compute_min_epochs_for_block_requests), using the maximum u64 value on overflow. Pass the slot and lookback to [lantern_node_serve_slot](#function-lantern_node_serve_slot). Use slot zero if the slot read or conversion fails.
 
 ### Function never
 
@@ -4880,7 +4882,7 @@ lantern_node_backfill_link()
 
 ### Limits
 
-- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
 
 ### ABI
 
@@ -11150,6 +11152,7 @@ lantern_node_request(entry)
 - Builds the request-limit record in its existing stack workspace at each of the three block and two blob limit calls. It obtains the store slot and fork first, copies the stream stride and any needed blob limits, and reads the result from a separate word.
 - At both envelope lookups, passes the database address and separate slot and result words in the existing stack workspace. Reads the record reference from the result word.
 - Leaves the size of the scratch as it came.
+- When serving blocks by root, read the store slot and select the corresponding fork. Obtain its [minimum block lookback](networking.md#function-lantern_compute_min_epochs_for_block_requests), using the maximum u64 value on overflow. Pass the slot and lookback to [lantern_node_serve_slot](#function-lantern_node_serve_slot). Use slot zero if the slot read or conversion fails.
 
 ### Function never
 
@@ -11643,33 +11646,55 @@ lantern_node_serve() -> flag
 
 ## Function `lantern_node_serve_slot`
 
-The first slot a node must serve blocks of.
+Compute the first block slot a node must serve.
 
 ### Signature
 
 ```
-lantern_node_serve_slot() -> slot
+lantern_node_serve_slot(slot, epochs, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `slot` | input | pointer to the u64 store slot |
+| `epochs` | input | pointer to the u64 retention period in epochs |
+| `out` | output | pointer to the first retained u64 slot |
+
+### Returns
+
+- `LANTERN_OK` on every admitted call.
+
+### Caller must
+
+- Supply three 8-byte aligned, nonwrapping words. Keep the two public inputs stable and readable. Give the function exclusive access to the public output, separate from both inputs, code and return storage.
+- Supply the lookback for the active fork and use the build preset of the store. Check status before reading the output.
 
 ### Function does
 
-- Returns max(0, the store's epoch - compute_min_epochs_for_block_requests) * `SLOTS_PER_EPOCH`.
+- Compute the current epoch with ETHLIB's `computeEpochAtSlot`. Subtract the lookback, clamping at zero, and write the result of `computeStartSlotAtEpoch`. The result cannot exceed the input slot.
 
 ### Function never
 
-- Makes an OS call.
+- Reads prior output, retains pointers, accesses a store or config, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Nine instructions on x86-64 and ARM64, eleven on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_serve_slot`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `slot`, `epochs`, `out`.
+
+### Reference
+
+- [ETHLIB slot calculation and representability proof](../../lean/Reference/LanternReference/NodeServeSlot.lean), [boundary vectors](../../tests/generator/node_serve_slot.py) and [linked dispatch and callers](../../tests/runner/check_node_serve_slot_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_serve_slot/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_serve_slot/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_serve_slot/Statement.lean).
 
 ## Function `lantern_node_serving`
 

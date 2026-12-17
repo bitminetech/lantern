@@ -4090,6 +4090,32 @@ END_FUNCTION lantern_node_free_envelope
 984:
 .endm
 
+/* Reuse the slot wrapper's dead save words for the lookback and result.
+ * On an unrepresentable lookback serve from genesis. */
+.macro NODE_SERVE_SLOT off
+    mv      a0, s2
+    NODE_CURRENT_SLOT \off
+    addi    a1, s1, Node_config
+    NODE_FORK (\off + NODE_CURRENT_SLOT_BYTES)
+    mv      t6, a0
+    addi    a0, s1, Node_config
+    addi    a1, sp, (\off + 8)
+    FORK_CALL compute_min_epochs_for_block_requests
+    beqz    a0, 993f
+    li      t0, -1
+    sd      t0, (\off + 8)(sp)
+993:
+    addi    a0, sp, \off
+    addi    a1, sp, (\off + 8)
+    addi    a2, sp, (\off + 16)
+    call    lantern_node_serve_slot
+    bnez    a0, 994f
+    ld      a0, (\off + 16)(sp)
+    j       995f
+994: li     a0, 0
+995:
+.endm
+
 LOCAL_FUNCTION lantern_node_backfill_link
     ENTER 112
     ld      t0, Node_flags(s1)
@@ -4228,7 +4254,7 @@ LOCAL_FUNCTION lantern_node_backfill_link
     j       29f
 27: ld      t0, Node_backfill_got(s1)
     bnez    t0, 28f
-    call    lantern_node_serve_slot                 # no block in the range: the range below
+    NODE_SERVE_SLOT (L + 32)    # no block in the range: the range below
     ld      t0, Node_backfill_start(s1)
     bleu    t0, a0, 28f
     sd      t0, Node_backfill_next(s1)
@@ -4284,7 +4310,7 @@ LOCAL_FUNCTION lantern_node_backfill_ask
     divu    t2, t2, t3
     addi    t1, t1, 3
     bgtu    t1, t2, 99f
-    call    lantern_node_serve_slot                 # the target
+    NODE_SERVE_SLOT (L + 64)    # the target
     mv      s7, a0
     ld      t0, Node_backfill_next(s1)
     bleu    t0, s7, 99f
@@ -7231,32 +7257,35 @@ LOCAL_FUNCTION lantern_node_respond
     LEAVE 64
 END_FUNCTION lantern_node_respond
 
-/*
- * a0 = the first slot of the epochs a node must serve blocks of: max(0, the store's epoch -
- * compute_min_epochs_for_block_requests) * SLOTS_PER_EPOCH. Apart from lantern_node_request, as FORK_CALL
- * takes the labels 81 to 89. s3 the epoch. Locals: L the epochs.
- */
+/* First retained block slot from a store slot and an epoch lookback. */
 LOCAL_FUNCTION lantern_node_serve_slot
-    ENTER (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
-    mv      a0, s2
-    NODE_CURRENT_SLOT (L + 16)
-    li      t0, SLOTS_PER_EPOCH
-    divu    s3, a0, t0
-    addi    a1, s1, Node_config
-    NODE_FORK (L + (16 + NODE_CURRENT_SLOT_BYTES))
-    mv      t6, a0
-    li      t0, -1                          # no sum: every epoch
-    sd      t0, L(sp)
-    addi    a0, s1, Node_config
-    addi    a1, sp, L
-    FORK_CALL compute_min_epochs_for_block_requests
-    ld      t0, L(sp)
-    sub     t1, s3, t0
-    bgeu    s3, t0, 1f
-    li      t1, 0
-1:  li      t0, SLOTS_PER_EPOCH
-    mul     a0, t1, t0
-    LEAVE (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 0(a1)
+.if SLOTS_PER_EPOCH == 32
+    srli    t0, t0, 5
+.elseif SLOTS_PER_EPOCH == 8
+    srli    t0, t0, 3
+.else
+.error "unsupported block serving preset"
+.endif
+    sltu    t3, t0, t1
+    sub     t0, t0, t1
+    addi    t3, t3, -1
+    and     t0, t0, t3
+.if SLOTS_PER_EPOCH == 32
+    slli    t0, t0, 5
+.elseif SLOTS_PER_EPOCH == 8
+    slli    t0, t0, 3
+.else
+.error "unsupported block serving preset"
+.endif
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
 END_FUNCTION lantern_node_serve_slot
 
 /*
@@ -7475,9 +7504,9 @@ LOCAL_FUNCTION lantern_node_request
     li      t0, REQRESP_BLOB_SIDECARS_BY_ROOT
     beq     s4, t0, 175f
     li      t0, REQRESP_DATA_COLUMN_SIDECARS_BY_RANGE
-    beq     s4, t0, 83f
+    beq     s4, t0, 6083f
     li      t0, REQRESP_DATA_COLUMN_SIDECARS_BY_ROOT
-    beq     s4, t0, 86f
+    beq     s4, t0, 6086f
     li      t0, REQRESP_BEACON_BLOCKS_BY_HEAD
     beq     s4, t0, 94f
     li      t0, REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_RANGE
@@ -7840,7 +7869,7 @@ LOCAL_FUNCTION lantern_node_request
     ld      t0, (L + 184)(sp)
     bgeu    a0, t0, 941f
     sd      a0, (L + 184)(sp)
-941: call   lantern_node_serve_slot                 # the first slot of the epochs the node serves: L+176
+941: NODE_SERVE_SLOT (L + 208)    # the first slot of the epochs the node serves: L+176
     sd      a0, (L + 176)(sp)
     li      s8, 0
     mv      a0, s9
@@ -8007,7 +8036,7 @@ LOCAL_FUNCTION lantern_node_request
     sd      t1, NodeStream_request(t2)
     addi    s8, s8, 1
     j       590b
-83: lwu     t0, 16(s9)                      # DataColumnSidecarsByRange: the offset 20, then the columns
+6083: lwu     t0, 16(s9)                      # DataColumnSidecarsByRange: the offset 20, then the columns
     li      t1, 20
     bne     t0, t1, 90f
     sd      zero, (L + 80)(sp)              # the columns asked, then of those the ones sampled
@@ -8147,7 +8176,7 @@ LOCAL_FUNCTION lantern_node_request
     sd      t1, NodeStream_request(t2)
     addi    s8, s8, 1
     j       851b
-86: beqz    s7, 78b                         # DataColumnSidecarsByRoot: the identifiers' offsets, then each
+6086: beqz    s7, 78b                         # DataColumnSidecarsByRoot: the identifiers' offsets, then each
     lwu     t0, 0(s9)
     andi    t1, t0, 3
     bnez    t1, 90f

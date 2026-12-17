@@ -276,6 +276,7 @@ import LanternReference.NodeRequestLimit
 import LanternReference.NodeRewardEntry
 import LanternReference.NodeSegEnd
 import LanternReference.NodeSegmentEnd
+import LanternReference.NodeServeSlot
 import LanternReference.NodeServing
 import LanternReference.NodeSideEnd
 import LanternReference.NodeSize
