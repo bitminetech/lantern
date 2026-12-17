@@ -538,6 +538,8 @@ import Registered.X86_64.lantern_node_envelope_event.Statement
 import Registered.X86_64.lantern_node_envelope_event.Axioms
 import Registered.X86_64.lantern_node_envelope_response.Statement
 import Registered.X86_64.lantern_node_envelope_response.Axioms
+import Registered.X86_64.lantern_node_envelope_gossip.Statement
+import Registered.X86_64.lantern_node_envelope_gossip.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

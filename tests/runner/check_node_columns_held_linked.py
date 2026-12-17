@@ -18,7 +18,7 @@ from check_sha256_short_linked import symbol_addresses
 LOOKUP = "lantern_node_columns_held"
 # Bytes of SP allocation on x86/Arm, RISC-V stack adjustment and RA save.
 LAYOUT = {
-    "lantern_node_envelope_gossip": (72, 112, "597106e8"),
+    "lantern_node_event": (152, 224, "157106e1"),
     "lantern_node_lacks_sidecars": (104, 176, "717186e8"),
     "lantern_node_blob_added": (40, 48, "797106f0"),
     "lantern_node_sidecar_retry": (120, 192, "317186f0"),

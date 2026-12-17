@@ -1853,50 +1853,32 @@ LOCAL_FUNCTION lantern_node_envelope_event
     ret
 END_FUNCTION lantern_node_envelope_event
 
-/*
- * rax = 1 when the envelope bytes rsi (rdx bytes) of a valid execution_payload message join the
- * entry of the root at rdi: an imported block with no envelope; else 0 (node.md). data_available
- * 1 when the bid has no commitment or the node holds every sampled column of the root, then
- * lantern_node_envelope_go; else NODE_ENVELOPE_BLOBS. r12 the index, r13 the entry. Locals: L the
- * bytes, L+8 their length, L+16 the root.
- */
+/* A validated gossip envelope can join an imported block with an
+ * empty envelope slot. Missing columns defer the new envelope. */
 LOCAL_FUNCTION lantern_node_envelope_gossip
-    ENTER 32
-    mov     %rsi, L(%rsp)
-    mov     %rdx, (L + 8)(%rsp)
-    mov     %rdi, (L + 16)(%rsp)
-    call    lantern_node_find_block
-    cmp     $-1, %rax
-    je      8f
-    mov     %rax, %r12
-    mov     %rdx, %r13
-    cmpq    $0, NodeBlock_envelope_status(%r13)
-    jne     8f
-    cmpq    $NODE_BLOCK_IMPORTED, NodeBlock_status(%r13)
-    jne     8f
-    mov     L(%rsp), %rax
-    mov     %rax, NodeBlock_envelope_id(%r13)
-    mov     (L + 8)(%rsp), %rax
-    mov     %rax, NodeBlock_envelope_length(%r13)
-    mov     Node_time_ms(%rbx), %rax        # when it joined (producePayloadAttestationData)
-    mov     %rax, NodeBlock_envelope_ms(%r13)
-    movq    $NODE_ENVELOPE_WAITING, NodeBlock_envelope_status(%r13)
-    movq    $1, NodeBlock_data_available(%r13)
-    cmpq    $0, NodeBlock_blobs(%r13)
-    je      1f
-    mov     (L + 16)(%rsp), %rdi
-    NODE_COLUMNS_LOOKUP L, 1
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    xor     %r8d, %r8d
+    mov     $NODE_ENVELOPE_WAITING, %r9d
+    cmp     $NODE_BLOCK_IMPORTED, %rax
+    cmovne  %r8, %r9
+    mov     8(%rdi), %rcx
+    test    %rcx, %rcx
+    cmovne  %r8, %r9
+    mov     16(%rdi), %rax
+    mov     24(%rdi), %rcx
     test    %rax, %rax
-    jnz     1f
-    movq    $0, NodeBlock_data_available(%r13)
-    movq    $NODE_ENVELOPE_BLOBS, NodeBlock_envelope_status(%r13)
-    jmp     2f
-1:  mov     %r12, %rdi
-    call    lantern_node_envelope_go
-2:  mov     $1, %eax
-    LEAVE 32
-8:  xor     %eax, %eax
-    LEAVE 32
+    cmove   %r9, %rcx
+    mov     $NODE_ENVELOPE_BLOBS, %eax
+    test    %r9, %r9
+    cmove   %r8, %rax
+    test    %rcx, %rcx
+    cmove   %rax, %r9
+    cmovne  %r9, %rcx
+    mov     %r9, (%rsi)
+    mov     %rcx, 8(%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_envelope_gossip
 
 /*
@@ -6561,12 +6543,46 @@ LOCAL_FUNCTION lantern_node_event
 642: cmpq   $GOSSIP_EXECUTION_PAYLOAD, NodeMessage_topic(%r13)  # a valid envelope: to its block's entry
     jne     644f
     lea     NodeEvent_root(%r12), %rdi
-    mov     NodeAction_data(%r12), %rsi
-    mov     NodeMessage_length(%r13), %rdx
+    call    lantern_node_find_block
+    cmp     $-1, %rax
+    je      65f
+    mov     %rax, (L + 48)(%rsp)
+    mov     %rdx, (L + 56)(%rsp)
+    mov     NodeBlock_blobs(%rdx), %rax
+    mov     %rax, (L + 16)(%rsp)
+    test    %rax, %rax
+    je      974f
+    lea     NodeEvent_root(%r12), %rdi
+    NODE_COLUMNS_LOOKUP L, 1
+974: mov    %rax, (L + 24)(%rsp)
+    mov     (L + 56)(%rsp), %rdx
+    mov     NodeBlock_status(%rdx), %rax
+    mov     %rax, L(%rsp)
+    mov     NodeBlock_envelope_status(%rdx), %rax
+    mov     %rax, (L + 8)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 32)(%rsp), %rsi
     call    lantern_node_envelope_gossip
     test    %rax, %rax
-    jz      65f
-    mov     %r13, %rdi
+    jne     65f
+    cmpq    $0, (L + 32)(%rsp)
+    je      65f
+    mov     (L + 56)(%rsp), %rdx
+    mov     NodeAction_data(%r12), %rax
+    mov     %rax, NodeBlock_envelope_id(%rdx)
+    mov     NodeMessage_length(%r13), %rax
+    mov     %rax, NodeBlock_envelope_length(%rdx)
+    mov     Node_time_ms(%rbx), %rax
+    mov     %rax, NodeBlock_envelope_ms(%rdx)
+    mov     (L + 32)(%rsp), %rax
+    mov     %rax, NodeBlock_envelope_status(%rdx)
+    mov     (L + 40)(%rsp), %rax
+    mov     %rax, NodeBlock_data_available(%rdx)
+    test    %rax, %rax
+    je      975f
+    mov     (L + 48)(%rsp), %rdi
+    call    lantern_node_envelope_go
+975: mov    %r13, %rdi
     call    lantern_node_drop_message
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 644: cmpq   $GOSSIP_BLOB_SIDECAR, NodeMessage_topic(%r13)  # a new valid sidecar keeps the bytes

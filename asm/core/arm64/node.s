@@ -1840,51 +1840,31 @@ LOCAL_FUNCTION lantern_node_envelope_event
     ret
 END_FUNCTION lantern_node_envelope_event
 
-/*
- * x0 = 1 when the envelope bytes x1 (x2 bytes) of a valid execution_payload message join the
- * entry of the root at x0: an imported block with no envelope; else 0 (node.md). data_available
- * 1 when the bid has no commitment or the node holds every sampled column of the root, then
- * lantern_node_envelope_go; else NODE_ENVELOPE_BLOBS. x21 the index, x22 the entry, x25 the
- * bytes, x26 their length, x27 the root.
- */
+/* A validated gossip envelope can join an imported block with an
+ * empty envelope slot. Missing columns defer the new envelope. */
 LOCAL_FUNCTION lantern_node_envelope_gossip
-    ENTER 16
-    mov     x25, x1
-    mov     x26, x2
-    mov     x27, x0
-    bl      lantern_node_find_block
-    cmn     x0, #1
-    b.eq    8f
-    mov     x21, x0
-    mov     x22, x1
-    ldr     x9, [x22, #NodeBlock_envelope_status]
-    cbnz    x9, 8f
-    ldr     x9, [x22, #NodeBlock_status]
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x12, [x0, #8]
+    ldr     x11, [x0, #16]
+    ldr     x10, [x0, #24]
     cmp     x9, #NODE_BLOCK_IMPORTED
-    b.ne    8f
-    str     x25, [x22, #NodeBlock_envelope_id]
-    str     x26, [x22, #NodeBlock_envelope_length]
-    ldr     x9, [x19, #Node_time_ms]        /* when it joined (producePayloadAttestationData) */
-    str     x9, [x22, #NodeBlock_envelope_ms]
     mov     x9, #NODE_ENVELOPE_WAITING
-    str     x9, [x22, #NodeBlock_envelope_status]
-    mov     x9, #1
-    str     x9, [x22, #NodeBlock_data_available]
-    ldr     x9, [x22, #NodeBlock_blobs]
-    cbz     x9, 1f
-    mov     x0, x27
-    NODE_COLUMNS_LOOKUP L, 1
-    cbnz    x0, 1f
-    str     xzr, [x22, #NodeBlock_data_available]
-    mov     x9, #NODE_ENVELOPE_BLOBS
-    str     x9, [x22, #NodeBlock_envelope_status]
-    b       2f
-1:  mov     x0, x21
-    bl      lantern_node_envelope_go
-2:  mov     x0, #1
-    LEAVE 16
-8:  mov     x0, #0
-    LEAVE 16
+    csel    x9, x9, xzr, eq
+    cmp     x12, #0
+    csel    x9, x9, xzr, eq
+    cmp     x11, #0
+    csel    x10, x9, x10, eq
+    mov     x11, #NODE_ENVELOPE_BLOBS
+    cmp     x9, #0
+    csel    x11, xzr, x11, eq
+    cmp     x10, #0
+    csel    x10, xzr, x9, eq
+    csel    x11, x11, x9, eq
+    str     x11, [x1]
+    str     x10, [x1, #8]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_envelope_gossip
 
 /*
@@ -6532,11 +6512,40 @@ LOCAL_FUNCTION lantern_node_event
 642: cmp    x9, #GOSSIP_EXECUTION_PAYLOAD      /* a valid envelope: to its block's entry */
     b.ne    644f
     add     x0, x21, #NodeEvent_root
-    ldr     x1, [x21, #NodeAction_data]
-    ldr     x2, [x22, #NodeMessage_length]
+    bl      lantern_node_find_block
+    cmn     x0, #1
+    b.eq    65f
+    stp     x0, x1, [sp, #(L + 48)]
+    ldr     x0, [x1, #NodeBlock_blobs]
+    str     x0, [sp, #(L + 16)]
+    cbz     x0, 974f
+    add     x0, x21, #NodeEvent_root
+    NODE_COLUMNS_LOOKUP L, 1
+974: str    x0, [sp, #(L + 24)]
+    ldr     x11, [sp, #(L + 56)]
+    ldr     x9, [x11, #NodeBlock_status]
+    ldr     x10, [x11, #NodeBlock_envelope_status]
+    stp     x9, x10, [sp, #L]
+    add     x0, sp, #L
+    add     x1, sp, #(L + 32)
     bl      lantern_node_envelope_gossip
-    cbz     x0, 65f
-    mov     x0, x22
+    cbnz    x0, 65f
+    ldr     x9, [sp, #(L + 32)]
+    cbz     x9, 65f
+    ldr     x11, [sp, #(L + 56)]
+    ldr     x9, [x21, #NodeAction_data]
+    str     x9, [x11, #NodeBlock_envelope_id]
+    ldr     x9, [x22, #NodeMessage_length]
+    str     x9, [x11, #NodeBlock_envelope_length]
+    ldr     x9, [x19, #Node_time_ms]
+    str     x9, [x11, #NodeBlock_envelope_ms]
+    ldp     x9, x10, [sp, #(L + 32)]
+    str     x9, [x11, #NodeBlock_envelope_status]
+    str     x10, [x11, #NodeBlock_data_available]
+    cbz     x10, 975f
+    ldr     x0, [sp, #(L + 48)]
+    bl      lantern_node_envelope_go
+975: mov    x0, x22
     bl      lantern_node_drop_message
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 644: cmp    x9, #GOSSIP_BLOB_SIDECAR           /* a new valid sidecar keeps the bytes */

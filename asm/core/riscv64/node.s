@@ -1915,51 +1915,32 @@ LOCAL_FUNCTION lantern_node_envelope_event
     .option pop
 END_FUNCTION lantern_node_envelope_event
 
-/*
- * a0 = 1 when the envelope bytes a1 (a2 bytes) of a valid execution_payload message join the
- * entry of the root at a0 (8-aligned): an imported block with no envelope; else 0 (node.md).
- * data_available 1 when the bid has no commitment or the node holds every sampled column of the
- * root, then lantern_node_envelope_go; else NODE_ENVELOPE_BLOBS. s3 the index, s4 the entry, s7
- * the bytes, s8 their length, s9 the root.
- */
+/* A validated gossip envelope can join an imported block with an
+ * empty envelope slot. Missing columns defer the new envelope. */
 LOCAL_FUNCTION lantern_node_envelope_gossip
-    ENTER 16
-    mv      s7, a1
-    mv      s8, a2
-    mv      s9, a0
-    call    lantern_node_find_block
-    li      t0, -1
-    beq     a0, t0, 8f
-    mv      s3, a0
-    mv      s4, a1
-    ld      t0, NodeBlock_envelope_status(s4)
-    bnez    t0, 8f
-    ld      t0, NodeBlock_status(s4)
-    li      t1, NODE_BLOCK_IMPORTED
-    bne     t0, t1, 8f
-    sd      s7, NodeBlock_envelope_id(s4)
-    sd      s8, NodeBlock_envelope_length(s4)
-    ld      t0, Node_time_ms(s1)            # when it joined (producePayloadAttestationData)
-    sd      t0, NodeBlock_envelope_ms(s4)
-    li      t0, NODE_ENVELOPE_WAITING
-    sd      t0, NodeBlock_envelope_status(s4)
-    li      t0, 1
-    sd      t0, NodeBlock_data_available(s4)
-    ld      t0, NodeBlock_blobs(s4)
-    beqz    t0, 1f
-    mv      a0, s9
-    NODE_COLUMNS_LOOKUP 0, 1
-    bnez    a0, 1f
-    sd      zero, NodeBlock_data_available(s4)
-    li      t0, NODE_ENVELOPE_BLOBS
-    sd      t0, NodeBlock_envelope_status(s4)
-    j       2f
-1:  mv      a0, s3
-    call    lantern_node_envelope_go
-2:  li      a0, 1
-    LEAVE 16
-8:  li      a0, 0
-    LEAVE 16
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    ld      t2, 16(a0)
+    addi    t0, t0, -NODE_BLOCK_IMPORTED
+    or      t0, t0, t1
+    sltiu   t0, t0, 1
+    sltiu   t2, t2, 1
+    ld      t1, 24(a0)
+    or      t1, t1, t2
+    sub     t0, zero, t0
+    sltu    t1, zero, t1
+    li      t2, NODE_ENVELOPE_BLOBS
+    sub     t2, t2, t1
+    and     t1, t1, t0
+    and     t0, t0, t2
+    sd      t0, 0(a1)
+    sd      t1, 8(a1)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_node_envelope_gossip
 
 /*
@@ -6752,11 +6733,43 @@ LOCAL_FUNCTION lantern_node_event
 642: li     t1, GOSSIP_EXECUTION_PAYLOAD    # a valid envelope: to its block's entry
     bne     t0, t1, 644f
     addi    a0, s3, NodeEvent_root
-    ld      a1, NodeAction_data(s3)
-    ld      a2, NodeMessage_length(s4)
+    call    lantern_node_find_block
+    li      t0, -1
+    beq     a0, t0, 65f
+    sd      a0, (L + 48)(sp)
+    sd      a1, (L + 56)(sp)
+    ld      a0, NodeBlock_blobs(a1)
+    sd      a0, (L + 16)(sp)
+    beqz    a0, 974f
+    addi    a0, s3, NodeEvent_root
+    NODE_COLUMNS_LOOKUP L, 1
+974: sd     a0, (L + 24)(sp)
+    ld      t1, (L + 56)(sp)
+    ld      t0, NodeBlock_status(t1)
+    sd      t0, L(sp)
+    ld      t0, NodeBlock_envelope_status(t1)
+    sd      t0, (L + 8)(sp)
+    addi    a0, sp, L
+    addi    a1, sp, L + 32
     call    lantern_node_envelope_gossip
-    beqz    a0, 65f
-    mv      a0, s4
+    bnez    a0, 65f
+    ld      t0, (L + 32)(sp)
+    beqz    t0, 65f
+    ld      t1, (L + 56)(sp)
+    ld      t0, NodeAction_data(s3)
+    sd      t0, NodeBlock_envelope_id(t1)
+    ld      t0, NodeMessage_length(s4)
+    sd      t0, NodeBlock_envelope_length(t1)
+    ld      t0, Node_time_ms(s1)
+    sd      t0, NodeBlock_envelope_ms(t1)
+    ld      t0, (L + 32)(sp)
+    sd      t0, NodeBlock_envelope_status(t1)
+    ld      t0, (L + 40)(sp)
+    sd      t0, NodeBlock_data_available(t1)
+    beqz    t0, 975f
+    ld      a0, (L + 48)(sp)
+    call    lantern_node_envelope_go
+975: mv     a0, s4
     call    lantern_node_drop_message
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 644: li     t1, GOSSIP_BLOB_SIDECAR         # a new valid sidecar keeps the bytes

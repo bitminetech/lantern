@@ -130,7 +130,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_envelope_event`](#function-lantern_node_envelope_event): selects the envelope status and availability for a matched event.
 - [`lantern_node_envelope_fetch`](#function-lantern_node_envelope_fetch): asks a peer for the envelopes waiting blocks need.
 - [`lantern_node_envelope_go`](#function-lantern_node_envelope_go): moves a waiting envelope on once its block is imported.
-- [`lantern_node_envelope_gossip`](#function-lantern_node_envelope_gossip): joins a valid envelope from gossip to its block entry.
+- [`lantern_node_envelope_gossip`](#function-lantern_node_envelope_gossip): selects the envelope status and availability for a validated gossip envelope.
 - [`lantern_node_envelope_import`](#function-lantern_node_envelope_import): prepares the import of a block's envelope.
 - [`lantern_node_envelope_import_event`](#function-lantern_node_envelope_import_event): encodes an event of a block's imported envelope.
 - [`lantern_node_envelope_response`](#function-lantern_node_envelope_response): selects the envelope status and availability for a matched by-root response.
@@ -6888,43 +6888,59 @@ lantern_node_envelope_go(index)
 
 ## Function `lantern_node_envelope_gossip`
 
-Joins a valid envelope from gossip to its block entry.
+Selects the envelope status and availability for a validated gossip envelope.
 
 ### Signature
 
 ```
-lantern_node_envelope_gossip(root, id, length) -> flag
+lantern_node_envelope_gossip(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `root` | input | Bytes32: the envelope's `beacon_block_root` |
-| `id` | input | u64 in a register: the `BufferId` of the envelope's SSZ bytes |
-| `length` | input | u64 in a register: their length |
+| `view` | input | Four little-endian u64 words containing block status, envelope status, blob count and sampled-column flag |
+| `out` | output | Two little-endian u64 words containing the admission status and availability |
+
+### Returns
+
+- Returns `OK` (0) for every query, including ignored envelopes.
+
+### Caller must
+
+- Lend a public 32-byte readable view and a disjoint exclusively writable 16-byte output, both 8-byte aligned, for the call.
+- Supply the statuses and count for the block matching the validated envelope. For a nonzero blob count pass a nonzero flag exactly when all sampled columns are held.
 
 ### Function does
 
-- Returns 1 when the block of `root` is `NODE_BLOCK_IMPORTED` with no envelope: the entry takes `id` and `length` as its envelope, in `NODE_ENVELOPE_WAITING`; else 0, and the entry is not changed.
-- `data_available` 1 when the block's bid has no commitment (`blobs` 0) or the node holds every column it samples of `root` (lantern_node_columns_held), then lantern_node_envelope_go; else `data_available` 0 and the envelope `NODE_ENVELOPE_BLOBS` (lantern_node_blob_added moves it on).
+- Admit the envelope exactly when the block is imported and has no envelope. Write two zero words for rejection.
+- On admission write `NODE_ENVELOPE_WAITING` and one if there are no blobs or all sampled columns are held. Otherwise write `NODE_ENVELOPE_BLOBS` and zero.
 
 ### Function never
 
-- Makes an OS call.
+- Reads previous output, changes the input or node, retains an address, calls another function or stores envelope bytes.
+
+### Effects
+
+- Writes both words without OS or resource effects.
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
+- Takes 22 instructions on x86-64, 21 on ARM64 and 19 on RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_envelope_gossip`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the scratch in x23, r14, s5; the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `root`, `id`, `length`.
+- L0, local to the core object. The section 6 argument order is `view`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodeEnvelopeGossip.ref` uses ETHLIB little-endian words. The theorem `admitted` characterizes a nonzero result. The theorem `readiness` proves agreement with the by-root response path for a first Gloas envelope after import.
+
+### Proofs
+
+- The `equal` statements cover admission for the matched block on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_envelope_gossip/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_envelope_gossip/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_envelope_gossip/Statement.lean). Linked checks bind the caller's lookup, status guard and publication sequence.
 
 ## Function `lantern_node_envelope_import`
 
@@ -7596,6 +7612,9 @@ lantern_node_event(event)
 | `event` | input | `NodeEvent` |
 
 ### Function does
+
+- For a validated gossip envelope, find the matching block and, if it has blobs, query [lantern_node_columns_held](#function-lantern_node_columns_held). Pass the statuses, blob count and column flag to [lantern_node_envelope_gossip](#function-lantern_node_envelope_gossip). On lookup miss, error or rejection drop the message and free its bytes.
+- On admission transfer the ID and length to the block, record the join time and publish the returned pair. Call [lantern_node_envelope_go](#function-lantern_node_envelope_go) with the saved index if available. Drop the message without freeing the retained bytes.
 
 - For a received envelope event, require at least 180 bytes and message offset 100. Match the root at offset 116 against the block table. Ignore unknown roots. Query the fork at the block slot and pass the block and envelope statuses, fork and event availability to [lantern_node_envelope_event](#function-lantern_node_envelope_event).
 - On success with a waiting result, retain the bytes and record the ID, length, join time and both returned words. Call [lantern_node_envelope_go](#function-lantern_node_envelope_go) with the saved index. Otherwise leave the block unchanged.
