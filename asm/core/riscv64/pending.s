@@ -33,50 +33,52 @@
 
 /* ---------------------------------------------------------------- Matching attestations */
 
-/* s1 state, s2 out, s3 epoch. Locals: L previous epoch, L+8 current epoch. */
-SPEC_FUNCTION get_matching_source_attestations
-    ENTER 16
-    mv      s1, a0
-    ld      s3, 0(a1)
-    mv      s2, a2
-    mv      a0, s1
-    addi    a1, sp, L
-    call    lantern_get_previous_epoch
-    mv      a0, s1
-    addi    a1, sp, (L + 8)
-    call    lantern_get_current_epoch
-    ld      t0, L(sp)
-    ld      t1, (L + 8)(sp)
-    bne     s3, t1, 1f                      # the current epoch's list when epoch is current
-    li      t2, BeaconState_current_epoch_attestations
-    j       2f
-1:  bne     s3, t0, 8f                      # assert epoch in (previous, current)
-    li      t2, BeaconState_previous_epoch_attestations
-2:  add     t2, s1, t2
-    ld      t3, 0(t2)                       # the part's offset
-    ld      t4, 8(t2)                       # its count
-    slli    t5, t4, 3
-    addi    t5, t5, LIST_FIXED
-    ld      t6, LIST_SIZE(s2)
-    bltu    t6, t5, 9f
-    li      t5, LIST_FIXED
-    sd      t5, LIST_OFFSET(s2)
-    sd      t4, LIST_COUNT(s2)
-    addi    t5, s2, LIST_FIXED
-3:  beqz    t4, 4f
-    sd      t3, 0(t5)
-    addi    t5, t5, 8
-    add     t6, s1, t3                      # the next value starts after this one's size
-    ld      t6, 0(t6)
-    add     t3, t3, t6
-    addi    t4, t4, -1
-    j       3b
-4:  li      a0, LANTERN_OK
-    LEAVE 16
+/* Section 9. At genesis both epochs are zero. Test the current epoch
+ * first, then validate the previous epoch before touching either list. */
+.if BeaconState_current_epoch_attestations != BeaconState_previous_epoch_attestations + 16
+.error "expected adjacent epoch PartRefs"
+.endif
+SPEC_LEAF get_matching_source_attestations
+    .option push
+    .option norvc
+    .set MA_HIGH, ((BeaconState_current_epoch_attestations+2048) >> 12)
+    ld      a3, BeaconState_slot(a0)
+    srli    a3, a3, LOG2_SLOTS_PER_EPOCH
+    ld      t1, 0(a1)
+    lui     a4, MA_HIGH
+    addi    a4, a4, (BeaconState_current_epoch_attestations - (MA_HIGH << 12))
+    add     a4, a0, a4
+    beq     t1, a3, 1f
+    bltu    a3, t1, 8f
+    addi    a3, a3, -1
+    bne     t1, a3, 8f
+    addi    a4, a4, -16
+1:  ld      a5, 8(a4)
+    slli    t1, a5, 3
+    addi    t1, t1, LIST_FIXED
+    ld      t2, LIST_SIZE(a2)
+    bltu    t2, t1, 9f
+    ld      a6, 0(a4)
+    li      t0, LIST_FIXED
+    sd      t0, LIST_OFFSET(a2)
+    sd      a5, LIST_COUNT(a2)
+    li      a7, 0
+2:  bgeu    a7, a5, 3f
+    slli    t2, a7, 3
+    add     t2, a2, t2
+    sd      a6, LIST_FIXED(t2)
+    add     t2, a0, a6
+    ld      t1, 0(t2)
+    add     a6, a6, t1
+    addi    a7, a7, 1
+    bgeu    zero, zero, 2b
+3:  li      a0, LANTERN_OK
+    ret
 8:  li      a0, LANTERN_INVALID_PARTICIPATION_EPOCH
-    LEAVE 16
+    ret
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    ret
+    .option pop
 SPEC_END get_matching_source_attestations
 
 /* Keep the refs of out s2 for which the 32 bytes at offset off of the attestation equal the root at L. Uses t0-t5, a6, a7. */

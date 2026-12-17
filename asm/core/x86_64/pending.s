@@ -32,46 +32,43 @@
 
 /* ---------------------------------------------------------------- Matching attestations */
 
-/* rbx state, rbp out, r12 epoch. Locals: L previous epoch, L+8 current epoch. */
-SPEC_FUNCTION get_matching_source_attestations
-    ENTER 16
-    mov     %rdi, %rbx
-    mov     (%rsi), %r12
-    mov     %rdx, %rbp
-    mov     %rbx, %rdi
-    lea     L(%rsp), %rsi
-    call    lantern_get_previous_epoch
-    mov     %rbx, %rdi
-    lea     (L + 8)(%rsp), %rsi
-    call    lantern_get_current_epoch
-    cmp     (L + 8)(%rsp), %r12             # the current epoch's list when epoch is current
-    jne     1f
-    mov     $BeaconState_current_epoch_attestations, %ecx
-    jmp     2f
-1:  cmp     L(%rsp), %r12                   # assert epoch in (previous, current)
+/* Section 9. At genesis both epochs are zero. Test the current epoch
+ * first, then validate the previous epoch before touching either list. */
+.if BeaconState_current_epoch_attestations != BeaconState_previous_epoch_attestations + 16
+.error "expected adjacent epoch PartRefs"
+.endif
+SPEC_LEAF get_matching_source_attestations
+    mov     BeaconState_slot(%rdi), %rcx
+    shr     $LOG2_SLOTS_PER_EPOCH, %rcx
+    mov     (%rsi), %rax
+    lea     BeaconState_current_epoch_attestations(%rdi), %r8
+    cmp     %rcx, %rax
+    je      1f
+    ja      8f
+    sub     $1, %rcx
+    cmp     %rcx, %rax
     jne     8f
-    mov     $BeaconState_previous_epoch_attestations, %ecx
-2:  mov     (%rbx,%rcx), %rdx               # the part's offset
-    mov     8(%rbx,%rcx), %rsi              # its count
+    sub     $16, %r8
+1:  mov     8(%r8), %rsi
     lea     LIST_FIXED(,%rsi,8), %rax
-    cmp     %rax, LIST_SIZE(%rbp)
+    cmp     %rax, LIST_SIZE(%rdx)
     jb      9f
-    movq    $LIST_FIXED, LIST_OFFSET(%rbp)
-    mov     %rsi, LIST_COUNT(%rbp)
-    lea     LIST_FIXED(%rbp), %rdi
-3:  test    %rsi, %rsi
-    jz      4f
-    mov     %rdx, (%rdi)
-    add     $8, %rdi
-    add     (%rbx,%rdx), %rdx               # the next value starts after this one's size
-    dec     %rsi
-    jmp     3b
-4:  xor     %eax, %eax
-    LEAVE 16
+    mov     (%r8), %r8
+    movq    $LIST_FIXED, LIST_OFFSET(%rdx)
+    mov     %rsi, LIST_COUNT(%rdx)
+    xor     %r9d, %r9d
+2:  cmp     %rsi, %r9
+    jae     3f
+    mov     %r8, LIST_FIXED(%rdx,%r9,8)
+    add     (%rdi,%r8), %r8
+    add     $1, %r9
+    jmp     2b
+3:  xor     %eax, %eax
+    ret
 8:  mov     $LANTERN_INVALID_PARTICIPATION_EPOCH, %eax
-    LEAVE 16
+    ret
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 16
+    ret
 SPEC_END get_matching_source_attestations
 
 /* Keep the refs of out rbp for which the 32 bytes at offset off of the attestation equal the root at L. Uses rax, rcx, rdx, rsi, rdi, r8. */

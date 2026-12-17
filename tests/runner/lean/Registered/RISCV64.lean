@@ -438,6 +438,8 @@ import Registered.RISCV64.lantern_node_stream_list.Statement
 import Registered.RISCV64.lantern_node_stream_list.Axioms
 import Registered.RISCV64.lantern_node_column_count.Statement
 import Registered.RISCV64.lantern_node_column_count.Axioms
+import Registered.RISCV64.lantern_get_matching_source_attestations.Statement
+import Registered.RISCV64.lantern_get_matching_source_attestations.Axioms
 import Registered.RISCV64.lantern_get_eligible_validator_indices.Statement
 import Registered.RISCV64.lantern_get_eligible_validator_indices.Axioms
 import Registered.RISCV64.lantern_apply_withdrawals.Statement

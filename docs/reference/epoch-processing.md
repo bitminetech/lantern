@@ -130,7 +130,10 @@ lantern_process_justification_and_finalization(state, config, scratch, result) -
 
 ## Function `lantern_get_matching_source_attestations`
 
-The pending attestations of epoch: current_epoch_attestations when epoch is the current epoch, else previous_epoch_attestations.
+On phase0, return the state-relative byte offsets of the current or previous epoch's
+pending attestations in list order. At genesis both epochs are zero and the current list wins.
+The leaf checks the epoch and capacity before writing. It advances by each record's size
+to account for variable-length aggregation bits.
 
 ### Signature
 
@@ -148,13 +151,23 @@ lantern_get_matching_source_attestations(state, epoch, out) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the attestations.
+- `LANTERN_OK`: `out` retains its capacity and holds the offset 24, the count, and the ordered u64 offsets.
 - `LANTERN_INVALID_PARTICIPATION_EPOCH`: epoch is neither the previous nor the current epoch.
-- `LANTERN_BUFFER_TOO_SMALL`: `out` has no room for the list's entries.
+- `LANTERN_BUFFER_TOO_SMALL`: `out` has no room for the list's entries. Both errors leave the entire output unchanged. An invalid epoch takes precedence.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- `state` is a valid `BeaconState` value (include/types.inc) with in-range part references and aligned, size-prefixed pending attestations.
+- All pointers are 8-byte aligned. The output is disjoint from both inputs and its initialized size word gives the available capacity of at least 8 bytes.
+
+### Function does
+
+- Validate the queried epoch against ETHLIB's current and previous epochs.
+- For a selected list of length `n`, require `24 + 8*n` bytes of capacity. On success write the list header and the state-relative offset of each pending attestation, leaving spare capacity untouched.
+
+### Effects
+
+Both inputs are read-only. The slot, queried epoch, list headers, record sizes and output capacity are public. There are no callees.
 
 ### Function never
 
@@ -163,7 +176,7 @@ lantern_get_matching_source_attestations(state, epoch, out) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
@@ -171,6 +184,30 @@ lantern_get_matching_source_attestations(state, epoch, out) -> status
 - Symbol: `lantern_<fork>_get_matching_source_attestations` in the object of phase0, with `_` before it on macOS; `lantern_get_matching_source_attestations` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `epoch`, `out`.
+
+### Reference
+
+The [contract](../../lean/Reference/LanternReference/GetMatchingSourceAttestations.lean) and
+[shared proof](../../lean/Proofs/LanternProofs/GetMatchingSourceAttestations.lean) relate the ordered offsets to
+[ETHLIB getMatchingSourceAttestations](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/EpochJustification.lean)
+for every Phase 0 state with the input slot and pending lists. Each referenced record includes its packed committee bits, attestation data, inclusion delay and proposer index.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_get_matching_source_attestations/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_get_matching_source_attestations/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_get_matching_source_attestations/Statement.lean) cover both Phase 0 presets.
+- The [linked checker](../../tests/runner/check_get_matching_source_attestations_linked.py) verifies the bytes, argument setup, call destinations and status checks in all five calling functions.
+- The [generator](../../tests/generator/get_matching_source_attestations.py) supplies 512 cases to the [ETHLIB runner](../../tests/runner/get_matching_source_attestations_reference.sh) and [binary harness](../../tests/runner/get_matching_source_attestations.c).
+
+### Performance
+
+Ten alternating pairs after warmup on AMD EPYC 4345P core 12, Linux x86-64 mainnet Phase 0, measured nanoseconds per call using `CLOCK_MONOTONIC_RAW`. Record sizes cycle from 176 to 424 bytes in eight-byte increments. Each sample checks status, count and every returned offset.
+
+| List | Calls per sample | Previous median (range) | Leaf median (range) |
+|---|---|---|---|
+| Empty current | 2,000,000 | 4.068 (4.045–4.079) | 0.970 (0.965–0.975) |
+| 16 current | 100,000 | 8.150 (8.063–8.287) | 6.108 (6.044–6.253) |
+| 1,024 current | 1,600 | 2871.100 (2853.617–2877.543) | 2864.112 (2852.190–2877.418) |
+| 1,024 previous | 1,600 | 2877.465 (2873.442–2882.829) | 2865.459 (2856.886–2880.794) |
 
 ## Function `lantern_get_matching_target_attestations`
 

@@ -33,50 +33,49 @@
 
 /* ---------------------------------------------------------------- Matching attestations */
 
-/* x19 state, x20 out, x21 epoch. Locals: L previous epoch, L+8 current epoch. */
-SPEC_FUNCTION get_matching_source_attestations
-    ENTER 16
-    mov     x19, x0
-    ldr     x21, [x1]
-    mov     x20, x2
-    mov     x0, x19
-    add     x1, sp, #L
-    bl      lantern_get_previous_epoch
-    mov     x0, x19
-    add     x1, sp, #(L + 8)
-    bl      lantern_get_current_epoch
-    ldp     x9, x10, [sp, #L]
-    cmp     x21, x10                        /* the current epoch's list when epoch is current */
-    b.ne    1f
-    MOVQ    x11, BeaconState_current_epoch_attestations
-    b       2f
-1:  cmp     x21, x9                         /* assert epoch in (previous, current) */
+/* Section 9. At genesis both epochs are zero. Test the current epoch
+ * first, then validate the previous epoch before touching either list. */
+.if BeaconState_current_epoch_attestations != BeaconState_previous_epoch_attestations + 16
+.error "expected adjacent epoch PartRefs"
+.endif
+SPEC_LEAF get_matching_source_attestations
+    ldr     x3, [x0, #BeaconState_slot]
+    lsr     x3, x3, #LOG2_SLOTS_PER_EPOCH
+    ldr     x6, [x1]
+    add     x4, x0, #(BeaconState_current_epoch_attestations >> 12), lsl #12
+    add     x4, x4, #(BeaconState_current_epoch_attestations & 4095)
+    cmp     x6, x3
+    b.eq    1f
+    b.hi    8f
+    sub     x3, x3, #1
+    cmp     x6, x3
     b.ne    8f
-    MOVQ    x11, BeaconState_previous_epoch_attestations
-2:  add     x11, x19, x11
-    ldr     x12, [x11]                      /* the part's offset */
-    ldr     x13, [x11, #8]                  /* its count */
-    lsl     x14, x13, #3
-    add     x14, x14, #LIST_FIXED
-    ldr     x15, [x20, #LIST_SIZE]
-    cmp     x15, x14
+    sub     x4, x4, #16
+1:  ldr     x5, [x4, #8]
+    mov     x11, #LIST_FIXED
+    add     x6, x11, x5, lsl #3
+    ldr     x7, [x2, #LIST_SIZE]
+    cmp     x7, x6
     b.lo    9f
-    mov     x14, #LIST_FIXED
-    str     x14, [x20, #LIST_OFFSET]
-    str     x13, [x20, #LIST_COUNT]
-    add     x14, x20, #LIST_FIXED
-3:  cbz     x13, 4f
-    str     x12, [x14], #8
-    ldr     x15, [x19, x12]                 /* the next value starts after this one's size */
-    add     x12, x12, x15
-    sub     x13, x13, #1
-    b       3b
-4:  mov     x0, #LANTERN_OK
-    LEAVE 16
+    ldr     x8, [x4]
+    str     x11, [x2, #LIST_OFFSET]
+    str     x5, [x2, #LIST_COUNT]
+    mov     x9, #0
+2:  cmp     x9, x5
+    b.hs    3f
+    add     x7, x2, x9, lsl #3
+    str     x8, [x7, #LIST_FIXED]
+    add     x7, x0, x8
+    ldr     x6, [x7]
+    add     x8, x8, x6
+    add     x9, x9, #1
+    b       2b
+3:  mov     x0, #LANTERN_OK
+    ret
 8:  mov     x0, #LANTERN_INVALID_PARTICIPATION_EPOCH
-    LEAVE 16
+    ret
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    ret
 SPEC_END get_matching_source_attestations
 
 /* Keep the refs of out x21 for which the 32 bytes at offset off of the attestation equal the root at L. Uses x9-x15, x22-x24. */
