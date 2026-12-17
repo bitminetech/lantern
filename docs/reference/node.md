@@ -243,7 +243,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_store_slot`](#function-lantern_node_store_slot): the current slot of a store.
 - [`lantern_node_stream_list`](#function-lantern_node_stream_list): the ByteList that holds the bytes of a stream.
 - [`lantern_node_sub`](#function-lantern_node_sub): queues a SUBSCRIBE or UNSUBSCRIBE of a gossip topic.
-- [`lantern_node_subnet_topics`](#function-lantern_node_subnet_topics): queues the topics of a set of subnets.
+- [`lantern_node_subnet_topics`](#function-lantern_node_subnet_topics): selects changed subnets for the current and next digests.
 - [`lantern_node_subnets_want`](#function-lantern_node_subnets_want): the beacon_attestation subnets the node keeps.
 - [`lantern_node_subscribe`](#function-lantern_node_subscribe): keeps the node's gossip topics in step with the forks.
 - [`lantern_node_sync`](#function-lantern_node_sync): reads the sync's responses and sends its next requests.
@@ -12560,41 +12560,57 @@ lantern_node_sub(topic, subnet, digest, kind)
 
 ## Function `lantern_node_subnet_topics`
 
-Queues the topics of a set of subnets.
+Selects changed subnets for the current and next fork digests.
 
 ### Signature
 
 ```
-lantern_node_subnet_topics(subnets, kind, topic)
+lantern_node_subnet_topics(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `subnets` | input | u64 in a register: the subnets, as bits |
-| `kind` | input | u64 in a register: SUBSCRIBE or UNSUBSCRIBE |
-| `topic` | input | u64 in a register: beacon_attestation or sync_committee |
+| `view` | input | Inclusion mask, exclusion mask and next digest as three little-endian u64 words |
+| `out` | output | Current and next digest masks as two little-endian u64 words |
+
+### Returns
+
+- Returns `OK` (0).
+
+### Caller must
+
+- Lend a readable public 24-byte view and a separate, exclusively writable 16-byte output for the call. Align both to 8 bytes.
+- For unsubscriptions use the old set as inclusion and the desired set as exclusion. For subscriptions reverse those inputs. Use zero for an absent next digest.
 
 ### Function does
 
-- Queues an event of `kind` of the topic of each subnet, at the node's `fork_digest`, and at its `next_digest` when it is not 0.
+- Set each bit of the current mask exactly when inclusion contains that subnet and exclusion does not. For a nonzero next digest select the same subnets in the second mask. Otherwise write zero there.
 
 ### Function never
 
-- Makes an OS call.
+- Reads old output, changes the input, retains pointers, calls another function or publishes an event.
+
+### Effects
+
+- Writes the two masks. No OS effects.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Uses 8 stack bytes on x86-64 including the return address and none on ARM64 or RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_subnet_topics`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `subnets`, `kind`, `topic`.
+- L0, local to the core object. The section 6 argument order is `view`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodeSubnetTopics.ref` uses ETHLIB little-endian words. The theorem `membership` states set membership for every output bit.
+
+### Proofs
+
+- `Lantern.<ISA>.lantern_node_subnet_topics.equal` covers both masks. Linked checks bind the four mask calls and their event loops in [lantern_node_subscribe](#function-lantern_node_subscribe).
 
 ## Function `lantern_node_subnets_want`
 
@@ -12661,6 +12677,8 @@ lantern_node_subscribe()
 ```
 
 ### Function does
+
+- On a change of attestation or sync committee subnets, call [lantern_node_subnet_topics](#function-lantern_node_subnet_topics) for departures and then arrivals. Emit each set in ascending subnet order, current digest before next digest, using [lantern_node_sub](#function-lantern_node_sub).
 
 - Compute the epoch mask with [lantern_node_attnets](#function-lantern_node_attnets). Pass that mask and the two metadata words to [lantern_node_attnets_set](#function-lantern_node_attnets_set). Exit on overflow before publishing the digest or the corresponding attestation subnet update.
 

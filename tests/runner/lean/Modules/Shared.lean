@@ -293,6 +293,7 @@ import LanternReference.NodeSize
 import LanternReference.NodeStateCheckpoints
 import LanternReference.NodeStoreSlot
 import LanternReference.NodeStreamList
+import LanternReference.NodeSubnetTopics
 import LanternReference.NodeSubnetsWant
 import LanternReference.NodeSubscriptions
 import LanternReference.NodeSyncValues

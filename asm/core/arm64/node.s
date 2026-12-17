@@ -9062,36 +9062,57 @@ LOCAL_FUNCTION lantern_node_attnets_set
     ret
 END_FUNCTION lantern_node_attnets_set
 
-/*
- * An event x1 (SUBSCRIBE or UNSUBSCRIBE) of the topic x2 (beacon_attestation or
- * sync_committee) of each subnet of x0, at fork_digest and at next_digest when it is not 0. x21
- * the subnets, x22 the event, x25 a subnet, x26 the topic.
- */
+/* One bit per changed subnet on the current and optional next digest. */
 LOCAL_FUNCTION lantern_node_subnet_topics
-    ENTER 0
-    mov     x21, x0
-    mov     x22, x1
-    mov     x26, x2
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    ldr     x11, [x0, #16]
+    eor     x10, x9, x10
+    cmp     x11, #0
+    and     x11, x9, x10
+    csel    x10, xzr, x11, eq
+    str     x11, [x1]
+    str     x10, [x1, #8]
+    mov     x0, #0
+    ret
+END_FUNCTION lantern_node_subnet_topics
+
+/* The subscription driver emits in subnet order. Reuse the inactive
+ * current-slot scratch for the query, masks and loop cursor. */
+.macro NODE_SUBNET_EVENTS take, omit, kind, topic
+    stp     \take, \omit, [sp, #(L + 32)]
+    ldr     x9, [x19, #Node_next_digest]
+    str     x9, [sp, #(L + 48)]
+    add     x0, sp, #(L + 32)
+    add     x1, sp, #(L + 56)
+    bl      lantern_node_subnet_topics
+    cbnz    x0, 9f
     mov     x25, #0
-1:  cmp     x25, #64
-    b.hs    9f
-    lsr     x9, x21, x25
-    tbz     x9, #0, 3f
-    mov     x0, x26
+971:
+    cmp     x25, #64
+    b.hs    973f
+    ldr     x9, [sp, #(L + 56)]
+    lsr     x9, x9, x25
+    tbz     x9, #0, 972f
+    mov     x0, #\topic
     mov     x1, x25
     ldr     x2, [x19, #Node_fork_digest]
-    mov     x3, x22
+    mov     x3, #\kind
     bl      lantern_node_sub
-    ldr     x2, [x19, #Node_next_digest]
-    cbz     x2, 3f
-    mov     x0, x26
+    ldr     x9, [sp, #(L + 64)]
+    lsr     x9, x9, x25
+    tbz     x9, #0, 972f
+    mov     x0, #\topic
     mov     x1, x25
-    mov     x3, x22
+    ldr     x2, [sp, #(L + 48)]
+    mov     x3, #\kind
     bl      lantern_node_sub
-3:  add     x25, x25, #1
-    b       1b
-9:  LEAVE 0
-END_FUNCTION lantern_node_subnet_topics
+972:
+    add     x25, x25, #1
+    b       971b
+973:
+.endm
 
 /* Scan expiry words from high to low, folding one bit per word into
  * the mask. The current time and the initial mask are caller inputs. */
@@ -9811,14 +9832,8 @@ LOCAL_FUNCTION lantern_node_subscribe
     cmp     x0, x27
     b.eq    33f
     mov     x26, x0
-    bic     x0, x27, x26                    /* those that go, then those that come */
-    mov     x1, #LIBP2P_EVENT_UNSUBSCRIBE
-    mov     x2, #GOSSIP_BEACON_ATTESTATION
-    bl      lantern_node_subnet_topics
-    bic     x0, x26, x27
-    mov     x1, #LIBP2P_EVENT_SUBSCRIBE
-    mov     x2, #GOSSIP_BEACON_ATTESTATION
-    bl      lantern_node_subnet_topics
+    NODE_SUBNET_EVENTS x27, x26, LIBP2P_EVENT_UNSUBSCRIBE, GOSSIP_BEACON_ATTESTATION
+    NODE_SUBNET_EVENTS x26, x27, LIBP2P_EVENT_SUBSCRIBE, GOSSIP_BEACON_ATTESTATION
     STQ     x26, x19, Node_subnets
     b       9f
 33: cmp     x22, #FORK_ALTAIR               /* the sync subnets the node keeps, when they changed: the MetaData and the record */
@@ -9834,14 +9849,8 @@ LOCAL_FUNCTION lantern_node_subscribe
     cmp     x0, x27
     b.eq    34f
     mov     x26, x0
-    bic     x0, x27, x26
-    mov     x1, #LIBP2P_EVENT_UNSUBSCRIBE
-    mov     x2, #GOSSIP_SYNC_COMMITTEE
-    bl      lantern_node_subnet_topics
-    bic     x0, x26, x27
-    mov     x1, #LIBP2P_EVENT_SUBSCRIBE
-    mov     x2, #GOSSIP_SYNC_COMMITTEE
-    bl      lantern_node_subnet_topics
+    NODE_SUBNET_EVENTS x27, x26, LIBP2P_EVENT_UNSUBSCRIBE, GOSSIP_SYNC_COMMITTEE
+    NODE_SUBNET_EVENTS x26, x27, LIBP2P_EVENT_SUBSCRIBE, GOSSIP_SYNC_COMMITTEE
     STQ     x26, x19, Node_syncnets
     ldr     x9, [x19, #Node_metadata_seq]
     add     x9, x9, #1

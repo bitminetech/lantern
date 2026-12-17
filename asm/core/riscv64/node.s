@@ -9381,37 +9381,64 @@ LOCAL_FUNCTION lantern_node_attnets_set
     .option pop
 END_FUNCTION lantern_node_attnets_set
 
-/*
- * An event a1 (SUBSCRIBE or UNSUBSCRIBE) of the topic a2 (beacon_attestation or
- * sync_committee) of each subnet of a0, at fork_digest and at next_digest when it is not 0. s3 the
- * subnets, s4 the event, s5 the topic, s7 a subnet.
- */
+/* One bit per changed subnet on the current and optional next digest. */
 LOCAL_FUNCTION lantern_node_subnet_topics
-    ENTER 0
-    mv      s3, a0
-    mv      s4, a1
-    mv      s5, a2
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    ld      t2, 16(a0)
+    xor     t1, t0, t1
+    and     t0, t0, t1
+    sltu    t2, zero, t2
+    sub     t2, zero, t2
+    and     t1, t0, t2
+    sd      t0, 0(a1)
+    sd      t1, 8(a1)
+    li      a0, 0
+    ret
+    .option pop
+END_FUNCTION lantern_node_subnet_topics
+
+/* The subscription driver emits in subnet order. Reuse the inactive
+ * current-slot scratch for the query, masks and loop cursor. */
+.macro NODE_SUBNET_EVENTS take, omit, kind, topic
+    sd      \take, (L + 32)(sp)
+    sd      \omit, (L + 40)(sp)
+    ld      t0, Node_next_digest(s1)
+    sd      t0, (L + 48)(sp)
+    addi    a0, sp, (L + 32)
+    addi    a1, sp, (L + 56)
+    call    lantern_node_subnet_topics
+    bnez    a0, 9f
     li      s7, 0
-1:  li      t0, 64
-    bgeu    s7, t0, 9f
-    srl     t0, s3, s7
+971:
+    li      t0, 64
+    bgeu    s7, t0, 973f
+    ld      t0, (L + 56)(sp)
+    srl     t0, t0, s7
     andi    t0, t0, 1
-    beqz    t0, 3f
-    mv      a0, s5
+    beqz    t0, 972f
+    li      a0, \topic
     mv      a1, s7
     ld      a2, Node_fork_digest(s1)
-    mv      a3, s4
+    li      a3, \kind
     call    lantern_node_sub
-    ld      a2, Node_next_digest(s1)
-    beqz    a2, 3f
-    mv      a0, s5
+    ld      t0, (L + 64)(sp)
+    srl     t0, t0, s7
+    andi    t0, t0, 1
+    beqz    t0, 972f
+    li      a0, \topic
     mv      a1, s7
-    mv      a3, s4
+    ld      a2, (L + 48)(sp)
+    li      a3, \kind
     call    lantern_node_sub
-3:  addi    s7, s7, 1
-    j       1b
-9:  LEAVE 0
-END_FUNCTION lantern_node_subnet_topics
+972:
+    addi    s7, s7, 1
+    j       971b
+973:
+.endm
 
 /* Scan expiry words from high to low, folding one bit per word into
  * the mask. The current time and the initial mask are caller inputs. */
@@ -10160,16 +10187,8 @@ LOCAL_FUNCTION lantern_node_subscribe
     LDQ     s9, s1, Node_subnets
     beq     a0, s9, 33f
     mv      s8, a0
-    not     a0, s8                          # those that go, then those that come
-    and     a0, a0, s9
-    li      a1, LIBP2P_EVENT_UNSUBSCRIBE
-    li      a2, GOSSIP_BEACON_ATTESTATION
-    call    lantern_node_subnet_topics
-    not     a0, s9
-    and     a0, a0, s8
-    li      a1, LIBP2P_EVENT_SUBSCRIBE
-    li      a2, GOSSIP_BEACON_ATTESTATION
-    call    lantern_node_subnet_topics
+    NODE_SUBNET_EVENTS s9, s8, LIBP2P_EVENT_UNSUBSCRIBE, GOSSIP_BEACON_ATTESTATION
+    NODE_SUBNET_EVENTS s8, s9, LIBP2P_EVENT_SUBSCRIBE, GOSSIP_BEACON_ATTESTATION
     STQ     s8, s1, Node_subnets
     j       9f
 33: li      t0, FORK_ALTAIR                 # the sync subnets the node keeps, when they changed: the MetaData and the record
@@ -10184,16 +10203,8 @@ LOCAL_FUNCTION lantern_node_subscribe
     LDQ     s9, s1, Node_syncnets
     beq     a0, s9, 34f
     mv      s8, a0
-    not     a0, s8
-    and     a0, a0, s9
-    li      a1, LIBP2P_EVENT_UNSUBSCRIBE
-    li      a2, GOSSIP_SYNC_COMMITTEE
-    call    lantern_node_subnet_topics
-    not     a0, s9
-    and     a0, a0, s8
-    li      a1, LIBP2P_EVENT_SUBSCRIBE
-    li      a2, GOSSIP_SYNC_COMMITTEE
-    call    lantern_node_subnet_topics
+    NODE_SUBNET_EVENTS s9, s8, LIBP2P_EVENT_UNSUBSCRIBE, GOSSIP_SYNC_COMMITTEE
+    NODE_SUBNET_EVENTS s8, s9, LIBP2P_EVENT_SUBSCRIBE, GOSSIP_SYNC_COMMITTEE
     STQ     s8, s1, Node_syncnets
     ld      t0, Node_metadata_seq(s1)
     addi    t0, t0, 1

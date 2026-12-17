@@ -269,6 +269,7 @@ import LanternModels.X86_64.lantern_node_sizeImage
 import LanternModels.X86_64.lantern_node_state_checkpointsImage
 import LanternModels.X86_64.lantern_node_store_slotImage
 import LanternModels.X86_64.lantern_node_stream_listImage
+import LanternModels.X86_64.lantern_node_subnet_topicsImage
 import LanternModels.X86_64.lantern_node_subnets_wantImage
 import LanternModels.X86_64.lantern_node_sync_valuesImage
 import LanternModels.X86_64.lantern_node_syncnets_wantImage
@@ -1370,6 +1371,7 @@ import LanternProofs.X86_64.lantern_node_store_slot.Equal
 import LanternProofs.X86_64.lantern_node_store_slot.Model
 import LanternProofs.X86_64.lantern_node_store_slot.Placement
 import LanternProofs.X86_64.lantern_node_stream_list.Equal
+import LanternProofs.X86_64.lantern_node_subnet_topics.Equal
 import LanternProofs.X86_64.lantern_node_subnets_want.Equal
 import LanternProofs.X86_64.lantern_node_sync_values.Equal
 import LanternProofs.X86_64.lantern_node_syncnets_want.Equal

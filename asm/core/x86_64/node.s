@@ -9233,38 +9233,59 @@ LOCAL_FUNCTION lantern_node_attnets_set
     ret
 END_FUNCTION lantern_node_attnets_set
 
-/*
- * An event rsi (SUBSCRIBE or UNSUBSCRIBE) of the topic rdx (beacon_attestation or sync_committee)
- * of each subnet of rdi, at fork_digest and at next_digest when it is not 0. r12 the subnets, r13
- * the event, r14 the topic, S7 a subnet.
- */
+/* One bit per changed subnet on the current and optional next digest. */
 LOCAL_FUNCTION lantern_node_subnet_topics
-    ENTER 0
-    mov     %rdi, %r12
-    mov     %rsi, %r13
-    mov     %rdx, %r14
-    movq    $0, S7(%rsp)
-1:  mov     S7(%rsp), %rax
-    cmp     $64, %rax
-    jae     9f
-    bt      %rax, %r12
-    jnc     3f
-    mov     %r14, %rdi
-    mov     S7(%rsp), %rsi
-    mov     Node_fork_digest(%rbx), %rdx
-    mov     %r13, %rcx
-    call    lantern_node_sub
-    mov     Node_next_digest(%rbx), %rdx
-    test    %rdx, %rdx
-    jz      3f
-    mov     %r14, %rdi
-    mov     S7(%rsp), %rsi
-    mov     %r13, %rcx
-    call    lantern_node_sub
-3:  incq    S7(%rsp)
-    jmp     1b
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    mov     16(%rdi), %r9
+    xor     %rax, %rcx
+    and     %rcx, %rax
+    test    %r9, %r9
+    cmovne  %rax, %r9
+    mov     %rax, (%rsi)
+    mov     %r9, 8(%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_subnet_topics
+
+/* The subscription driver emits in subnet order. Reuse the inactive
+ * current-slot scratch for the query, masks and loop cursor. */
+.macro NODE_SUBNET_EVENTS take, omit, kind, topic
+    mov     \take(%rsp), %rax
+    mov     %rax, (L + 32)(%rsp)
+    mov     \omit(%rsp), %rax
+    mov     %rax, (L + 40)(%rsp)
+    mov     Node_next_digest(%rbx), %rax
+    mov     %rax, (L + 48)(%rsp)
+    lea     (L + 32)(%rsp), %rdi
+    lea     (L + 56)(%rsp), %rsi
+    call    lantern_node_subnet_topics
+    test    %rax, %rax
+    jnz     9f
+    movq    $(0), (L + 72)(%rsp)
+971:
+    mov     (L + 72)(%rsp), %rsi
+    cmp     $(64), %rsi
+    jae     973f
+    bt      %rsi, (L + 56)(%rsp)
+    jnc     972f
+    mov     $\topic, %edi
+    mov     Node_fork_digest(%rbx), %rdx
+    mov     $\kind, %ecx
+    call    lantern_node_sub
+    mov     (L + 72)(%rsp), %rsi
+    bt      %rsi, (L + 64)(%rsp)
+    jnc     972f
+    mov     $\topic, %edi
+    mov     (L + 48)(%rsp), %rdx
+    mov     $\kind, %ecx
+    call    lantern_node_sub
+972:
+    incq    (L + 72)(%rsp)
+    jmp     971b
+973:
+.endm
 
 /* Scan expiry words from high to low, folding one bit per word into
  * the mask. The current time and the initial mask are caller inputs. */
@@ -9989,18 +10010,8 @@ LOCAL_FUNCTION lantern_node_subscribe
     je      33f
     mov     %rax, S8(%rsp)
     mov     %rcx, S9(%rsp)
-    mov     %rax, %rdi                      # those that go, then those that come
-    not     %rdi
-    and     %rcx, %rdi
-    mov     $LIBP2P_EVENT_UNSUBSCRIBE, %esi
-    mov     $GOSSIP_BEACON_ATTESTATION, %edx
-    call    lantern_node_subnet_topics
-    mov     S9(%rsp), %rdi
-    not     %rdi
-    and     S8(%rsp), %rdi
-    mov     $LIBP2P_EVENT_SUBSCRIBE, %esi
-    mov     $GOSSIP_BEACON_ATTESTATION, %edx
-    call    lantern_node_subnet_topics
+    NODE_SUBNET_EVENTS S9, S8, LIBP2P_EVENT_UNSUBSCRIBE, GOSSIP_BEACON_ATTESTATION
+    NODE_SUBNET_EVENTS S8, S9, LIBP2P_EVENT_SUBSCRIBE, GOSSIP_BEACON_ATTESTATION
     mov     S8(%rsp), %rax
     mov     %rax, Node_subnets(%rbx)
     jmp     9f
@@ -10018,18 +10029,8 @@ LOCAL_FUNCTION lantern_node_subscribe
     je      34f
     mov     %rax, S8(%rsp)
     mov     %rcx, S9(%rsp)
-    mov     %rax, %rdi
-    not     %rdi
-    and     %rcx, %rdi
-    mov     $LIBP2P_EVENT_UNSUBSCRIBE, %esi
-    mov     $GOSSIP_SYNC_COMMITTEE, %edx
-    call    lantern_node_subnet_topics
-    mov     S9(%rsp), %rdi
-    not     %rdi
-    and     S8(%rsp), %rdi
-    mov     $LIBP2P_EVENT_SUBSCRIBE, %esi
-    mov     $GOSSIP_SYNC_COMMITTEE, %edx
-    call    lantern_node_subnet_topics
+    NODE_SUBNET_EVENTS S9, S8, LIBP2P_EVENT_UNSUBSCRIBE, GOSSIP_SYNC_COMMITTEE
+    NODE_SUBNET_EVENTS S8, S9, LIBP2P_EVENT_SUBSCRIBE, GOSSIP_SYNC_COMMITTEE
     mov     S8(%rsp), %rax
     mov     %rax, Node_syncnets(%rbx)
     incq    Node_metadata_seq(%rbx)

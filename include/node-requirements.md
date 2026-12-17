@@ -3,3 +3,5 @@
 The [node reference](../docs/reference/node.md) defines the callable requirements for the node functions, including local helpers. Each name in its [function index](../docs/reference/node.md#functions) links to the authoritative contract for that symbol. The argument roles, extents, ownership, status, effects and resource bounds in those entries apply to all supported core targets.
 
 The [step function](../docs/reference/node.md#function-lantern_node_step) coordinates list traversal, state changes and action delivery. Its [custody search](../docs/reference/node.md#function-lantern_node_custody_due) takes a borrowed expiry table and a query. Its [notice fold](../docs/reference/node.md#function-lantern_node_p2p_notices) processes one action at a time. Both return status and write their results into separate output buffers.
+
+The [subscription driver](../docs/reference/node.md#function-lantern_node_subscribe) emits events for the [subnet topic masks](../docs/reference/node.md#function-lantern_node_subnet_topics) in each direction.
