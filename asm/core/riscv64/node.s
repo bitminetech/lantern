@@ -8941,17 +8941,24 @@ LOCAL_FUNCTION lantern_node_attnets
     LEAVE (NODE_FORK_LOCALS + 32 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_attnets
 
-/* Attnets takes the subnets of epoch a0; a change adds 1 to metadata_seq. */
+/* Install a resolved attestation mask. Check sequence exhaustion before either store. */
 LOCAL_FUNCTION lantern_node_attnets_set
-    FRAME 0
-    call    lantern_node_attnets
-    ld      t0, Node_attnets(s1)
-    beq     a0, t0, 1f
-    sd      a0, Node_attnets(s1)
-    ld      t0, Node_metadata_seq(s1)
-    addi    t0, t0, 1
-    sd      t0, Node_metadata_seq(s1)
-1:  UNFRAME 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 0(a1)
+    beq     t0, t1, 1f
+    ld      t2, 0(a2)
+    addi    t2, t2, 1
+    beqz    t2, 2f
+    sd      t0, 0(a1)
+    sd      t2, 0(a2)
+1:  li      a0, 0
+    ret
+2:  li      a0, LANTERN_INVALID_OVERFLOW
+    ret
+    .option pop
 END_FUNCTION lantern_node_attnets_set
 
 /*
@@ -9643,9 +9650,21 @@ LOCAL_FUNCTION lantern_node_subscribe
     ld      s7, (L + 8)(sp)
     ld      t0, Node_flags(s1)
     andi    t0, t0, NODE_FLAG_SUBSCRIBED
-    beqz    t0, 1f
+    beqz    t0, 19f
     ld      t1, Node_fork_digest(s1)
     beq     s7, t1, 20f
+19: mv      a0, s3
+    call    lantern_node_attnets
+    sd      a0, (L + 24)(sp)
+    addi    a0, sp, L + 24
+    addi    a1, s1, Node_attnets
+    addi    a2, s1, Node_metadata_seq
+    call    lantern_node_attnets_set
+    bnez    a0, 9f
+    ld      t0, Node_flags(s1)
+    andi    t0, t0, NODE_FLAG_SUBSCRIBED
+    beqz    t0, 1f
+    ld      t1, Node_fork_digest(s1)
     sd      t1, Node_old_digest(s1)         # a new digest: the old one's topics leave later
     addi    t0, s3, NODE_SUBSCRIBE_AHEAD
     sd      t0, Node_old_epoch(s1)
@@ -9661,8 +9680,6 @@ LOCAL_FUNCTION lantern_node_subscribe
     ld      t0, Node_flags(s1)
     ori     t0, t0, NODE_FLAG_SUBSCRIBED
     sd      t0, Node_flags(s1)
-    mv      a0, s3                          # the subnets of the epoch, then those the node keeps
-    call    lantern_node_attnets_set
     ld      t0, Node_attnets(s1)
     sd      t0, (L + 24)(sp)
     ADDQ    a0, s1, Node_subnet_until
@@ -9712,8 +9729,12 @@ LOCAL_FUNCTION lantern_node_subscribe
     call    lantern_node_attnets
     ld      s9, Node_attnets(s1)
     beq     a0, s9, 32f
-    mv      a0, s3
+    sd      a0, (L + 24)(sp)
+    addi    a0, sp, L + 24
+    addi    a1, s1, Node_attnets
+    addi    a2, s1, Node_metadata_seq
     call    lantern_node_attnets_set
+    bnez    a0, 9f
     sd      s3, L(sp)
     addi    a0, sp, L
     mv      a1, s4

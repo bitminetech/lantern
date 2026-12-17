@@ -8849,15 +8849,22 @@ LOCAL_FUNCTION lantern_node_attnets
     LEAVE (NODE_FORK_LOCALS + 32 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_attnets
 
-/* attnets takes the subnets of epoch rdi; a change adds 1 to metadata_seq. */
+/* Install a resolved attestation mask. Check sequence exhaustion before either store. */
 LOCAL_FUNCTION lantern_node_attnets_set
-    FRAME 0
-    call    lantern_node_attnets
-    cmp     Node_attnets(%rbx), %rax
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     (%rsi), %rcx
+    cmp     %rcx, %rax
     je      1f
-    mov     %rax, Node_attnets(%rbx)
-    incq    Node_metadata_seq(%rbx)
-1:  UNFRAME 0
+    mov     (%rdx), %r8
+    add     $1, %r8
+    jz      2f
+    mov     %rax, (%rsi)
+    mov     %r8, (%rdx)
+1:  xor     %eax, %eax
+    ret
+2:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
 END_FUNCTION lantern_node_attnets_set
 
 /*
@@ -9542,10 +9549,22 @@ LOCAL_FUNCTION lantern_node_subscribe
     mov     (L + 8)(%rsp), %rax
     mov     %rax, S7(%rsp)
     testq   $NODE_FLAG_SUBSCRIBED, Node_flags(%rbx)
-    jz      1f
+    jz      19f
     mov     Node_fork_digest(%rbx), %rcx
     cmp     %rcx, %rax
     je      20f
+19: mov     %r12, %rdi
+    call    lantern_node_attnets
+    mov     %rax, (L + 24)(%rsp)
+    lea     (L + 24)(%rsp), %rdi
+    lea     Node_attnets(%rbx), %rsi
+    lea     Node_metadata_seq(%rbx), %rdx
+    call    lantern_node_attnets_set
+    test    %rax, %rax
+    jnz     9f
+    testq   $NODE_FLAG_SUBSCRIBED, Node_flags(%rbx)
+    jz      1f
+    mov     Node_fork_digest(%rbx), %rcx
     mov     %rcx, Node_old_digest(%rbx)     # a new digest: the old one's topics leave later
     lea     NODE_SUBSCRIBE_AHEAD(%r12), %rax
     mov     %rax, Node_old_epoch(%rbx)
@@ -9560,8 +9579,6 @@ LOCAL_FUNCTION lantern_node_subscribe
 1:  mov     S7(%rsp), %rax
     mov     %rax, Node_fork_digest(%rbx)
     orq     $NODE_FLAG_SUBSCRIBED, Node_flags(%rbx)
-    mov     %r12, %rdi                      # the subnets of the epoch, then those the node keeps
-    call    lantern_node_attnets_set
     mov     Node_attnets(%rbx), %rax
     mov     %rax, (L + 24)(%rsp)
     lea     Node_subnet_until(%rbx), %rdi
@@ -9613,8 +9630,13 @@ LOCAL_FUNCTION lantern_node_subscribe
     call    lantern_node_attnets
     cmp     Node_attnets(%rbx), %rax
     je      32f
-    mov     %r12, %rdi
+    mov     %rax, (L + 24)(%rsp)
+    lea     (L + 24)(%rsp), %rdi
+    lea     Node_attnets(%rbx), %rsi
+    lea     Node_metadata_seq(%rbx), %rdx
     call    lantern_node_attnets_set
+    test    %rax, %rax
+    jnz     9f
     mov     %r12, L(%rsp)
     lea     L(%rsp), %rdi
     mov     %r13, %rsi

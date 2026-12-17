@@ -8750,18 +8750,22 @@ LOCAL_FUNCTION lantern_node_attnets
     LEAVE (NODE_FORK_LOCALS + 32 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_attnets
 
-/* Attnets takes the subnets of epoch x0; a change adds 1 to metadata_seq. */
+/* Install a resolved attestation mask. Check sequence exhaustion before either store. */
 LOCAL_FUNCTION lantern_node_attnets_set
-    FRAME 0
-    bl      lantern_node_attnets
-    ldr     x9, [x19, #Node_attnets]
-    cmp     x0, x9
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x1]
+    cmp     x9, x10
     b.eq    1f
-    str     x0, [x19, #Node_attnets]
-    ldr     x9, [x19, #Node_metadata_seq]
-    add     x9, x9, #1
-    str     x9, [x19, #Node_metadata_seq]
-1:  UNFRAME 0
+    ldr     x11, [x2]
+    add     x11, x11, #1
+    cbz     x11, 2f
+    str     x9, [x1]
+    str     x11, [x2]
+1:  mov     x0, #LANTERN_OK
+    ret
+2:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
 END_FUNCTION lantern_node_attnets_set
 
 /*
@@ -9430,10 +9434,21 @@ LOCAL_FUNCTION lantern_node_subscribe
     cbnz    x0, 9f
     ldr     x25, [sp, #(L + 8)]
     ldr     x9, [x19, #Node_flags]
-    tbz     x9, #2, 1f                      /* NODE_FLAG_SUBSCRIBED */
+    tbz     x9, #2, 19f                      /* NODE_FLAG_SUBSCRIBED */
     ldr     x11, [x19, #Node_fork_digest]
     cmp     x25, x11
     b.eq    20f
+19: mov     x0, x21
+    bl      lantern_node_attnets
+    str     x0, [sp, #(L + 24)]
+    add     x0, sp, #(L + 24)
+    add     x1, x19, #Node_attnets
+    add     x2, x19, #Node_metadata_seq
+    bl      lantern_node_attnets_set
+    cbnz    x0, 9f
+    ldr     x9, [x19, #Node_flags]
+    tbz     x9, #2, 1f
+    ldr     x11, [x19, #Node_fork_digest]
     str     x11, [x19, #Node_old_digest]    /* a new digest: the old one's topics leave later */
     add     x12, x21, #NODE_SUBSCRIBE_AHEAD
     str     x12, [x19, #Node_old_epoch]
@@ -9449,8 +9464,6 @@ LOCAL_FUNCTION lantern_node_subscribe
 1:  str     x25, [x19, #Node_fork_digest]
     orr     x9, x9, #NODE_FLAG_SUBSCRIBED
     str     x9, [x19, #Node_flags]
-    mov     x0, x21                         /* the subnets of the epoch, then those the node keeps */
-    bl      lantern_node_attnets_set
     ldr     x9, [x19, #Node_attnets]
     str     x9, [sp, #(L + 24)]
     ADDQ    x0, x19, Node_subnet_until
@@ -9504,8 +9517,12 @@ LOCAL_FUNCTION lantern_node_subscribe
     ldr     x27, [x19, #Node_attnets]
     cmp     x0, x27
     b.eq    32f
-    mov     x0, x21
+    str     x0, [sp, #(L + 24)]
+    add     x0, sp, #(L + 24)
+    add     x1, x19, #Node_attnets
+    add     x2, x19, #Node_metadata_seq
     bl      lantern_node_attnets_set
+    cbnz    x0, 9f
     str     x21, [sp, #L]
     add     x0, sp, #L
     mov     x1, x22

@@ -468,6 +468,8 @@ import Registered.ARM64.lantern_node_free_block.Statement
 import Registered.ARM64.lantern_node_free_block.Axioms
 import Registered.ARM64.lantern_node_sampled.Statement
 import Registered.ARM64.lantern_node_sampled.Axioms
+import Registered.ARM64.lantern_node_attnets_set.Statement
+import Registered.ARM64.lantern_node_attnets_set.Axioms
 import Registered.ARM64.lantern_seen_init.Statement
 import Registered.ARM64.lantern_seen_init.Axioms
 import Registered.ARM64.lantern_db_init.Statement

@@ -4736,39 +4736,56 @@ lantern_node_attnets(epoch) -> subnets
 
 ## Function `lantern_node_attnets_set`
 
-Sets the node's attestation subnets of an epoch.
+Install a resolved 64-bit attestation subnet mask and advance the metadata sequence number on change.
 
 ### Signature
 
 ```
-lantern_node_attnets_set(epoch)
+lantern_node_attnets_set(requested, current, seq) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `epoch` | input | u64 in a register |
+| `requested` | input | pointer to the requested 8-byte attnets bitvector |
+| `current` | state | pointer to the node's current 8-byte attnets bitvector |
+| `seq` | state | pointer to the node's u64 metadata sequence number |
+
+### Returns
+
+- `LANTERN_OK` if the mask is already current or both fields have been updated.
+- `LANTERN_INVALID_OVERFLOW` if the mask differs and the sequence number is 2^64 − 1. Both fields retain their original bytes.
+
+### Caller must
+
+- Establish three disjoint, 8-byte aligned, non-wrapping 8-byte ranges independently. Provide read access to all three and write access to both state words. Keep state separate from code and the return address. Keep the input stable and provide exclusive access to state for this call. All three values are public.
 
 ### Function does
 
-- `attnets` takes the subnets of `epoch`; a change adds 1 to `metadata_seq`.
+- Compare the two masks. If equal, succeed without reading the sequence number or writing either state word.
+- Otherwise check that the sequence number can be incremented. On success write the requested mask, then the incremented sequence number.
 
 ### Function never
 
-- Makes an OS call.
+- Modifies the requested mask, wraps the sequence number, retains pointers, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- At most 11 modeled instructions on x86-64 and ARM64, 10 on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_attnets_set`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `epoch`.
+- Argument order: `requested`, `current`, `seq`.
+
+### Reference
+
+- [ETHLIB decoding and checked sequence increment](../../lean/Reference/LanternReference/NodeAttnetsSet.lean), [guarded vectors](../../tests/generator/node_attnets_set.py) and [linked caller checks](../../tests/runner/check_node_attnets_set_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_attnets_set/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_attnets_set/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_attnets_set/Statement.lean).
 
 ## Function `lantern_node_await`
 
@@ -12192,6 +12209,8 @@ lantern_node_subscribe()
 ```
 
 ### Function does
+
+- Compute the epoch mask with [lantern_node_attnets](#function-lantern_node_attnets). Pass that mask and the two metadata words to [lantern_node_attnets_set](#function-lantern_node_attnets_set). Exit on overflow before publishing the digest or the corresponding attestation subnet update.
 
 - One change a step, when `p2p_out` has room (node.md; altair p2p-interface.md, Transitioning the gossip): the topics of the fork of the store's epoch at its ForkDigest, once for each digest, with the record entries.
 - Else those of the epoch `NODE_SUBSCRIBE_AHEAD` later, when its digest differs.
