@@ -208,7 +208,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_prepare`](#function-lantern_node_prepare): starts the payload preparation of the next slot when it is due.
 - [`lantern_node_prepare_go`](#function-lantern_node_prepare_go): starts the payload preparation of a slot on the head.
 - [`lantern_node_produce_engine`](#function-lantern_node_produce_engine): starts the engine call of the first produceBlockV3 entry that waits.
-- [`lantern_node_produce_fail_at`](#function-lantern_node_produce_fail_at): fails a produceBlockV3 entry that waits for its payload.
+- [`lantern_node_produce_fail_at`](#function-lantern_node_produce_fail_at): checks whether a produceBlockV3 entry should receive HTTP 500.
 - [`lantern_node_produce_payload`](#function-lantern_node_produce_payload): takes the engine_getPayload result of a produceBlockV3 entry.
 - [`lantern_node_protocol`](#function-lantern_node_protocol): the method and version of a protocol index.
 - [`lantern_node_prune`](#function-lantern_node_prune): prunes the node at a new finalized epoch.
@@ -6239,6 +6239,8 @@ lantern_node_engine_failed()
 
 ### Function does
 
+- For a failed getPayload check the API target index before selecting its entry. Call [lantern_node_produce_fail_at](#function-lantern_node_produce_fail_at) and, on success with a nonzero HTTP code, pass the same entry and code to lantern_node_produce_fail.
+
 - An engine_newPayload's block takes `NODE_BLOCK_PAYLOAD` with retry the store's slot + 1; an engine_forkchoiceUpdated sets `NODE_FLAG_FCU` again.
 - `fcu_wait` for a forkchoiceUpdated, else `engine_wait`, becomes the slot + 1, and the call ends.
 
@@ -7355,6 +7357,8 @@ lantern_node_event(event)
 | `event` | input | `NodeEvent` |
 
 ### Function does
+
+- For a failed getPayload check the API target index before selecting its entry. Call [lantern_node_produce_fail_at](#function-lantern_node_produce_fail_at) and, on success with a nonzero HTTP code, pass the same entry and code to lantern_node_produce_fail.
 
 - On POOL_CHECK completion, ignore an out-of-range target. Otherwise pass the event and selected entry to [lantern_node_pool_check_done](#function-lantern_node_pool_check_done). Check status and call [lantern_node_pool_drop](#function-lantern_node_pool_drop) for a nonzero removal flag. Check the removal status before queuing BYTES_FREE with the returned data ID.
 
@@ -10610,39 +10614,54 @@ lantern_node_produce_engine() -> flag
 
 ## Function `lantern_node_produce_fail_at`
 
-Fails a produceBlockV3 entry that waits for its payload.
+Determine whether a failed payload request still belongs to a live produceBlockV3 entry.
 
 ### Signature
 
 ```
-lantern_node_produce_fail_at(index)
+lantern_node_produce_fail_at(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `index` | input | u64 in a register |
+| `view` | input | pointer to the 672-byte prefix of the selected `NodeApi` entry through `member` |
+| `out` | output | pointer to the u64 HTTP failure code or zero |
+
+### Returns
+
+- `LANTERN_OK` on all inputs meeting the safety conditions.
+
+### Caller must
+
+- Check the target index against the current API entry count and select the entry at stride 720. Supply disjoint 8-byte aligned extents of 672 and 8 bytes with no address wrap. Keep the readable entry stable, own the writable output exclusively and keep writes separate from code and the return address.
+- Check status before using the output. On success, pass a nonzero code and the selected entry to lantern_node_produce_fail.
 
 ### Function does
 
-- The entry at `index` ends with 500.
+- Write 500 if the connection is nonzero, `op` is `API_OP_PRODUCE_BLOCK_V3` and `member` is `NODE_PRODUCE_PAYLOAD`. Otherwise write zero. The three decision words are public.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the output, modifies the entry, retains a pointer, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 14 modeled instructions on x86-64, 13 on ARM64 and 16 on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_produce_fail_at`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `index`.
+- Argument order: `view`, `out`.
+
+### Reference
+
+- [ETHLIB decoding and failure decision](../../lean/Reference/LanternReference/NodeProduceFailAt.lean), [guarded vectors](../../tests/generator/node_produce_fail_at.py) and [linked caller checks](../../tests/runner/check_node_produce_fail_at_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_produce_fail_at/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_produce_fail_at/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_produce_fail_at/Statement.lean).
 
 ## Function `lantern_node_produce_payload`
 

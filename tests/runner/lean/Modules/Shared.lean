@@ -256,6 +256,7 @@ import LanternReference.NodePendingWitness
 import LanternReference.NodePoolCheckDone
 import LanternReference.NodePoolDrop
 import LanternReference.NodePowBlock
+import LanternReference.NodeProduceFailAt
 import LanternReference.NodeProposerLookahead
 import LanternReference.NodeProtocol
 import LanternReference.NodeReconCount

@@ -2539,7 +2539,22 @@ LOCAL_FUNCTION lantern_node_engine_failed
 1:  cmp     $ENGINE_METHOD_GET_PAYLOAD, %rax  # a getPayload's entry: 500
     jne     2f
     mov     Node_engine_target(%rbx), %rdi
+    PART    %rcx, %rax, %rbx, Node_api
+    cmp     %rax, %rdi
+    jae     972f
+    imul    $NodeApi__mem, %rdi, %r13
+    add     %rcx, %r13
+    mov     %r13, %rdi
+    lea     L(%rsp), %rsi
     call    lantern_node_produce_fail_at
+    test    %rax, %rax
+    jnz     972f
+    mov     L(%rsp), %rsi
+    test    %rsi, %rsi
+    jz      972f
+    mov     %r13, %rdi
+    call    lantern_node_produce_fail
+972:
     LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 2:  cmp     $ENGINE_METHOD_NEW_PAYLOAD, %rax
     jne     9f
@@ -2554,23 +2569,23 @@ LOCAL_FUNCTION lantern_node_engine_failed
 9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_engine_failed
 
-/* The produceBlockV3 entry at index rdi, while it waits for its payload: 500. */
+/* Decide whether this selected API entry is still waiting for its
+ * produceBlockV3 payload. Return the HTTP failure code or zero. */
 LOCAL_FUNCTION lantern_node_produce_fail_at
-    FRAME 0
-    PART    %rcx, %rax, %rbx, Node_api
-    cmp     %rax, %rdi
-    jae     9f
-    imul    $NodeApi__mem, %rdi, %rdi
-    add     %rcx, %rdi
-    cmpq    $0, NodeApi_connection(%rdi)
-    je      9f
-    cmpq    $API_OP_PRODUCE_BLOCK_V3, NodeApi_op(%rdi)
-    jne     9f
-    cmpq    $NODE_PRODUCE_PAYLOAD, NodeApi_member(%rdi)
-    jne     9f
-    mov     $500, %esi
-    call    lantern_node_produce_fail
-9:  UNFRAME 0
+    xor     %r8d, %r8d
+    mov     $500, %r9d
+    mov     NodeApi_connection(%rdi), %rax
+    test    %rax, %rax
+    cmove   %r8, %r9
+    mov     NodeApi_op(%rdi), %rax
+    cmp     $API_OP_PRODUCE_BLOCK_V3, %rax
+    cmovne  %r8, %r9
+    mov     NodeApi_member(%rdi), %rax
+    cmp     $NODE_PRODUCE_PAYLOAD, %rax
+    cmovne  %r8, %r9
+    mov     %r9, (%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_produce_fail_at
 
 /*
@@ -6484,7 +6499,22 @@ LOCAL_FUNCTION lantern_node_event
 870: cmpq   $NODE_WORK_GET_PAYLOAD, NodeAction_work_kind(%r12)
     jne     871f
     mov     NodeAction_target(%r12), %rdi
+    PART    %rcx, %rax, %rbx, Node_api
+    cmp     %rax, %rdi
+    jae     972f
+    imul    $NodeApi__mem, %rdi, %r13
+    add     %rcx, %r13
+    mov     %r13, %rdi
+    lea     L(%rsp), %rsi
     call    lantern_node_produce_fail_at
+    test    %rax, %rax
+    jnz     972f
+    mov     L(%rsp), %rsi
+    test    %rsi, %rsi
+    jz      972f
+    mov     %r13, %rdi
+    call    lantern_node_produce_fail
+972:
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 871: cmpq   $NODE_WORK_NEW_PAYLOAD, NodeAction_work_kind(%r12)
     jne     79f

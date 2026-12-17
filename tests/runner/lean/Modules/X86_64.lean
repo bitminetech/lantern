@@ -234,6 +234,7 @@ import LanternModels.X86_64.lantern_node_pendingImage
 import LanternModels.X86_64.lantern_node_pool_check_doneImage
 import LanternModels.X86_64.lantern_node_pool_dropImage
 import LanternModels.X86_64.lantern_node_pow_blockImage
+import LanternModels.X86_64.lantern_node_produce_fail_atImage
 import LanternModels.X86_64.lantern_node_proposer_lookaheadImage
 import LanternModels.X86_64.lantern_node_protocolImage
 import LanternModels.X86_64.lantern_node_recon_countImage
@@ -1273,6 +1274,7 @@ import LanternProofs.X86_64.lantern_node_pending.Trace
 import LanternProofs.X86_64.lantern_node_pool_check_done.Equal
 import LanternProofs.X86_64.lantern_node_pool_drop.Equal
 import LanternProofs.X86_64.lantern_node_pow_block.Equal
+import LanternProofs.X86_64.lantern_node_produce_fail_at.Equal
 import LanternProofs.X86_64.lantern_node_proposer_lookahead.Equal
 import LanternProofs.X86_64.lantern_node_protocol.Early
 import LanternProofs.X86_64.lantern_node_protocol.Encode

@@ -2634,7 +2634,20 @@ LOCAL_FUNCTION lantern_node_engine_failed
 1:  li      t1, ENGINE_METHOD_GET_PAYLOAD   # a getPayload's entry: 500
     bne     t0, t1, 2f
     ld      a0, Node_engine_target(s1)
+    PART    t0, t1, s1, Node_api
+    bgeu    a0, t1, 972f
+    li      t1, NodeApi__mem
+    mul     s4, a0, t1
+    add     s4, t0, s4
+    mv      a0, s4
+    addi    a1, sp, L
     call    lantern_node_produce_fail_at
+    bnez    a0, 972f
+    ld      a1, L(sp)
+    beqz    a1, 972f
+    mv      a0, s4
+    call    lantern_node_produce_fail
+972:
     LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 2:  li      t1, ENGINE_METHOD_NEW_PAYLOAD
     bne     t0, t1, 9f
@@ -2649,25 +2662,28 @@ LOCAL_FUNCTION lantern_node_engine_failed
 9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_engine_failed
 
-/* The produceBlockV3 entry at index a0, while it waits for its payload: 500. */
+/* Decide whether this selected API entry is still waiting for its
+ * produceBlockV3 payload. Return the HTTP failure code or zero. */
 LOCAL_FUNCTION lantern_node_produce_fail_at
-    FRAME 0
-    PART    t0, t1, s1, Node_api
-    bgeu    a0, t1, 9f
-    li      t1, NodeApi__mem
-    mul     a0, a0, t1
-    add     a0, t0, a0
-    ld      t1, NodeApi_connection(a0)
-    beqz    t1, 9f
+    .option push
+    .option norvc
+    ld      t0, NodeApi_connection(a0)
+    sltu    t0, zero, t0
     ld      t1, NodeApi_op(a0)
-    li      t2, API_OP_PRODUCE_BLOCK_V3
-    bne     t1, t2, 9f
+    addi    t1, t1, -API_OP_PRODUCE_BLOCK_V3
+    seqz    t1, t1
+    and     t0, t0, t1
     ld      t1, NodeApi_member(a0)
-    li      t2, NODE_PRODUCE_PAYLOAD
-    bne     t1, t2, 9f
-    li      a1, 500
-    call    lantern_node_produce_fail
-9:  UNFRAME 0
+    addi    t1, t1, -NODE_PRODUCE_PAYLOAD
+    seqz    t1, t1
+    and     t0, t0, t1
+    sub     t0, zero, t0
+    li      t1, 500
+    and     t0, t0, t1
+    sd      t0, 0(a1)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_node_produce_fail_at
 
 /*
@@ -6621,7 +6637,20 @@ LOCAL_FUNCTION lantern_node_event
 870: li     t2, NODE_WORK_GET_PAYLOAD
     bne     t0, t2, 871f
     ld      a0, NodeAction_target(s3)
+    PART    t0, t1, s1, Node_api
+    bgeu    a0, t1, 972f
+    li      t1, NodeApi__mem
+    mul     s4, a0, t1
+    add     s4, t0, s4
+    mv      a0, s4
+    addi    a1, sp, L
     call    lantern_node_produce_fail_at
+    bnez    a0, 972f
+    ld      a1, L(sp)
+    beqz    a1, 972f
+    mv      a0, s4
+    call    lantern_node_produce_fail
+972:
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 871: li     t2, NODE_WORK_NEW_PAYLOAD
     bne     t0, t2, 79f

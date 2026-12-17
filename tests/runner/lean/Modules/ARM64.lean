@@ -234,6 +234,7 @@ import LanternModels.ARM64.lantern_node_pendingImage
 import LanternModels.ARM64.lantern_node_pool_check_doneImage
 import LanternModels.ARM64.lantern_node_pool_dropImage
 import LanternModels.ARM64.lantern_node_pow_blockImage
+import LanternModels.ARM64.lantern_node_produce_fail_atImage
 import LanternModels.ARM64.lantern_node_proposer_lookaheadImage
 import LanternModels.ARM64.lantern_node_protocolImage
 import LanternModels.ARM64.lantern_node_recon_countImage
@@ -1201,6 +1202,7 @@ import LanternProofs.ARM64.lantern_node_pending.Values
 import LanternProofs.ARM64.lantern_node_pool_check_done.Equal
 import LanternProofs.ARM64.lantern_node_pool_drop.Equal
 import LanternProofs.ARM64.lantern_node_pow_block.Equal
+import LanternProofs.ARM64.lantern_node_produce_fail_at.Equal
 import LanternProofs.ARM64.lantern_node_proposer_lookahead.Equal
 import LanternProofs.ARM64.lantern_node_protocol.Early
 import LanternProofs.ARM64.lantern_node_protocol.Encode

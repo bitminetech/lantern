@@ -5079,7 +5079,20 @@ LOCAL_FUNCTION lantern_node_engine_failed
 1:  cmp     x9, #ENGINE_METHOD_GET_PAYLOAD  /* a getPayload's entry: 500 */
     b.ne    2f
     ldr     x0, [x19, #Node_engine_target]
+    PART    x9, x10, x19, Node_api
+    cmp     x0, x10
+    b.hs    972f
+    mov     x10, #NodeApi__mem
+    madd    x22, x0, x10, x9
+    mov     x0, x22
+    add     x1, sp, #L
     bl      lantern_node_produce_fail_at
+    cbnz    x0, 972f
+    ldr     x1, [sp, #L]
+    cbz     x1, 972f
+    mov     x0, x22
+    bl      lantern_node_produce_fail
+972:
     LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 2:  cmp     x9, #ENGINE_METHOD_NEW_PAYLOAD
     b.ne    9f
@@ -5094,25 +5107,22 @@ LOCAL_FUNCTION lantern_node_engine_failed
 9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_engine_failed
 
-/* The produceBlockV3 entry at index x0, while it waits for its payload: 500. */
+/* Decide whether this selected API entry is still waiting for its
+ * produceBlockV3 payload. Return the HTTP failure code or zero. */
 LOCAL_FUNCTION lantern_node_produce_fail_at
-    FRAME 0
-    PART    x9, x10, x19, Node_api
-    cmp     x0, x10
-    b.hs    9f
-    mov     x10, #NodeApi__mem
-    madd    x0, x0, x10, x9
+    mov     x12, #500
     ldr     x9, [x0, #NodeApi_connection]
-    cbz     x9, 9f
+    cmp     x9, #0
+    csel    x12, xzr, x12, eq
     ldr     x9, [x0, #NodeApi_op]
     cmp     x9, #API_OP_PRODUCE_BLOCK_V3
-    b.ne    9f
+    csel    x12, x12, xzr, eq
     ldr     x9, [x0, #NodeApi_member]
     cmp     x9, #NODE_PRODUCE_PAYLOAD
-    b.ne    9f
-    mov     x1, #500
-    bl      lantern_node_produce_fail
-9:  UNFRAME 0
+    csel    x12, x12, xzr, eq
+    str     x12, [x1]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_produce_fail_at
 
 /*
@@ -6491,7 +6501,20 @@ LOCAL_FUNCTION lantern_node_event
 870: cmp    x9, #NODE_WORK_GET_PAYLOAD
     b.ne    871f
     ldr     x0, [x21, #NodeAction_target]
+    PART    x9, x10, x19, Node_api
+    cmp     x0, x10
+    b.hs    972f
+    mov     x10, #NodeApi__mem
+    madd    x22, x0, x10, x9
+    mov     x0, x22
+    add     x1, sp, #L
     bl      lantern_node_produce_fail_at
+    cbnz    x0, 972f
+    ldr     x1, [sp, #L]
+    cbz     x1, 972f
+    mov     x0, x22
+    bl      lantern_node_produce_fail
+972:
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 871: cmp    x9, #NODE_WORK_NEW_PAYLOAD
     b.ne    79f
