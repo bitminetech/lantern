@@ -35,14 +35,14 @@ RV_ZERO_CALLS = {
     "lantern_node_publish": 2,
 }
 MULTIPLE = {
-    "node_step": 3,
+    "node_step": 4,
     "node_drop_sidecars": 2, "node_lacks_sidecars": 2, "node_sidecar_ask": 2,
     "node_backfill_ask": 3, "node_event": 3, "node_request": 9,
     "node_status_bytes": 2, "node_subscribe": 2, "node_message": 2,
     "node_sync": 3, "node_run": 5, "node_publish": 2, "node_api_event": 10,
 }
 SINGLE = """
-node_sig_input node_pool_checks node_shed node_gossip_shed node_import_now
+node_sig_input node_pool_checks node_shed node_import_now
 node_engine_next node_engine_failed node_engine_read
 node_short_columns node_head node_backfill_link
 node_attnets

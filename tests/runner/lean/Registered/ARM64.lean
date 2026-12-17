@@ -540,6 +540,8 @@ import Registered.ARM64.lantern_node_envelope_response.Statement
 import Registered.ARM64.lantern_node_envelope_response.Axioms
 import Registered.ARM64.lantern_node_envelope_gossip.Statement
 import Registered.ARM64.lantern_node_envelope_gossip.Axioms
+import Registered.ARM64.lantern_node_gossip_shed.Statement
+import Registered.ARM64.lantern_node_gossip_shed.Axioms
 import Registered.ARM64.lantern_seen_init.Statement
 import Registered.ARM64.lantern_seen_init.Axioms
 import Registered.ARM64.lantern_db_init.Statement

@@ -158,7 +158,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_free_responses`](#function-lantern_node_free_responses): the count of free NodeResponse entries.
 - [`lantern_node_gossip_held`](#function-lantern_node_gossip_held): the IGNORE of a gloas gossip check whose state the node does not hold, for lantern_node_gossip.
 - [`lantern_node_gossip_member`](#function-lantern_node_gossip_member): the slot, committee and member of a valid beacon_attestation, for lantern_node_gossip.
-- [`lantern_node_gossip_shed`](#function-lantern_node_gossip_shed): frees the proposer states of gossip that no work uses.
+- [`lantern_node_gossip_shed`](#function-lantern_node_gossip_shed): selects unused gossip proposer states for retirement after two slots.
 - [`lantern_node_gossip_state`](#function-lantern_node_gossip_state): the proposer state of a gossip message.
 - [`lantern_node_gossip_state_done`](#function-lantern_node_gossip_state_done): ends the use of a proposer state by a GOSSIP work.
 - [`lantern_node_head`](#function-lantern_node_head): finds the head of the node's store.
@@ -537,6 +537,8 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 - The shell keeps the Beacon API's connections: it reads each request with lantern_http_request and passes it in a `NODE_EV_API`, one request of a connection at a time, and writes the bytes of each `NODE_ACT_API_SEND` to its connection. A connection is a u64 the shell gives.
 
 ### Function does
+
+- For gossip state retirement, after [lantern_node_shed](#function-lantern_node_shed) pass `NODE_CURRENT_SLOT` and the two proposer records to [lantern_node_gossip_shed](#function-lantern_node_gossip_shed). Check status before consuming the IDs in order. Skip zeros and stop when fewer than 32 bytes of action space remain. Publish each `STATE_FREE` before clearing the corresponding 56-byte record.
 
 - Walk the pinned libp2p actions in record order for each completed round. Start with wakeup 2^64 − 1 and use [lantern_node_p2p_notices](#function-lantern_node_p2p_notices) to update the time and select each application notice. Deliver selected records to [lantern_node_notice](#function-lantern_node_notice) before advancing by the record size.
 
@@ -8474,33 +8476,59 @@ lantern_node_gossip_member() -> status
 
 ## Function `lantern_node_gossip_shed`
 
-Frees the proposer states of gossip that no work uses.
+Selects unused gossip proposer states for retirement after two slots.
 
 ### Signature
 
 ```
-lantern_node_gossip_shed()
+lantern_node_gossip_shed(view, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `view` | input | Seven little-endian u64 words containing the current store slot followed by the slot, use count and ID of each of the two cache entries in order |
+| `out` | output | Two little-endian u64 retirement IDs in cache order |
+
+### Returns
+
+- Returns `OK` (0) for every query.
+
+### Caller must
+
+- Lend a readable 56-byte view and a disjoint exclusively writable 16-byte output, both public and 8-byte aligned, for the call.
+- Supply a consistent snapshot of both proposer records, using zero for an absent ID.
 
 ### Function does
 
-- Each gossip_states entry with a state, no use and a slot + 2 at most the store's slot: a STATE_FREE of its state, when the actions have room (node.md, NodeGossipState).
+- For each record write its ID if its use count is zero and the current slot is at least two slots after its slot. Compare mathematical slot numbers without wraparound. Write zero otherwise.
+- A zero result for a record means that no free is due.
 
 ### Function never
 
-- Makes an OS call.
+- Reads prior output, changes the input or cache, retains addresses, calls another function or frees a state.
+
+### Effects
+
+- Writes both words without OS or resource effects.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
+- Takes 23 instructions on x86-64, 23 on ARM64 and 25 on RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_gossip_shed`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- L0, local to the core object. The section 6 argument order is `view`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodeGossipShed.ref` uses ETHLIB little-endian words. The theorem `eligible` characterizes nonzero retirement IDs and `cutoff` proves the unsigned subtraction test for all slot numbers.
+
+### Proofs
+
+- The `equal` statements cover both retirement decisions on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_gossip_shed/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_gossip_shed/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_gossip_shed/Statement.lean). Linked checks bind the caller's capacity guards, ordered free actions and record clearing.
 
 ## Function `lantern_node_gossip_state`
 

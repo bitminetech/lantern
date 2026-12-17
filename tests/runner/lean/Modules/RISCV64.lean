@@ -233,6 +233,7 @@ import LanternModels.RISCV64.lantern_node_free_blockImage
 import LanternModels.RISCV64.lantern_node_free_envelopeImage
 import LanternModels.RISCV64.lantern_node_free_responsesImage
 import LanternModels.RISCV64.lantern_node_gossip_heldImage
+import LanternModels.RISCV64.lantern_node_gossip_shedImage
 import LanternModels.RISCV64.lantern_node_gossip_state_doneImage
 import LanternModels.RISCV64.lantern_node_justifiedImage
 import LanternModels.RISCV64.lantern_node_max_blobsImage
@@ -1768,6 +1769,9 @@ import LanternProofs.RISCV64.lantern_node_free_envelope.Program
 import LanternProofs.RISCV64.lantern_node_free_envelope.Replay
 import LanternProofs.RISCV64.lantern_node_free_responses.Equal
 import LanternProofs.RISCV64.lantern_node_gossip_held.Equal
+import LanternProofs.RISCV64.lantern_node_gossip_shed.Equal
+import LanternProofs.RISCV64.lantern_node_gossip_shed.Program
+import LanternProofs.RISCV64.lantern_node_gossip_shed.Replay
 import LanternProofs.RISCV64.lantern_node_gossip_state_done.Equal
 import LanternProofs.RISCV64.lantern_node_gossip_state_done.Program
 import LanternProofs.RISCV64.lantern_node_gossip_state_done.Replay

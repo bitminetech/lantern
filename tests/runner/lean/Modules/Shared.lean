@@ -254,6 +254,7 @@ import LanternReference.NodeFreeBlock
 import LanternReference.NodeFreeEnvelope
 import LanternReference.NodeFreeResponses
 import LanternReference.NodeGossipHeld
+import LanternReference.NodeGossipShed
 import LanternReference.NodeGossipStateDone
 import LanternReference.NodeJustified
 import LanternReference.NodeMaxBlobs

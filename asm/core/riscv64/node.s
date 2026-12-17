@@ -1533,44 +1533,42 @@ LOCAL_FUNCTION lantern_node_post_state
     LEAVE 0
 END_FUNCTION lantern_node_post_state
 
-/*
- * The proposer states of gossip that no work uses go (node.md): each gossip_states entry with a
- * state, no use and a slot + 2 at most the store's slot, when the actions have room. s3 an entry,
- * s4 the store's slot, s7 the entries left.
- */
+/* Select both unused proposer states at least two slots old.
+ * The guard on the current slot prevents subtraction from wrapping into
+ * an eligible slot at genesis. Zero IDs leave the entries alone. */
+.if NODE_GOSSIP_STATES != 2 || NodeGossipState__mem != 56
+.error "unexpected gossip cache layout"
+.endif
 LOCAL_FUNCTION lantern_node_gossip_shed
-    ENTER (0 + NODE_CURRENT_SLOT_BYTES)
-    mv      a0, s2
-    NODE_CURRENT_SLOT (L + 0)
-    mv      s4, a0
-    ADDQ    s3, s1, Node_gossip_states
-    li      s7, NODE_GOSSIP_STATES
-1:  ld      t0, NodeGossipState_state(s3)
-    beqz    t0, 2f
-    ld      t0, NodeGossipState_uses(s3)
-    bnez    t0, 2f
-    ld      t0, NodeGossipState_slot(s3)
-    addi    t1, t0, 2
-    bltu    t1, t0, 2f
-    bltu    s4, t1, 2f
-    li      a0, 32
-    call    lantern_node_room
-    beqz    a0, 9f
-    li      a0, NODE_ACT_STATE_FREE
-    ld      a1, NodeGossipState_state(s3)
-    li      a2, 0
-    call    lantern_node_ids
-    sd      zero, 0(s3)                     # the entry becomes zero
-    sd      zero, 8(s3)
-    sd      zero, 16(s3)
-    sd      zero, 24(s3)
-    sd      zero, 32(s3)
-    sd      zero, 40(s3)
-    sd      zero, 48(s3)
-2:  addi    s3, s3, NodeGossipState__mem
-    addi    s7, s7, -1
-    bnez    s7, 1b
-9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    sltiu   t3, t0, 2
+    addi    t0, t0, -2
+    ld      t1, 8(a0)
+    sltu    t1, t0, t1
+    or      t1, t1, t3
+    ld      t2, 16(a0)
+    or      t1, t1, t2
+    sltiu   t1, t1, 1
+    sub     t1, zero, t1
+    ld      t2, 24(a0)
+    and     t1, t1, t2
+    ld      t2, 32(a0)
+    sltu    t2, t0, t2
+    or      t2, t2, t3
+    ld      t0, 40(a0)
+    or      t2, t2, t0
+    sltiu   t2, t2, 1
+    sub     t2, zero, t2
+    ld      t0, 48(a0)
+    and     t2, t2, t0
+    sd      t1, 0(a1)
+    sd      t2, 8(a1)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_node_gossip_shed
 
 /*
@@ -13882,7 +13880,63 @@ FUNCTION lantern_node_step
 791:
     call    lantern_node_engine_next
     call    lantern_node_shed                       # the post-states the node can rebuild go
-    call    lantern_node_gossip_shed                # the proposer states of gossip no work uses go
+    /* Publish each STATE_FREE before clearing the corresponding cache row.
+     * Stop at the first action that does not fit. */
+    mv      a0, s2
+    NODE_CURRENT_SLOT (L + 224)
+    sd      a0, (L + 128)(sp)
+    ADDQ    t1, s1, Node_gossip_states
+    ld      t0, (0 * NodeGossipState__mem + NodeGossipState_slot)(t1)
+    sd      t0, (L + 136)(sp)
+    ld      t0, (0 * NodeGossipState__mem + NodeGossipState_uses)(t1)
+    sd      t0, (L + 144)(sp)
+    ld      t0, (0 * NodeGossipState__mem + NodeGossipState_state)(t1)
+    sd      t0, (L + 152)(sp)
+    ld      t0, (1 * NodeGossipState__mem + NodeGossipState_slot)(t1)
+    sd      t0, (L + 160)(sp)
+    ld      t0, (1 * NodeGossipState__mem + NodeGossipState_uses)(t1)
+    sd      t0, (L + 168)(sp)
+    ld      t0, (1 * NodeGossipState__mem + NodeGossipState_state)(t1)
+    sd      t0, (L + 176)(sp)
+    addi    a0, sp, L + 128
+    addi    a1, sp, L + 184
+    call    lantern_node_gossip_shed
+    bnez    a0, 973f
+971: ld   t0, (L + 184)(sp)
+    beqz    t0, 972f
+    li      a0, 32
+    call    lantern_node_room
+    beqz    a0, 973f
+    li      a0, NODE_ACT_STATE_FREE
+    ld      a1, (L + 184)(sp)
+    li      a2, 0
+    call    lantern_node_ids
+    ADDQ    t1, s1, (Node_gossip_states + 0 * NodeGossipState__mem)
+    sd      zero, 0(t1)
+    sd      zero, 8(t1)
+    sd      zero, 16(t1)
+    sd      zero, 24(t1)
+    sd      zero, 32(t1)
+    sd      zero, 40(t1)
+    sd      zero, 48(t1)
+972: ld   t0, (L + 192)(sp)
+    beqz    t0, 973f
+    li      a0, 32
+    call    lantern_node_room
+    beqz    a0, 973f
+    li      a0, NODE_ACT_STATE_FREE
+    ld      a1, (L + 192)(sp)
+    li      a2, 0
+    call    lantern_node_ids
+    ADDQ    t1, s1, (Node_gossip_states + 1 * NodeGossipState__mem)
+    sd      zero, 0(t1)
+    sd      zero, 8(t1)
+    sd      zero, 16(t1)
+    sd      zero, 24(t1)
+    sd      zero, 32(t1)
+    sd      zero, 40(t1)
+    sd      zero, 48(t1)
+973:
     call    lantern_node_api_head_events            # the head and finalized_checkpoint events, at a quiet point
     call    lantern_node_lc_due                     # the light client updates due on gossip
     call    lantern_node_produce_due                # the produceBlockV3 entries whose bid is late

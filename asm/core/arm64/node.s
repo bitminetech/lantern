@@ -1466,42 +1466,37 @@ LOCAL_FUNCTION lantern_node_post_state
     LEAVE 0
 END_FUNCTION lantern_node_post_state
 
-/*
- * The proposer states of gossip that no work uses go (node.md): each gossip_states entry with a
- * state, no use and a slot + 2 at most the store's slot, when the actions have room. x21 an entry,
- * x22 the store's slot, x25 the entries left.
- */
+/* Select both unused proposer states at least two slots old.
+ * The guard on the current slot prevents subtraction from wrapping into
+ * an eligible slot at genesis. Zero IDs leave the entries alone. */
+.if NODE_GOSSIP_STATES != 2 || NodeGossipState__mem != 56
+.error "unexpected gossip cache layout"
+.endif
 LOCAL_FUNCTION lantern_node_gossip_shed
-    ENTER (0 + NODE_CURRENT_SLOT_BYTES)
-    mov     x0, x20
-    NODE_CURRENT_SLOT (L + 0)
-    mov     x22, x0
-    ADDQ    x21, x19, Node_gossip_states
-    mov     x25, #NODE_GOSSIP_STATES
-1:  ldr     x9, [x21, #NodeGossipState_state]
-    cbz     x9, 2f
-    ldr     x9, [x21, #NodeGossipState_uses]
-    cbnz    x9, 2f
-    ldr     x9, [x21, #NodeGossipState_slot]
-    adds    x9, x9, #2
-    b.cs    2f
-    cmp     x9, x22
-    b.hi    2f
-    mov     x0, #32
-    bl      lantern_node_room
-    cbz     x0, 9f
-    mov     x0, #NODE_ACT_STATE_FREE
-    ldr     x1, [x21, #NodeGossipState_state]
-    mov     x2, #0
-    bl      lantern_node_ids
-    stp     xzr, xzr, [x21]                 /* the entry becomes zero */
-    stp     xzr, xzr, [x21, #16]
-    stp     xzr, xzr, [x21, #32]
-    str     xzr, [x21, #48]
-2:  add     x21, x21, #NodeGossipState__mem
-    subs    x25, x25, #1
-    b.ne    1b
-9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x11, [x0, #24]
+    ldr     x10, [x0, #48]
+    cmp     x9, #2
+    csel    x11, x11, xzr, hs
+    csel    x10, x10, xzr, hs
+    sub     x9, x9, #2
+    ldr     x12, [x0, #8]
+    cmp     x9, x12
+    csel    x11, x11, xzr, hs
+    ldr     x12, [x0, #16]
+    cmp     x12, #0
+    csel    x11, x11, xzr, eq
+    ldr     x12, [x0, #32]
+    cmp     x9, x12
+    csel    x10, x10, xzr, hs
+    ldr     x12, [x0, #40]
+    cmp     x12, #0
+    csel    x10, x10, xzr, eq
+    str     x11, [x1]
+    str     x10, [x1, #8]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_gossip_shed
 
 /*
@@ -13399,7 +13394,57 @@ FUNCTION lantern_node_step
 791:
     bl      lantern_node_engine_next
     bl      lantern_node_shed                       /* the post-states the node can rebuild go */
-    bl      lantern_node_gossip_shed                /* the proposer states of gossip no work uses go */
+    /* Publish each STATE_FREE before clearing the corresponding cache row.
+     * Stop at the first action that does not fit. */
+    mov     x0, x20
+    NODE_CURRENT_SLOT (L + 208)
+    str     x0, [sp, #(L + 128)]
+    ADDQ    x10, x19, Node_gossip_states
+    ldr     x9, [x10, #(0 * NodeGossipState__mem + NodeGossipState_slot)]
+    str     x9, [sp, #(L + 136)]
+    ldr     x9, [x10, #(0 * NodeGossipState__mem + NodeGossipState_uses)]
+    str     x9, [sp, #(L + 144)]
+    ldr     x9, [x10, #(0 * NodeGossipState__mem + NodeGossipState_state)]
+    str     x9, [sp, #(L + 152)]
+    ldr     x9, [x10, #(1 * NodeGossipState__mem + NodeGossipState_slot)]
+    str     x9, [sp, #(L + 160)]
+    ldr     x9, [x10, #(1 * NodeGossipState__mem + NodeGossipState_uses)]
+    str     x9, [sp, #(L + 168)]
+    ldr     x9, [x10, #(1 * NodeGossipState__mem + NodeGossipState_state)]
+    str     x9, [sp, #(L + 176)]
+    add     x0, sp, #(L + 128)
+    add     x1, sp, #(L + 184)
+    bl      lantern_node_gossip_shed
+    cbnz    x0, 973f
+971: ldr  x9, [sp, #(L + 184)]
+    cbz     x9, 972f
+    mov     x0, #32
+    bl      lantern_node_room
+    cbz     x0, 973f
+    mov     x0, #NODE_ACT_STATE_FREE
+    ldr     x1, [sp, #(L + 184)]
+    mov     x2, #0
+    bl      lantern_node_ids
+    ADDQ    x10, x19, (Node_gossip_states + 0 * NodeGossipState__mem)
+    stp     xzr, xzr, [x10]
+    stp     xzr, xzr, [x10, #16]
+    stp     xzr, xzr, [x10, #32]
+    str     xzr, [x10, #48]
+972: ldr  x9, [sp, #(L + 192)]
+    cbz     x9, 973f
+    mov     x0, #32
+    bl      lantern_node_room
+    cbz     x0, 973f
+    mov     x0, #NODE_ACT_STATE_FREE
+    ldr     x1, [sp, #(L + 192)]
+    mov     x2, #0
+    bl      lantern_node_ids
+    ADDQ    x10, x19, (Node_gossip_states + 1 * NodeGossipState__mem)
+    stp     xzr, xzr, [x10]
+    stp     xzr, xzr, [x10, #16]
+    stp     xzr, xzr, [x10, #32]
+    str     xzr, [x10, #48]
+973:
     bl      lantern_node_api_head_events            /* the head and finalized_checkpoint events, at a quiet point */
     bl      lantern_node_lc_due                     /* the light client updates due on gossip */
     bl      lantern_node_produce_due                /* the produceBlockV3 entries whose bid is late */

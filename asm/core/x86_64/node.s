@@ -1473,47 +1473,37 @@ LOCAL_FUNCTION lantern_node_post_state
     LEAVE 0
 END_FUNCTION lantern_node_post_state
 
-/*
- * The proposer states of gossip that no work uses go (node.md): each gossip_states entry with a
- * state, no use and a slot + 2 at most the store's slot, when the actions have room. r12 an entry,
- * r13 the store's slot, S7 the entries left.
- */
+/* Select both unused proposer states at least two slots old.
+ * The guard on the current slot prevents subtraction from wrapping into
+ * an eligible slot at genesis. Zero IDs leave the entries alone. */
+.if NODE_GOSSIP_STATES != 2 || NodeGossipState__mem != 56
+.error "unexpected gossip cache layout"
+.endif
 LOCAL_FUNCTION lantern_node_gossip_shed
-    ENTER (0 + NODE_CURRENT_SLOT_BYTES)
-    mov     %rbp, %rdi
-    NODE_CURRENT_SLOT (L + 0)
-    mov     %rax, %r13
-    lea     Node_gossip_states(%rbx), %r12
-    movq    $NODE_GOSSIP_STATES, S7(%rsp)
-1:  cmpq    $0, NodeGossipState_state(%r12)
-    je      2f
-    cmpq    $0, NodeGossipState_uses(%r12)
-    jne     2f
-    mov     NodeGossipState_slot(%r12), %rax
-    add     $2, %rax
-    jc      2f
-    cmp     %r13, %rax
-    ja      2f
-    mov     $32, %edi
-    call    lantern_node_room
-    test    %rax, %rax
-    jz      9f
-    mov     $NODE_ACT_STATE_FREE, %edi
-    mov     NodeGossipState_state(%r12), %rsi
-    xor     %edx, %edx
-    call    lantern_node_ids
-    xor     %eax, %eax                      # the entry becomes zero
-    mov     %rax, NodeGossipState_state(%r12)
-    mov     %rax, (NodeGossipState_root + 0)(%r12)
-    mov     %rax, (NodeGossipState_root + 8)(%r12)
-    mov     %rax, (NodeGossipState_root + 16)(%r12)
-    mov     %rax, (NodeGossipState_root + 24)(%r12)
-    mov     %rax, NodeGossipState_slot(%r12)
-    mov     %rax, NodeGossipState_uses(%r12)
-2:  add     $NodeGossipState__mem, %r12
-    decq    S7(%rsp)
-    jnz     1b
-9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    xor     %r8d, %r8d
+    mov     24(%rdi), %r9
+    mov     48(%rdi), %rcx
+    sub     $2, %rax
+    cmovb   %r8, %r9
+    cmovb   %r8, %rcx
+    mov     8(%rdi), %rdx
+    cmp     %rdx, %rax
+    cmovb   %r8, %r9
+    mov     16(%rdi), %rdx
+    test    %rdx, %rdx
+    cmovne  %r8, %r9
+    mov     32(%rdi), %rdx
+    cmp     %rdx, %rax
+    cmovb   %r8, %rcx
+    mov     40(%rdi), %rdx
+    test    %rdx, %rdx
+    cmovne  %r8, %rcx
+    mov     %r9, (%rsi)
+    mov     %rcx, 8(%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_gossip_shed
 
 /*
@@ -13592,7 +13582,67 @@ FUNCTION lantern_node_step
 791:
     call    lantern_node_engine_next
     call    lantern_node_shed                       # the post-states the node can rebuild go
-    call    lantern_node_gossip_shed                # the proposer states of gossip no work uses go
+    /* Publish each STATE_FREE before clearing the corresponding cache row.
+     * Stop at the first action that does not fit. */
+    mov     %rbp, %rdi
+    NODE_CURRENT_SLOT (L + 240)
+    mov     %rax, (L + 128)(%rsp)
+    mov     (Node_gossip_states + 0 * NodeGossipState__mem + NodeGossipState_slot)(%rbx), %rax
+    mov     %rax, (L + 136)(%rsp)
+    mov     (Node_gossip_states + 0 * NodeGossipState__mem + NodeGossipState_uses)(%rbx), %rax
+    mov     %rax, (L + 144)(%rsp)
+    mov     (Node_gossip_states + 0 * NodeGossipState__mem + NodeGossipState_state)(%rbx), %rax
+    mov     %rax, (L + 152)(%rsp)
+    mov     (Node_gossip_states + 1 * NodeGossipState__mem + NodeGossipState_slot)(%rbx), %rax
+    mov     %rax, (L + 160)(%rsp)
+    mov     (Node_gossip_states + 1 * NodeGossipState__mem + NodeGossipState_uses)(%rbx), %rax
+    mov     %rax, (L + 168)(%rsp)
+    mov     (Node_gossip_states + 1 * NodeGossipState__mem + NodeGossipState_state)(%rbx), %rax
+    mov     %rax, (L + 176)(%rsp)
+    lea     (L + 128)(%rsp), %rdi
+    lea     (L + 184)(%rsp), %rsi
+    call    lantern_node_gossip_shed
+    test    %rax, %rax
+    jne     973f
+971: cmpq $0, (L + 184)(%rsp)
+    je      972f
+    mov     $32, %edi
+    call    lantern_node_room
+    test    %rax, %rax
+    jz      973f
+    mov     $NODE_ACT_STATE_FREE, %edi
+    mov     (L + 184)(%rsp), %rsi
+    xor     %edx, %edx
+    call    lantern_node_ids
+    lea     (Node_gossip_states + 0 * NodeGossipState__mem)(%rbx), %rdx
+    xor     %eax, %eax
+    mov     %rax, 0(%rdx)
+    mov     %rax, 8(%rdx)
+    mov     %rax, 16(%rdx)
+    mov     %rax, 24(%rdx)
+    mov     %rax, 32(%rdx)
+    mov     %rax, 40(%rdx)
+    mov     %rax, 48(%rdx)
+972: cmpq $0, (L + 192)(%rsp)
+    je      973f
+    mov     $32, %edi
+    call    lantern_node_room
+    test    %rax, %rax
+    jz      973f
+    mov     $NODE_ACT_STATE_FREE, %edi
+    mov     (L + 192)(%rsp), %rsi
+    xor     %edx, %edx
+    call    lantern_node_ids
+    lea     (Node_gossip_states + 1 * NodeGossipState__mem)(%rbx), %rdx
+    xor     %eax, %eax
+    mov     %rax, 0(%rdx)
+    mov     %rax, 8(%rdx)
+    mov     %rax, 16(%rdx)
+    mov     %rax, 24(%rdx)
+    mov     %rax, 32(%rdx)
+    mov     %rax, 40(%rdx)
+    mov     %rax, 48(%rdx)
+973:
     call    lantern_node_api_head_events            # the head and finalized_checkpoint events, at a quiet point
     call    lantern_node_lc_due                     # the light client updates due on gossip
     call    lantern_node_produce_due                # the produceBlockV3 entries whose bid is late
