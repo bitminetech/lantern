@@ -404,6 +404,7 @@ lantern_app_api_action(action)
 - Sends the action's bytes on its connection, or closes it.
 - After the bytes with last 1, starts the slot's next request.
 - Drops an action of a connection that is no longer open.
+- Pass the view at slot offset 32 to [lantern_app_api_due](#function-lantern_app_api_due). On success with a nonzero flag, queue NODE_EV_API_SENT for that connection.
 
 ### Function never
 
@@ -459,40 +460,55 @@ lantern_app_api_close(connection)
 
 ## Function `lantern_app_api_due`
 
-Owes the node an API_SENT of a connection once its bytes in flight are few.
+Consume a pending API_SENT notification once another chunk fits in the send window.
 
 ### Signature
 
 ```
-lantern_app_api_due(slot, connection)
+lantern_app_api_due(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `slot` | input | the connection's slot |
-| `connection` | input | u64 in a register |
+| `view` | state | pointer to two u64 words at slot offset 32, bytes in flight and notification pending |
+| `out` | output | pointer to one u64 notification flag |
+
+### Returns
+
+- `LANTERN_OK` for every admitted call.
+
+### Caller must
+
+- Provide disjoint, 8-byte aligned extents of 16 and 8 bytes without address wrap. Borrow the view exclusively for reading and permit writes to the pending word. Reserve the output exclusively for writing. Keep both clear of code and the return address. All fields are public.
+- Check status before using the flag. For a nonzero flag, queue NODE_EV_API_SENT for the connection that owns this slot.
 
 ### Function does
 
-- Queues a NODE_EV_API_SENT of the connection once the slot's bytes in flight are at most `APP_API_SEND_WINDOW` - `NODE_API_CHUNK`.
+- If bytes in flight are at most 65,536 (`APP_API_SEND_WINDOW - NODE_API_CHUNK`), return the pending word in the output and clear it. Otherwise write zero to the output and preserve the pending word.
+- Preserve every other byte, including bytes in flight.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the old output, retains pointers, queues events, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 11 modeled instructions on x86-64 and RISC-V, 9 on ARM64.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_api_due`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `slot`, `connection`.
+- Argument order: `view`, `out`.
+
+### Reference
+
+- [ETHLIB decoding and window rule](../../lean/Reference/LanternReference/AppApiDue.lean), [guarded vectors](../../tests/generator/app_api_due.py) and [linked caller checks](../../tests/runner/check_app_api_due_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_api_due/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_api_due/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_api_due/Statement.lean).
 
 ## Function `lantern_app_api_flush`
 
@@ -577,6 +593,7 @@ lantern_app_api_poll()
 - SENT ends a slot's draining once its bytes are out; CLOSED frees the slot.
 - A slot that waits for no answer with no bytes for `APP_API_IDLE_MS` closes, as does a draining one.
 - Then the shell actions go out.
+- Pass the view at slot offset 32 to [lantern_app_api_due](#function-lantern_app_api_due). On success with a nonzero flag, queue NODE_EV_API_SENT for that connection.
 
 ### Function never
 

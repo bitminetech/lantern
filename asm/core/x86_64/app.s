@@ -6210,9 +6210,16 @@ LOCAL_FUNCTION lantern_app_api_action
     cmpq    $0, 24(%rbp)                    # last: the slot reads its next request
     jne     97f
     movq    $1, 40(%r12)                    # else an API_SENT is owed
-    mov     %r12, %rdi
-    mov     16(%rbp), %rsi
+    lea     32(%r12), %rdi
+    lea     L(%rsp), %rsi
     call    lantern_app_api_due
+    test    %rax, %rax
+    jnz     99f
+    cmpq    $0, L(%rsp)
+    je      99f
+    mov     $NODE_EV_API_SENT, %edi
+    mov     16(%rbp), %rsi
+    call    lantern_app_api_note
     jmp     99f
 97:
     movq    $APP_API_READING, 8(%r12)
@@ -6238,17 +6245,21 @@ LOCAL_FUNCTION lantern_app_api_note
     UNFRAME 32
 END_FUNCTION lantern_app_api_note
 
-/* The slot rdi of the connection rsi, owing an API_SENT: it goes once the slot's bytes in flight are at most APP_API_SEND_WINDOW - NODE_API_CHUNK. */
+/* The public in-flight count and pending word are adjacent at slot + 32.
+ * Transfer the pending word to the caller if another whole chunk fits. */
 LOCAL_FUNCTION lantern_app_api_due
-    FRAME 0
-    cmpq    $0, 40(%rdi)
-    je      9f
-    cmpq    $(APP_API_SEND_WINDOW - NODE_API_CHUNK), 32(%rdi)
-    ja      9f
-    movq    $0, 40(%rdi)
-    mov     $NODE_EV_API_SENT, %edi
-    call    lantern_app_api_note
-9:  UNFRAME 0
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    xor     %r8d, %r8d
+    cmp     $(APP_API_SEND_WINDOW - NODE_API_CHUNK), %rax
+    mov     %rcx, %rax
+    cmovbe  %r8, %rax
+    cmova   %r8, %rcx
+    mov     %rcx, (%rsi)
+    mov     %rax, 8(%rdi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_api_due
 
 /*
@@ -6401,9 +6412,16 @@ LOCAL_FUNCTION lantern_app_api_poll
     mov     %r15, %rdi
     call    lantern_app_api_close
     jmp     79f
-302: mov    %rax, %rdi
-    mov     %r15, %rsi
+302: lea    32(%rax), %rdi
+    lea     L(%rsp), %rsi
     call    lantern_app_api_due
+    test    %rax, %rax
+    jnz     79f
+    cmpq    $0, L(%rsp)
+    je      79f
+    mov     $NODE_EV_API_SENT, %edi
+    mov     %r15, %rsi
+    call    lantern_app_api_note
     jmp     79f
 30: cmp     $LIBP2P_EVENT_RECEIVED, %rax
     je      31f

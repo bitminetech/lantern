@@ -6123,9 +6123,15 @@ LOCAL_FUNCTION lantern_app_api_action
     cbnz    x9, 97f
     mov     x9, #1                          /* else an API_SENT is owed */
     str     x9, [x22, #40]
-    mov     x0, x22
-    ldr     x1, [x20, #16]
+    add     x0, x22, #32
+    add     x1, sp, #L
     bl      lantern_app_api_due
+    cbnz    x0, 99f
+    ldr     x9, [sp, #L]
+    cbz     x9, 99f
+    mov     x0, #NODE_EV_API_SENT
+    ldr     x1, [x20, #16]
+    bl      lantern_app_api_note
     b       99f
 97:
     mov     x9, #APP_API_READING
@@ -6153,19 +6159,19 @@ LOCAL_FUNCTION lantern_app_api_note
     UNFRAME 32
 END_FUNCTION lantern_app_api_note
 
-/* The slot x0 of the connection x1, owing an API_SENT: it goes once the slot's bytes in flight are at most APP_API_SEND_WINDOW - NODE_API_CHUNK. */
+/* The public in-flight count and pending word are adjacent at slot + 32.
+ * Transfer the pending word to the caller if another whole chunk fits. */
 LOCAL_FUNCTION lantern_app_api_due
-    FRAME 0
-    ldr     x9, [x0, #40]
-    cbz     x9, 9f
-    ldr     x9, [x0, #32]
-    MOVQ    x10, APP_API_SEND_WINDOW - NODE_API_CHUNK
-    cmp     x9, x10
-    b.hi    9f
-    str     xzr, [x0, #40]
-    mov     x0, #NODE_EV_API_SENT
-    bl      lantern_app_api_note
-9:  UNFRAME 0
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    cmp     x9, #(APP_API_SEND_WINDOW - NODE_API_CHUNK)
+    csel    x11, x10, xzr, ls
+    csel    x10, xzr, x10, ls
+    str     x11, [x1]
+    str     x10, [x0, #8]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_app_api_due
 
 /*
@@ -6312,8 +6318,15 @@ LOCAL_FUNCTION lantern_app_api_poll
     mov     x0, x24
     bl      lantern_app_api_close
     b       79f
-32: mov     x1, x24
+32: add     x0, x0, #32
+    add     x1, sp, #L
     bl      lantern_app_api_due
+    cbnz    x0, 79f
+    ldr     x9, [sp, #L]
+    cbz     x9, 79f
+    mov     x0, #NODE_EV_API_SENT
+    mov     x1, x24
+    bl      lantern_app_api_note
     b       79f
 31: cmp     x9, #LIBP2P_EVENT_RECEIVED
     ccmp    x9, #LIBP2P_EVENT_CLOSED, #4, ne

@@ -9,6 +9,7 @@ import LanternReference.Ancestor
 import LanternReference.AncestorCall
 import LanternReference.ApiBuilderStatus
 import LanternReference.ApiPendingKind
+import LanternReference.AppApiDue
 import LanternReference.AppApiSlot
 import LanternReference.AppArgPath
 import LanternReference.AppBufFind

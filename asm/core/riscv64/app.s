@@ -6363,9 +6363,15 @@ LOCAL_FUNCTION lantern_app_api_action
     bnez    t0, 97f
     li      t0, 1                           # else an API_SENT is owed
     sd      t0, 40(s4)
-    mv      a0, s4
-    ld      a1, 16(s2)
+    addi    a0, s4, 32
+    addi    a1, sp, L
     call    lantern_app_api_due
+    bnez    a0, 99f
+    ld      t0, L(sp)
+    beqz    t0, 99f
+    li      a0, NODE_EV_API_SENT
+    ld      a1, 16(s2)
+    call    lantern_app_api_note
     j       99f
 97:
     li      t0, APP_API_READING
@@ -6395,18 +6401,24 @@ LOCAL_FUNCTION lantern_app_api_note
     UNFRAME 32
 END_FUNCTION lantern_app_api_note
 
-/* The slot a0 of the connection a1, owing an API_SENT: it goes once the slot's bytes in flight are at most APP_API_SEND_WINDOW - NODE_API_CHUNK. */
+/* The public in-flight count and pending word are adjacent at slot + 32.
+ * Transfer the pending word to the caller if another whole chunk fits. */
 LOCAL_FUNCTION lantern_app_api_due
-    FRAME 0
-    ld      t0, 40(a0)
-    beqz    t0, 9f
-    ld      t0, 32(a0)
-    li      t1, APP_API_SEND_WINDOW - NODE_API_CHUNK
-    bgtu    t0, t1, 9f
-    sd      zero, 40(a0)
-    li      a0, NODE_EV_API_SENT
-    call    lantern_app_api_note
-9:  UNFRAME 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    li      t2, APP_API_SEND_WINDOW - NODE_API_CHUNK
+    sltu    t0, t2, t0
+    sub     t0, zero, t0
+    and     t0, t1, t0
+    sub     t1, t1, t0
+    sd      t1, 0(a1)
+    sd      t0, 8(a0)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_app_api_due
 
 /*
@@ -6560,8 +6572,15 @@ LOCAL_FUNCTION lantern_app_api_poll
     mv      a0, s6
     call    lantern_app_api_close
     j       79f
-302: mv     a1, s6
+302: addi   a0, a0, 32
+    addi    a1, sp, L
     call    lantern_app_api_due
+    bnez    a0, 79f
+    ld      t0, L(sp)
+    beqz    t0, 79f
+    li      a0, NODE_EV_API_SENT
+    mv      a1, s6
+    call    lantern_app_api_note
     j       79f
 30: li      t1, LIBP2P_EVENT_RECEIVED
     beq     t0, t1, 31f

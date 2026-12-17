@@ -484,6 +484,8 @@ import Registered.X86_64.lantern_node_envelope_import.Statement
 import Registered.X86_64.lantern_node_envelope_import.Axioms
 import Registered.X86_64.lantern_node_drop_peer.Statement
 import Registered.X86_64.lantern_node_drop_peer.Axioms
+import Registered.X86_64.lantern_app_api_due.Statement
+import Registered.X86_64.lantern_app_api_due.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement
