@@ -1439,48 +1439,80 @@ SPEC_END process_pending_consolidations
 
 /* ---------------------------------------------------------------- Effective balances */
 
-/* s1 state, s2 result, s3 validator, s4 index, s5 validator count. Locals: L max effective balance. */
-SPEC_FUNCTION process_effective_balance_updates
-    ENTER 16
-    mv      s1, a0
-    mv      s2, a3
-    LDQ     s5, s1, BeaconState_validators + 8
-    li      s4, 0
-1:  bgeu    s4, s5, 3f
-    PART    s3, t0, s1, BeaconState_validators
-    slli    t0, s4, 7
-    add     s3, s3, t0
-.if FORK >= FORK_ELECTRA
-    mv      a0, s3
-    addi    a1, sp, L
-    call    lantern_get_max_effective_balance
-.else
-    li      t0, MAX_EFFECTIVE_BALANCE
-    sd      t0, L(sp)
+/* Check the additions in ETHLIB order before the first state write.
+ * The second pass revisits the same entries, writing only effective balances. */
+.if (BeaconState_balances != BeaconState_validators+16) || (Validator__mem != 128) || (Validator_effective_balance != 80) || (Validator_withdrawal_credentials != 48)
+.error "unexpected effective balance layout"
 .endif
-    PART    t0, t1, s1, BeaconState_balances
-    slli    t1, s4, 3
-    add     t0, t0, t1
-    ld      t0, 0(t0)                       # balance
-    ld      t1, Validator_effective_balance(s3)
-    li      t2, (EFFECTIVE_BALANCE_INCREMENT / HYSTERESIS_QUOTIENT) * HYSTERESIS_DOWNWARD_MULTIPLIER
-    add     t2, t0, t2
-    bltu    t2, t1, 2f                      # balance + DOWNWARD_THRESHOLD < effective_balance
-    li      t2, (EFFECTIVE_BALANCE_INCREMENT / HYSTERESIS_QUOTIENT) * HYSTERESIS_UPWARD_MULTIPLIER
-    add     t2, t1, t2
-    bgeu    t2, t0, 25f                     # or effective_balance + UPWARD_THRESHOLD < balance
-2:  li      t3, EFFECTIVE_BALANCE_INCREMENT
-    divu    t4, t0, t3
-    mul     t4, t4, t3                      # balance - balance % EFFECTIVE_BALANCE_INCREMENT
-    ld      t3, L(sp)
-    bltu    t4, t3, 21f
-    mv      t4, t3
-21: sd      t4, Validator_effective_balance(s3)
-25: addi    s4, s4, 1
-    j       1b
-3:  sd      zero, 0(s2)
-    li      a0, LANTERN_OK
-    LEAVE 16
+.if (EFFECTIVE_BALANCE_INCREMENT != 1000000000) || (HYSTERESIS_QUOTIENT != 4) || (HYSTERESIS_DOWNWARD_MULTIPLIER != 1) || (HYSTERESIS_UPWARD_MULTIPLIER != 5)
+.error "unexpected hysteresis constants"
+.endif
+SPEC_LEAF process_effective_balance_updates
+    .option push
+    .option norvc
+    .set EB_HIGH, ((BeaconState_validators+2048) >> 12)
+    lui     a4, EB_HIGH
+    addi    a4, a4, (BeaconState_validators - (EB_HIGH << 12))
+    add     a4, a0, a4
+    ld      a5, 0(a4)
+    add     a5, a0, a5
+    ld      a6, 16(a4)
+    add     a6, a0, a6
+    ld      a7, 8(a4)
+    lui     t0, 61035
+    addi    t0, t0, 640
+    lui     t1, 305176
+    addi    t1, t1, -896
+    mv      t2, a5
+    mv      t3, a6
+    mv      t4, a7
+1:  beq     t4, zero, 3f
+    ld      a1, 0(t3)
+    ld      a2, 80(t2)
+    add     a4, a1, t0
+    bltu    a4, a1, 9f
+    bltu    a4, a2, 2f
+    add     a4, a2, t1
+    bltu    a4, a2, 9f
+2:  addi    t2, t2, 128
+    addi    t3, t3, 8
+    addi    t4, t4, -1
+    bgeu    zero, zero, 1b
+3:
+    lui     t2, 244141
+    addi    t2, t2, -1536
+    slli    t3, t2, 5
+4:  beq     a7, zero, 8f
+    ld      a1, 0(a6)
+    ld      a2, 80(a5)
+    add     a4, a1, t0
+    bltu    a4, a2, 5f
+    add     a4, a2, t1
+    bgeu    a4, a1, 7f
+5:  remu    a4, a1, t2
+    sub     a4, a1, a4
+    mv      a2, t3
+.if FORK >= FORK_ELECTRA
+    ld      a1, 48(a5)
+    slli    a1, a1, 56
+    srli    a1, a1, 56
+    li      t4, 2
+    bne     a1, t4, 6f
+    slli    a2, t2, 11
+.endif
+6:  bgeu    a2, a4, 61f
+    mv      a4, a2
+61: sd      a4, 80(a5)
+7:  addi    a5, a5, 128
+    addi    a6, a6, 8
+    addi    a7, a7, -1
+    bgeu    zero, zero, 4b
+8:  sd      zero, 0(a3)
+    RETURN_OK
+9:  li      a1, LANTERN_INVALID_OVERFLOW
+    sd      a1, 0(a3)
+    RETURN_OK
+    .option pop
 SPEC_END process_effective_balance_updates
 
 /* ---------------------------------------------------------------- Resets and rotations */

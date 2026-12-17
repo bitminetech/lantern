@@ -1502,53 +1502,74 @@ SPEC_END process_pending_consolidations
 
 /* ---------------------------------------------------------------- Effective balances */
 
-/* rbx state, rbp result, r12 validator, r13 index, r14 validator count. Locals: L max effective balance. */
-SPEC_FUNCTION process_effective_balance_updates
-    ENTER 16
-    mov     %rdi, %rbx
-    mov     %rcx, %rbp
-    mov     (BeaconState_validators + 8)(%rbx), %r14
-    xor     %r13d, %r13d
-1:  cmp     %r14, %r13
-    jae     3f
-    mov     BeaconState_validators(%rbx), %r12
-    add     %rbx, %r12
-    mov     %r13, %rax
-    shl     $7, %rax
-    add     %rax, %r12
-.if FORK >= FORK_ELECTRA
-    mov     %r12, %rdi
-    lea     L(%rsp), %rsi
-    call    lantern_get_max_effective_balance
-.else
-    MOVQ    %rax, MAX_EFFECTIVE_BALANCE
-    mov     %rax, L(%rsp)
+/* Check the additions in ETHLIB order before the first state write.
+ * The second pass revisits the same entries, writing only effective balances. */
+.if (BeaconState_balances != BeaconState_validators+16) || (Validator__mem != 128) || (Validator_effective_balance != 80) || (Validator_withdrawal_credentials != 48)
+.error "unexpected effective balance layout"
 .endif
-    mov     BeaconState_balances(%rbx), %rcx
-    add     %rbx, %rcx
-    mov     (%rcx,%r13,8), %rax             # balance
-    mov     Validator_effective_balance(%r12), %rcx
-    MOVQ    %rdx, (EFFECTIVE_BALANCE_INCREMENT / HYSTERESIS_QUOTIENT) * HYSTERESIS_DOWNWARD_MULTIPLIER
-    add     %rax, %rdx
-    cmp     %rcx, %rdx                      # balance + DOWNWARD_THRESHOLD < effective_balance
+.if (EFFECTIVE_BALANCE_INCREMENT != 1000000000) || (HYSTERESIS_QUOTIENT != 4) || (HYSTERESIS_DOWNWARD_MULTIPLIER != 1) || (HYSTERESIS_UPWARD_MULTIPLIER != 5)
+.error "unexpected hysteresis constants"
+.endif
+SPEC_LEAF process_effective_balance_updates
+    mov     BeaconState_validators(%rdi), %r8
+    add     %rdi, %r8
+    mov     BeaconState_balances(%rdi), %r9
+    add     %rdi, %r9
+    mov     (BeaconState_validators+8)(%rdi), %r10
+1:  test    %r10, %r10
+    jz      3f
+    mov     (%r9), %rax
+    mov     Validator_effective_balance(%r8), %r11
+    add     $250000000, %rax
+    jb      9f
+    cmp     %r11, %rax
     jb      2f
-    MOVQ    %rdx, (EFFECTIVE_BALANCE_INCREMENT / HYSTERESIS_QUOTIENT) * HYSTERESIS_UPWARD_MULTIPLIER
-    add     %rcx, %rdx
-    cmp     %rax, %rdx                      # or effective_balance + UPWARD_THRESHOLD < balance
-    jae     25f
-2:  MOVQ    %rcx, EFFECTIVE_BALANCE_INCREMENT
-    xor     %edx, %edx
-    div     %rcx
-    imul    %rcx, %rax                      # balance - balance % EFFECTIVE_BALANCE_INCREMENT
-    cmp     L(%rsp), %rax
-    jb      21f
-    mov     L(%rsp), %rax
-21: mov     %rax, Validator_effective_balance(%r12)
-25: inc     %r13
+    add     $1250000000, %r11
+    jb      9f
+2:  add     $128, %r8
+    add     $8, %r9
+    sub     $1, %r10
     jmp     1b
-3:  movq    $0, (%rbp)
-    xor     %eax, %eax
-    LEAVE 16
+3:
+    mov     BeaconState_validators(%rdi), %r8
+    add     %rdi, %r8
+    mov     BeaconState_balances(%rdi), %r9
+    add     %rdi, %r9
+    mov     (BeaconState_validators+8)(%rdi), %r10
+4:  test    %r10, %r10
+    jz      8f
+    mov     (%r9), %rax
+    mov     Validator_effective_balance(%r8), %r11
+    mov     %rax, %rdx
+    add     $250000000, %rdx
+    cmp     %r11, %rdx
+    jb      5f
+    add     $1250000000, %r11
+    cmp     %rax, %r11
+    jae     7f
+5:  mov     %rax, %r11
+    mov     $1000000000, %esi
+    xor     %edx, %edx
+    div     %rsi
+    sub     %rdx, %r11
+    movabs  $32000000000, %rax
+.if FORK >= FORK_ELECTRA
+    cmpb    $2, Validator_withdrawal_credentials(%r8)
+    jne     6f
+    movabs  $2048000000000, %rax
+.endif
+6:  cmp     %r11, %rax
+    jae     61f
+    mov     %rax, %r11
+61: mov     %r11, Validator_effective_balance(%r8)
+7:  add     $128, %r8
+    add     $8, %r9
+    sub     $1, %r10
+    jmp     4b
+8:  movq    $0, (%rcx)
+    RETURN_OK
+9:  movq    $LANTERN_INVALID_OVERFLOW, (%rcx)
+    RETURN_OK
 SPEC_END process_effective_balance_updates
 
 /* ---------------------------------------------------------------- Resets and rotations */

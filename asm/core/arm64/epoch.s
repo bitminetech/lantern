@@ -1407,51 +1407,89 @@ SPEC_END process_pending_consolidations
 
 /* ---------------------------------------------------------------- Effective balances */
 
-/*
- * x19 state, x20 result, x21 validator, x22 index, x23 validator count.
- * Locals: L max effective balance.
- */
-SPEC_FUNCTION process_effective_balance_updates
-    ENTER 16
-    mov     x19, x0
-    mov     x20, x3
-    LDQ     x23, x19, BeaconState_validators + 8
-    mov     x22, #0
-1:  cmp     x22, x23
-    b.hs    3f
-    PART    x21, x9, x19, BeaconState_validators
-    add     x21, x21, x22, lsl #7
-.if FORK >= FORK_ELECTRA
-    mov     x0, x21
-    add     x1, sp, #L
-    bl      lantern_get_max_effective_balance
-.else
-    MOVQ    x9, MAX_EFFECTIVE_BALANCE
-    str     x9, [sp, #L]
+/* Check the additions in ETHLIB order before the first state write.
+ * The second pass revisits the same entries, writing only effective balances. */
+.if (BeaconState_balances != BeaconState_validators+16) || (Validator__mem != 128) || (Validator_effective_balance != 80) || (Validator_withdrawal_credentials != 48)
+.error "unexpected effective balance layout"
 .endif
-    PART    x9, x10, x19, BeaconState_balances
-    ldr     x9, [x9, x22, lsl #3]           /* balance */
-    ldr     x10, [x21, #Validator_effective_balance]
-    MOVQ    x11, (EFFECTIVE_BALANCE_INCREMENT / HYSTERESIS_QUOTIENT) * HYSTERESIS_DOWNWARD_MULTIPLIER
-    add     x11, x9, x11
-    cmp     x11, x10                        /* balance + DOWNWARD_THRESHOLD < effective_balance */
+.if (EFFECTIVE_BALANCE_INCREMENT != 1000000000) || (HYSTERESIS_QUOTIENT != 4) || (HYSTERESIS_DOWNWARD_MULTIPLIER != 1) || (HYSTERESIS_UPWARD_MULTIPLIER != 5)
+.error "unexpected hysteresis constants"
+.endif
+SPEC_LEAF process_effective_balance_updates
+    mov     x4, #(BeaconState_validators & 0xffff)
+    movk    x4, #(BeaconState_validators >> 16), lsl #16
+    add     x4, x0, x4
+    ldr     x5, [x4]
+    add     x5, x0, x5
+    ldr     x6, [x4, #16]
+    add     x6, x0, x6
+    ldr     x7, [x4, #8]
+    movz    x8, #45696
+    movk    x8, #3814, lsl #16
+    movz    x9, #31872
+    movk    x9, #19073, lsl #16
+    movz    x10, #51712
+    movk    x10, #15258, lsl #16
+    movz    x11, #16384
+    movk    x11, #29529, lsl #16
+    movk    x11, #7, lsl #32
+.if FORK >= FORK_ELECTRA
+    movz    x12, #0
+    movk    x12, #54864, lsl #16
+    movk    x12, #476, lsl #32
+.endif
+    mov     x13, x5
+    mov     x14, x6
+    mov     x15, x7
+1:  cbz     x15, 4f
+    ldr     x1, [x14]
+    ldr     x2, [x13, #80]
+    add     x4, x1, x8
+    cmp     x4, x1
+    b.lo    9f
+    cmp     x4, x2
     b.lo    2f
-    MOVQ    x11, (EFFECTIVE_BALANCE_INCREMENT / HYSTERESIS_QUOTIENT) * HYSTERESIS_UPWARD_MULTIPLIER
-    add     x11, x10, x11
-    cmp     x11, x9                         /* or effective_balance + UPWARD_THRESHOLD < balance */
-    b.hs    25f
-2:  MOVQ    x12, EFFECTIVE_BALANCE_INCREMENT
-    udiv    x13, x9, x12
-    mul     x13, x13, x12                   /* balance - balance % EFFECTIVE_BALANCE_INCREMENT */
-    ldr     x12, [sp, #L]
-    cmp     x13, x12
-    csel    x13, x13, x12, lo
-    str     x13, [x21, #Validator_effective_balance]
-25: add     x22, x22, #1
+    add     x4, x2, x9
+    cmp     x4, x2
+    b.lo    9f
+2:  add     x13, x13, #128
+    add     x14, x14, #8
+    sub     x15, x15, #1
     b       1b
-3:  str     xzr, [x20]
-    mov     x0, #LANTERN_OK
-    LEAVE 16
+4:  cbz     x7, 8f
+    ldr     x1, [x6]
+    ldr     x2, [x5, #80]
+    add     x4, x1, x8
+    cmp     x4, x2
+    b.lo    5f
+    add     x4, x2, x9
+    cmp     x4, x1
+    b.hs    7f
+5:  udiv    x4, x1, x10
+    mul     x4, x4, x10
+    mov     x2, x11
+.if FORK >= FORK_ELECTRA
+    ldr     x1, [x5, #48]
+    and     x1, x1, #255
+    mov     x13, #2
+    cmp     x1, x13
+    b.ne    6f
+    mov     x2, x12
+.endif
+6:  cmp     x2, x4
+    b.hs    61f
+    mov     x4, x2
+61: str     x4, [x5, #80]
+7:  add     x5, x5, #128
+    add     x6, x6, #8
+    sub     x7, x7, #1
+    b       4b
+8:  mov     x1, #0
+    str     x1, [x3]
+    RETURN_OK
+9:  mov     x1, #LANTERN_INVALID_OVERFLOW
+    str     x1, [x3]
+    RETURN_OK
 SPEC_END process_effective_balance_updates
 
 /* ---------------------------------------------------------------- Resets and rotations */

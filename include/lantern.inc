@@ -529,6 +529,9 @@
 /* lantern_is_valid_switch_to_compounding_request(state, consolidation_request, out), L1 from Electra.
  * docs/reference/block-processing.md#function-lantern_is_valid_switch_to_compounding_request
  */
+/* lantern_process_effective_balance_updates(state, config, scratch, result), L1 on every fork.
+ * docs/reference/epoch-processing.md#function-lantern_process_effective_balance_updates
+ */
 /* lantern_get_matching_source_attestations(state, epoch, out), L1 on phase0.
  * docs/reference/epoch-processing.md#function-lantern_get_matching_source_attestations
  */

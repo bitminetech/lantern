@@ -1310,17 +1310,22 @@ lantern_process_effective_balance_updates(state, config, scratch, result) -> sta
 
 ### Returns
 
-- `LANTERN_OK`: `result` is `LANTERN_VALID`.
+- `LANTERN_OK` on every call. The result is `LANTERN_VALID` on success or `LANTERN_INVALID_OVERFLOW` on checked addition overflow.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Supply a valid state for the selected fork and preset. The validator and balance lists have the same length. Their aligned arrays follow the fixed state in that order and fit within its extent.
+- Provide a 1,928-byte configuration, a scratch area with a valid size header of at least eight bytes and a writable eight-byte result. All four pointers are eight-byte aligned. Their ranges fit the address space and are pairwise disjoint.
 
 ### Function does
 
-- The cap is MAX_EFFECTIVE_BALANCE before electra, and lantern_get_max_effective_balance of the validator from electra on.
-- Checks the scratch, and the room of each list it may append to, before it changes `state`; when either is short, returns `LANTERN_BUFFER_TOO_SMALL` with `state` unchanged.
+- For each validator, compare the balance plus 250,000,000 Gwei with the effective balance. If the sum is smaller, update the effective balance. Otherwise, update only when the effective balance plus 1,250,000,000 Gwei is smaller than the balance.
+- Check the first addition for every visited validator and the second only when the first comparison fails. An overflow leaves the state unchanged.
+- Round each updated balance down to a multiple of 1,000,000,000 Gwei. Cap it at 32 ETH, except that from Electra onward a validator with withdrawal credential prefix `0x02` has a 2,048 ETH cap.
+
+### Effects
+
+The validator data and branch decisions are public. The leaf reads state, writes the result and may update the effective balance fields. It does not read the result, use configuration or scratch storage, or call another function.
 
 ### Function never
 
@@ -1329,7 +1334,7 @@ lantern_process_effective_balance_updates(state, config, scratch, result) -> sta
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own is eight bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
@@ -1337,6 +1342,29 @@ lantern_process_effective_balance_updates(state, config, scratch, result) -> sta
 - Symbol: `lantern_<fork>_process_effective_balance_updates` in the object of every fork, with `_` before it on macOS; `lantern_process_effective_balance_updates` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `result`.
+
+### Reference
+
+The [contract](../../lean/Reference/LanternReference/ProcessEffectiveBalanceUpdates.lean) and [shared proof](../../lean/Proofs/LanternProofs/ProcessEffectiveBalanceUpdates.lean) relate the byte layout and checked update to [ETHLIB processEffectiveBalanceUpdates](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/EpochUpdates.lean).
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_process_effective_balance_updates/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_process_effective_balance_updates/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_process_effective_balance_updates/Statement.lean) cover both presets and all eight forks.
+- The [linked checker](../../tests/runner/check_process_effective_balance_updates_linked.py) checks the body and the call from `lantern_process_epoch`, including argument setup, target and continuation.
+- The [generator](../../tests/generator/process_effective_balance_updates.py) supplies 2,048 cases to the [ETHLIB runner](../../tests/runner/process_effective_balance_updates_reference.sh) and [binary harness](../../tests/runner/process_effective_balance_updates.c).
+
+### Performance
+
+The first pass checks for overflow before any state write. The second pass reads the rows again and inlines the credential-dependent cap. This removes the call per validator from Electra onward. On the Linux x86-64 mainnet Gloas benchmark, the extra pass costs no measurable time for an empty state and the leaf is faster on all three nonempty workloads below.
+
+Median nanoseconds per call and ranges come from ten alternating pairs after warmup on AMD EPYC 4345P core 12 with `CLOCK_MONOTONIC_RAW`. Each sample contains one million calls for zero or one validator and 3,000 calls for 1,024 validators. The nonempty cases use prefix `0x01` and an effective balance of 32 ETH. A balance of 34 ETH exercises rounding and clamping on every iteration.
+
+| Validators | Balance | Previous | Checked leaf |
+|---|---|---|---|
+| 0 | — | 0.954 (0.950–0.960) | 0.953 (0.949–0.959) |
+| 1 | 32 ETH | 3.091 (3.048–3.117) | 1.382 (1.334–1.403) |
+| 1,024 | 32 ETH | 2,184 (2,178–2,191) | 870 (862–883) |
+| 1,024 | 34 ETH | 1,986 (1,978–1,993) | 1,809 (1,803–1,816) |
 
 ## Function `lantern_process_slashings_reset`
 
