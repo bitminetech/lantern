@@ -251,6 +251,7 @@ import LanternModels.ARM64.lantern_node_pow_blockImage
 import LanternModels.ARM64.lantern_node_produce_fail_atImage
 import LanternModels.ARM64.lantern_node_proposer_lookaheadImage
 import LanternModels.ARM64.lantern_node_protocolImage
+import LanternModels.ARM64.lantern_node_ptc_eventImage
 import LanternModels.ARM64.lantern_node_recon_countImage
 import LanternModels.ARM64.lantern_node_reward_entryImage
 import LanternModels.ARM64.lantern_node_seg_endImage
@@ -1250,6 +1251,7 @@ import LanternProofs.ARM64.lantern_node_protocol.Replay
 import LanternProofs.ARM64.lantern_node_protocol.Select
 import LanternProofs.ARM64.lantern_node_protocol.Steps
 import LanternProofs.ARM64.lantern_node_protocol.Witness
+import LanternProofs.ARM64.lantern_node_ptc_event.Equal
 import LanternProofs.ARM64.lantern_node_recon_count.Equal
 import LanternProofs.ARM64.lantern_node_reward_entry.Equal
 import LanternProofs.ARM64.lantern_node_seg_end.Equal

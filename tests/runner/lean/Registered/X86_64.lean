@@ -516,6 +516,8 @@ import Registered.X86_64.lantern_node_await.Statement
 import Registered.X86_64.lantern_node_await.Axioms
 import Registered.X86_64.lantern_node_justified.Statement
 import Registered.X86_64.lantern_node_justified.Axioms
+import Registered.X86_64.lantern_node_ptc_event.Statement
+import Registered.X86_64.lantern_node_ptc_event.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

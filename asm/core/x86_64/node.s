@@ -2131,36 +2131,25 @@ LOCAL_FUNCTION lantern_node_envelope_drop
     ret
 END_FUNCTION lantern_node_envelope_drop
 
-/*
- * NODE_EV_PAYLOAD_ATTESTATION rdi (node.md): a PayloadAttestationMessage of a block the node
- * imported: a PTC_MESSAGE work with the block's post-state; else it is dropped. r12 the ByteList,
- * r13 the state id.
- */
+/* Select a PTC work kind and post-state from the message length and the
+ * block metadata. A zero kind means the caller must drop the message. */
 LOCAL_FUNCTION lantern_node_ptc_event
-    ENTER 0
-    lea     NodeEvent_bytes(%rdi), %r12
-    cmpq    $146, 16(%r12)                  # PayloadAttestationMessage: 146 bytes, data.beacon_block_root at 8
-    jne     9f
-    mov     8(%r12), %rdi
-    lea     8(%r12,%rdi), %rdi
-    call    lantern_node_find_block
-    cmp     $-1, %rax
-    je      9f
-    cmpq    $NODE_BLOCK_IMPORTED, NodeBlock_status(%rdx)
-    jne     9f
-    mov     NodeBlock_state_id(%rdx), %r13
-    test    %r13, %r13
-    jz      9f
-    mov     %r12, %rdi
-    call    lantern_node_put
-    mov     %rax, %rcx
-    mov     $NODE_WORK_PTC_MESSAGE, %edi
-    mov     %r13, %rsi
-    xor     %edx, %edx
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
     xor     %r8d, %r8d
-    xor     %r9d, %r9d
-    call    lantern_node_work
-9:  LEAVE 0
+    cmp     $146, %rax
+    cmovne  %r8, %rcx
+    mov     16(%rdi), %r9
+    cmp     $NODE_BLOCK_IMPORTED, %r9
+    cmovne  %r8, %rcx
+    mov     $NODE_WORK_PTC_MESSAGE, %r9d
+    test    %rcx, %rcx
+    cmove   %r8, %r9
+    mov     %r9, (%rsi)
+    mov     %rcx, 8(%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_ptc_event
 
 /* rax = the index of the store's node whose root is at rdi, or 2^64 - 1; rdx = its entry. Uses rcx, r11, xmm0-xmm2. */
@@ -6053,8 +6042,37 @@ LOCAL_FUNCTION lantern_node_event
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 476: cmp    $NODE_EV_PAYLOAD_ATTESTATION, %rax
     jne     50f
-    mov     %r12, %rdi                      # PAYLOAD_ATTESTATION: on_payload_attestation_message
+    add     $NodeEvent_bytes, %r12
+    cmpq    $146, 16(%r12)
+    jne     993f
+    mov     8(%r12), %rdi
+    lea     8(%r12,%rdi), %rdi
+    call    lantern_node_find_block
+    cmp     $-1, %rax
+    je      993f
+    mov     16(%r12), %rax
+    mov     %rax, L(%rsp)
+    mov     NodeBlock_state_id(%rdx), %rax
+    mov     %rax, (L + 8)(%rsp)
+    mov     NodeBlock_status(%rdx), %rax
+    mov     %rax, (L + 16)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 24)(%rsp), %rsi
     call    lantern_node_ptc_event
+    test    %rax, %rax
+    jnz     993f
+    cmpq    $0, (L + 24)(%rsp)
+    je      993f
+    mov     %r12, %rdi
+    call    lantern_node_put
+    mov     %rax, %rcx
+    mov     (L + 24)(%rsp), %rdi
+    mov     (L + 32)(%rsp), %rsi
+    xor     %edx, %edx
+    xor     %r8d, %r8d
+    xor     %r9d, %r9d
+    call    lantern_node_work
+993:
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 50: mov     NodeAction_work_kind(%r12), %rax        # WORK_DONE
     cmp     $63, %rax                       # a work that writes the store: the head is due

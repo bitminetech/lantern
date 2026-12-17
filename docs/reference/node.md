@@ -212,7 +212,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_produce_payload`](#function-lantern_node_produce_payload): takes the engine_getPayload result of a produceBlockV3 entry.
 - [`lantern_node_protocol`](#function-lantern_node_protocol): the method and version of a protocol index.
 - [`lantern_node_prune`](#function-lantern_node_prune): prunes the node at a new finalized epoch.
-- [`lantern_node_ptc_event`](#function-lantern_node_ptc_event): queues the check of the message of a `NODE_EV_PAYLOAD_ATTESTATION`.
+- [`lantern_node_ptc_event`](#function-lantern_node_ptc_event): selects work for a payload attestation and its block’s post-state.
 - [`lantern_node_put`](#function-lantern_node_put): queues a BYTES_PUT of a ByteList under a new id.
 - [`lantern_node_rebuild`](#function-lantern_node_rebuild): rebuilds the post-state of an imported block.
 - [`lantern_node_recon_count`](#function-lantern_node_recon_count): the valid sidecars of a root.
@@ -7466,6 +7466,8 @@ lantern_node_event(event)
 
 ### Function does
 
+- On `NODE_EV_PAYLOAD_ATTESTATION`, require exactly 146 bytes before reading the block root at offset 8. Look up the block and, if found, pass the byte count, state ID and status to [lantern_node_ptc_event](#function-lantern_node_ptc_event). On success with a nonzero kind, put the bytes and submit that kind with the returned state ID and new byte ID.
+
 - On `LANTERN_NEED_JUSTIFIED_STATE`, skip checkpoint resolution if the work is pending. Otherwise resolve the store's justified checkpoint and pass the current flags and state ID to [lantern_node_justified](#function-lantern_node_justified). On success with a selected ID, queue `NODE_WORK_JUSTIFIED_STATE` for it before publishing the returned flags.
 
 - For a network block awaiting availability, select the block by index and look up the fork at its slot. Before Gloas, check for missing sidecars. Deneb and Electra require blobs inside the blob window for counts from 1 through both the fork limit and `NODE_BLOB_MAX`. Fulu requires columns inside the column window for a nonzero blob count.
@@ -10953,40 +10955,58 @@ lantern_node_prune()
 
 ## Function `lantern_node_ptc_event`
 
-Queues the check of the message of a `NODE_EV_PAYLOAD_ATTESTATION`.
+Selects work for a payload attestation and its block’s post-state.
 
 ### Signature
 
 ```
-lantern_node_ptc_event(event)
+lantern_node_ptc_event(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `event` | input | `NodeEvent` |
+| `view` | input | Three little-endian u64 words holding the message byte count, state ID and block status |
+| `out` | output | Two little-endian u64 words for the work kind and selected state ID |
+
+### Returns
+
+- Returns `OK` (0), including for messages that must be dropped.
+
+### Caller must
+
+- Lend a readable 24-byte view and a disjoint writable 16-byte output, both aligned to 8 bytes for the call. All values are public.
+- Supply the post-state ID and status of the block named by the message root. A zero ID means no state is available.
 
 ### Function does
 
-- The rule of `NODE_EV_PAYLOAD_ATTESTATION` in lantern_node_step: a `NODE_ACT_BYTES_PUT` of its bytes and a `NODE_WORK_PTC_MESSAGE` with its block's post-state, or nothing.
+- Select `NODE_WORK_PTC_MESSAGE` (46) and the given state ID when the byte count matches the fixed SSZ size of `PayloadAttestationMessage` (146), the block is `NODE_BLOCK_IMPORTED` (3) and the state ID is nonzero.
+- Otherwise write two zero words.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the old output, accesses the wire bytes, changes the input, calls another function or retains pointers.
+
+### Effects
+
+- Writes exactly the two output words. No OS effects.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Uses 8 stack bytes on x86-64 including the return address and none on ARM64 or RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_ptc_event`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the scratch in x23, r14, s5; the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `event`.
+- L0, local to the core object. The section 6 argument order is `view`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodePtcEvent.ref` uses ETHLIB’s little-endian conversion and derives the byte count from the SSZ descriptor of `EthLib.Consensus.PayloadAttestationMessage`.
+
+### Proofs
+
+- `Lantern.<ISA>.lantern_node_ptc_event.equal` covers work selection. The linked checks bind the event handler’s length guard, root lookup and queue calls. The lookup, message validation and queue implementation have separate contracts.
 
 ## Function `lantern_node_put`
 

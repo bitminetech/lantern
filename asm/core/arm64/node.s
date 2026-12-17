@@ -2116,37 +2116,24 @@ LOCAL_FUNCTION lantern_node_envelope_drop
     ret
 END_FUNCTION lantern_node_envelope_drop
 
-/*
- * NODE_EV_PAYLOAD_ATTESTATION x0 (node.md): a PayloadAttestationMessage of a block the node
- * imported: a PTC_MESSAGE work with the block's post-state; else it is dropped. x21 the ByteList.
- */
+/* Select a PTC work kind and post-state from the message length and the
+ * block metadata. A zero kind means the caller must drop the message. */
 LOCAL_FUNCTION lantern_node_ptc_event
-    ENTER 0
-    add     x21, x0, #NodeEvent_bytes
-    ldr     x9, [x21, #16]                  /* PayloadAttestationMessage: 146 bytes, data.beacon_block_root at 8 */
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    ldr     x11, [x0, #16]
     cmp     x9, #146
-    b.ne    9f
-    ldr     x10, [x21, #8]
-    add     x10, x21, x10
-    add     x0, x10, #8
-    bl      lantern_node_find_block
-    cmn     x0, #1
-    b.eq    9f
-    ldr     x9, [x1, #NodeBlock_status]
-    cmp     x9, #NODE_BLOCK_IMPORTED
-    b.ne    9f
-    ldr     x22, [x1, #NodeBlock_state_id]
-    cbz     x22, 9f
-    mov     x0, x21
-    bl      lantern_node_put
-    mov     x3, x0
-    mov     x0, #NODE_WORK_PTC_MESSAGE
-    mov     x1, x22
-    mov     x2, #0
-    mov     x4, #0
-    mov     x5, #0
-    bl      lantern_node_work
-9:  LEAVE 0
+    csel    x10, x10, xzr, eq
+    cmp     x11, #NODE_BLOCK_IMPORTED
+    csel    x10, x10, xzr, eq
+    mov     x11, #NODE_WORK_PTC_MESSAGE
+    cmp     x10, #0
+    csel    x11, xzr, x11, eq
+    str     x11, [x1]
+    str     x10, [x1, #8]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_ptc_event
 
 /* x0 = the index of the store's node whose root is at x0, or 2^64 - 1; x1 = its entry. Uses x9-x15. */
@@ -6050,8 +6037,35 @@ LOCAL_FUNCTION lantern_node_event
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 476: cmp    x9, #NODE_EV_PAYLOAD_ATTESTATION
     b.ne    50f
-    mov     x0, x21                         /* PAYLOAD_ATTESTATION: on_payload_attestation_message */
+    add     x21, x21, #NodeEvent_bytes
+    ldr     x9, [x21, #16]
+    cmp     x9, #146
+    b.ne    993f
+    ldr     x10, [x21, #8]
+    add     x10, x21, x10
+    add     x0, x10, #8
+    bl      lantern_node_find_block
+    cmn     x0, #1
+    b.eq    993f
+    ldr     x9, [x21, #16]
+    str     x9, [sp, #L]
+    ldp     x10, x11, [x1, #NodeBlock_state_id]
+    stp     x10, x11, [sp, #(L + 8)]
+    add     x0, sp, #L
+    add     x1, sp, #(L + 24)
     bl      lantern_node_ptc_event
+    cbnz    x0, 993f
+    ldr     x9, [sp, #(L + 24)]
+    cbz     x9, 993f
+    mov     x0, x21
+    bl      lantern_node_put
+    mov     x3, x0
+    ldp     x0, x1, [sp, #(L + 24)]
+    mov     x2, #0
+    mov     x4, #0
+    mov     x5, #0
+    bl      lantern_node_work
+993:
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 50: ldr     x9, [x21, #NodeAction_work_kind]    /* WORK_DONE */
     cmp     x9, #63                         /* a work that writes the store: the head is due */

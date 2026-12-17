@@ -2210,38 +2210,30 @@ LOCAL_FUNCTION lantern_node_envelope_drop
     .option pop
 END_FUNCTION lantern_node_envelope_drop
 
-/*
- * NODE_EV_PAYLOAD_ATTESTATION a0 (node.md): a PayloadAttestationMessage of a block the node
- * imported: a PTC_MESSAGE work with the block's post-state; else it is dropped. s3 the ByteList,
- * s4 the post-state.
- */
+/* Select a PTC work kind and post-state from the message length and the
+ * block metadata. A zero kind means the caller must drop the message. */
 LOCAL_FUNCTION lantern_node_ptc_event
-    ENTER 0
-    addi    s3, a0, NodeEvent_bytes
-    ld      t0, 16(s3)                      # PayloadAttestationMessage: 146 bytes, data.beacon_block_root at 8
-    li      t1, 146
-    bne     t0, t1, 9f
-    ld      t1, 8(s3)
-    add     t1, s3, t1
-    addi    a0, t1, 8
-    call    lantern_node_find_block
-    li      t0, -1
-    beq     a0, t0, 9f
-    ld      t0, NodeBlock_status(a1)
-    li      t1, NODE_BLOCK_IMPORTED
-    bne     t0, t1, 9f
-    ld      s4, NodeBlock_state_id(a1)
-    beqz    s4, 9f
-    mv      a0, s3
-    call    lantern_node_put
-    mv      a3, a0
-    li      a0, NODE_WORK_PTC_MESSAGE
-    mv      a1, s4
-    li      a2, 0
-    li      a4, 0
-    li      a5, 0
-    call    lantern_node_work
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    ld      t2, 16(a0)
+    addi    t0, t0, -146
+    addi    t2, t2, -NODE_BLOCK_IMPORTED
+    or      t0, t0, t2
+    sltiu   t0, t0, 1
+    sub     t0, zero, t0
+    and     t1, t1, t0
+    sltu    t0, zero, t1
+    sub     t0, zero, t0
+    li      t2, NODE_WORK_PTC_MESSAGE
+    and     t0, t0, t2
+    sd      t0, 0(a1)
+    sd      t1, 8(a1)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_node_ptc_event
 
 /* a0 = the index of the store's node whose root is at a0 (8-aligned), or 2^64 - 1; a1 = its entry. Uses t0-t2, a6, a7. */
@@ -6225,8 +6217,38 @@ LOCAL_FUNCTION lantern_node_event
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 476: li     t1, NODE_EV_PAYLOAD_ATTESTATION
     bne     t0, t1, 50f
-    mv      a0, s3                          # PAYLOAD_ATTESTATION: on_payload_attestation_message
+    addi    s3, s3, NodeEvent_bytes
+    ld      t0, 16(s3)
+    li      t1, 146
+    bne     t0, t1, 993f
+    ld      t1, 8(s3)
+    add     t1, s3, t1
+    addi    a0, t1, 8
+    call    lantern_node_find_block
+    li      t0, -1
+    beq     a0, t0, 993f
+    ld      t0, 16(s3)
+    sd      t0, L(sp)
+    ld      t0, NodeBlock_state_id(a1)
+    sd      t0, (L + 8)(sp)
+    ld      t0, NodeBlock_status(a1)
+    sd      t0, (L + 16)(sp)
+    addi    a0, sp, L
+    addi    a1, sp, (L + 24)
     call    lantern_node_ptc_event
+    bnez    a0, 993f
+    ld      t0, (L + 24)(sp)
+    beqz    t0, 993f
+    mv      a0, s3
+    call    lantern_node_put
+    mv      a3, a0
+    ld      a0, (L + 24)(sp)
+    ld      a1, (L + 32)(sp)
+    li      a2, 0
+    li      a4, 0
+    li      a5, 0
+    call    lantern_node_work
+993:
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 50: ld      t0, NodeAction_work_kind(s3)    # WORK_DONE
     li      t2, 63                          # a work that writes the store: the head is due

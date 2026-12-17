@@ -273,6 +273,7 @@ import LanternReference.NodePowBlock
 import LanternReference.NodeProduceFailAt
 import LanternReference.NodeProposerLookahead
 import LanternReference.NodeProtocol
+import LanternReference.NodePtcEvent
 import LanternReference.NodeReconCount
 import LanternReference.NodeRequestLimit
 import LanternReference.NodeRewardEntry
