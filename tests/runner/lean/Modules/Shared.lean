@@ -287,6 +287,7 @@ import LanternReference.NodeSubscriptions
 import LanternReference.NodeSyncValues
 import LanternReference.NodeSyncnetsWant
 import LanternReference.NodeVoteCounts
+import LanternReference.NodeVoteDue
 import LanternReference.NodeWindow
 import LanternReference.OnTickPerSlot
 import LanternReference.ParentRoom

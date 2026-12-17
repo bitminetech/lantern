@@ -4391,45 +4391,27 @@ LOCAL_FUNCTION lantern_node_aggregate
     ret
 END_FUNCTION lantern_node_aggregate
 
-/*
- * After the head (node.md): each NodeMessage in NODE_MESSAGE_VOTE whose slot is below the store's
- * gets a GOSSIP_VOTE work and takes NODE_MESSAGE_VOTING, while the actions have room for it and
- * 4096 bytes. rax = 1 when an entry is left waiting, else 0. r12 an entry, r13 the entries left,
- * S7 the store's slot, S8 left waiting.
- */
+/* Find the first queued vote through the last completed slot. */
 LOCAL_FUNCTION lantern_node_vote_due
-    ENTER (0 + NODE_CURRENT_SLOT_BYTES)
-    movq    $0, S8(%rsp)
-    mov     %rbp, %rdi
-    NODE_CURRENT_SLOT (L + 0)
-    mov     %rax, S7(%rsp)
-    PART    %r12, %r13, %rbx, Node_messages
-1:  test    %r13, %r13
-    jz      9f
-    cmpq    $NODE_MESSAGE_VOTE, NodeMessage_state(%r12)
-    jne     2f
-    mov     NodeMessage_slot(%r12), %rax
-    cmp     S7(%rsp), %rax
+    UNWIND_END_PROLOGUE
+    xor     %eax, %eax
+1:  cmp     8(%rsi), %rax
     jae     2f
-    mov     $NODE_ACT_WORK_SIZE, %edi
-    call    lantern_node_room
-    test    %rax, %rax
-    jnz     3f
-    movq    $1, S8(%rsp)
-    jmp     9f
-3:  mov     $NODE_WORK_GOSSIP_VOTE, %edi
-    xor     %esi, %esi
-    xor     %edx, %edx
-    mov     NodeMessage_data_id(%r12), %rcx
-    mov     NodeMessage_handle(%r12), %r8
-    xor     %r9d, %r9d
-    call    lantern_node_work
-    movq    $NODE_MESSAGE_VOTING, NodeMessage_state(%r12)
-2:  add     $NodeMessage__mem, %r12
-    dec     %r13
+    mov     (%rsi), %rcx
+    cmp     8(%rdi), %rcx
+    mov     $0, %ecx
+    setb    %cl
+    mov     (%rdi), %r8
+    xor     $NODE_MESSAGE_VOTE, %r8
+    or      %r8, %rcx
+    je      3f
+    add     16(%rsi), %rdi
+    add     $(1), %rax
     jmp     1b
-9:  mov     S8(%rsp), %rax
-    LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
+2:  mov     $-1, %rax
+3:  mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_vote_due
 
 /* Look up the sidecar segment's end. Pointers in order give the requested
@@ -13367,7 +13349,56 @@ FUNCTION lantern_node_step
     call    lantern_node_subscribe
     call    lantern_node_serve
     mov     %rax, (L + 112)(%rsp)
-    call    lantern_node_vote_due                   # the votes of valid aggregates whose slot is past
+    /* Queue due votes while work records fit. */
+    mov     %rbp, %rdi
+    NODE_CURRENT_SLOT (L + 240)
+    test    %rax, %rax
+    jz      789f
+    decq    (L + 240)(%rsp)
+    movq    $NodeMessage__mem, (L + 256)(%rsp)
+    mov     Node_messages(%rbx), %rdi
+    add     %rbx, %rdi
+    mov     (Node_messages + 8)(%rbx), %rax
+    mov     %rax, (L + 248)(%rsp)
+785:
+    cmpq    $0, (L + 248)(%rsp)
+    je      789f
+    mov     %rdi, (L + 272)(%rsp)
+    add     $NodeMessage_state, %rdi
+    lea     (L + 240)(%rsp), %rsi
+    lea     (L + 264)(%rsp), %rdx
+    call    lantern_node_vote_due
+    test    %rax, %rax
+    jnz     788f
+    mov     (L + 264)(%rsp), %rax
+    cmp     $-1, %rax
+    je      789f
+    sub     %rax, (L + 248)(%rsp)
+    decq    (L + 248)(%rsp)
+    imul    $NodeMessage__mem, %rax, %rax
+    add     %rax, (L + 272)(%rsp)
+    mov     $NODE_ACT_WORK_SIZE, %edi
+    call    lantern_node_room
+    test    %rax, %rax
+    jz      788f
+    mov     (L + 272)(%rsp), %rax
+    mov     $NODE_WORK_GOSSIP_VOTE, %edi
+    xor     %esi, %esi
+    xor     %edx, %edx
+    mov     NodeMessage_data_id(%rax), %rcx
+    mov     NodeMessage_handle(%rax), %r8
+    xor     %r9d, %r9d
+    call    lantern_node_work
+    mov     (L + 272)(%rsp), %rdi
+    movq    $NODE_MESSAGE_VOTING, NodeMessage_state(%rdi)
+    add     $NodeMessage__mem, %rdi
+    jmp     785b
+788:
+    mov     $1, %eax
+    jmp     790f
+789:
+    xor     %eax, %eax
+790:
     or      %rax, (L + 112)(%rsp)
     call    lantern_node_sync
     or      %rax, (L + 112)(%rsp)

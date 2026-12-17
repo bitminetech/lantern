@@ -262,6 +262,7 @@ import LanternModels.RISCV64.lantern_node_subnets_wantImage
 import LanternModels.RISCV64.lantern_node_sync_valuesImage
 import LanternModels.RISCV64.lantern_node_syncnets_wantImage
 import LanternModels.RISCV64.lantern_node_vote_countsImage
+import LanternModels.RISCV64.lantern_node_vote_dueImage
 import LanternModels.RISCV64.lantern_node_windowImage
 import LanternModels.RISCV64.lantern_on_tick_per_slotImage
 import LanternModels.RISCV64.lantern_parent_roomImage
@@ -833,6 +834,9 @@ import LanternProofs.RISCV64.NodeStreamList.Replay
 import LanternProofs.RISCV64.NodeSubscriptions
 import LanternProofs.RISCV64.NodeSubscriptions.Program
 import LanternProofs.RISCV64.NodeSubscriptions.Replay
+import LanternProofs.RISCV64.NodeVoteDue
+import LanternProofs.RISCV64.NodeVoteDue.Program
+import LanternProofs.RISCV64.NodeVoteDue.Replay
 import LanternProofs.RISCV64.NodeWindow
 import LanternProofs.RISCV64.NodeWindow.Program
 import LanternProofs.RISCV64.NodeWindow.Replay
@@ -1818,6 +1822,7 @@ import LanternProofs.RISCV64.lantern_node_syncnets_want.Equal
 import LanternProofs.RISCV64.lantern_node_vote_counts.Equal
 import LanternProofs.RISCV64.lantern_node_vote_counts.Program
 import LanternProofs.RISCV64.lantern_node_vote_counts.Replay
+import LanternProofs.RISCV64.lantern_node_vote_due.Equal
 import LanternProofs.RISCV64.lantern_node_window.Equal
 import LanternProofs.RISCV64.lantern_on_tick_per_slot.Equal
 import LanternProofs.RISCV64.lantern_parent_room.Builders

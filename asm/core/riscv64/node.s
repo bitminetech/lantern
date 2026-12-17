@@ -4532,44 +4532,39 @@ LOCAL_FUNCTION lantern_node_aggregate
     .option pop
 END_FUNCTION lantern_node_aggregate
 
-/*
- * After the head (node.md): each NodeMessage in NODE_MESSAGE_VOTE whose slot is below the store's
- * gets a GOSSIP_VOTE work and takes NODE_MESSAGE_VOTING, while the actions have room for it and
- * 4096 bytes. a0 = 1 when an entry is left waiting, else 0. s3 an entry, s4 the entries left, s7
- * the store's slot, s8 left waiting.
- */
+/* Find the first queued vote through the last completed slot. */
 LOCAL_FUNCTION lantern_node_vote_due
-    ENTER (0 + NODE_CURRENT_SLOT_BYTES)
-    li      s8, 0
-    mv      a0, s2
-    NODE_CURRENT_SLOT (L + 0)
-    mv      s7, a0
-    PART    s3, s4, s1, Node_messages
-1:  beqz    s4, 9f
-    ld      t0, NodeMessage_state(s3)
-    li      t1, NODE_MESSAGE_VOTE
-    bne     t0, t1, 2f
-    ld      t0, NodeMessage_slot(s3)
-    bgeu    t0, s7, 2f
-    li      a0, NODE_ACT_WORK_SIZE
-    call    lantern_node_room
-    bnez    a0, 3f
-    li      s8, 1
-    j       9f
-3:  li      a0, NODE_WORK_GOSSIP_VOTE
-    li      a1, 0
-    li      a2, 0
-    ld      a3, NodeMessage_data_id(s3)
-    ld      a4, NodeMessage_handle(s3)
-    li      a5, 0
-    call    lantern_node_work
-    li      t0, NODE_MESSAGE_VOTING
-    sd      t0, NodeMessage_state(s3)
-2:  addi    s3, s3, NodeMessage__mem
-    addi    s4, s4, -1
-    j       1b
-9:  mv      a0, s8
-    LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    li      t0, 0
+1:  ld      t1, 8(a1)
+    bltu    t0, t1, 2f
+    li      t0, -1
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+2:  ld      t1, 8(a0)
+    ld      t2, 0(a1)
+    sltu    t1, t2, t1
+    ld      t2, 0(a0)
+    xori    t2, t2, NODE_MESSAGE_VOTE
+    or      t1, t1, t2
+    bne     t1, zero, 3f
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+3:  ld      t1, 16(a1)
+    add     a0, a0, t1
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_node_vote_due
 
 /* Look up the sidecar segment's end. Pointers in order give the requested
@@ -13589,7 +13584,61 @@ FUNCTION lantern_node_step
     call    lantern_node_subscribe
     call    lantern_node_serve
     sd      a0, (L + 112)(sp)
-    call    lantern_node_vote_due                   # the votes of valid aggregates whose slot is past
+    /* Queue due votes while work records fit. */
+    mv      a0, s2
+    NODE_CURRENT_SLOT (L + 224)
+    beqz    a0, 789f
+    addi    a0, a0, -1
+    sd      a0, (L + 224)(sp)
+    li      t0, NodeMessage__mem
+    sd      t0, (L + 240)(sp)
+    ld      t0, Node_messages(s1)
+    ld      t1, (Node_messages + 8)(s1)
+    add     a0, s1, t0
+    sd      t1, (L + 232)(sp)
+785:
+    ld      t1, (L + 232)(sp)
+    beqz    t1, 789f
+    sd      a0, (L + 256)(sp)
+    addi    a0, a0, NodeMessage_state
+    addi    a1, sp, (L + 224)
+    addi    a2, sp, (L + 248)
+    call    lantern_node_vote_due
+    bnez    a0, 788f
+    ld      t0, (L + 248)(sp)
+    li      t1, -1
+    beq     t0, t1, 789f
+    ld      t1, (L + 232)(sp)
+    sub     t1, t1, t0
+    addi    t1, t1, -1
+    sd      t1, (L + 232)(sp)
+    ld      t1, (L + 256)(sp)
+    li      t2, NodeMessage__mem
+    mul     t0, t0, t2
+    add     t1, t1, t0
+    sd      t1, (L + 256)(sp)
+    li      a0, NODE_ACT_WORK_SIZE
+    call    lantern_node_room
+    beqz    a0, 788f
+    ld      t0, (L + 256)(sp)
+    li      a0, NODE_WORK_GOSSIP_VOTE
+    li      a1, 0
+    li      a2, 0
+    ld      a3, NodeMessage_data_id(t0)
+    ld      a4, NodeMessage_handle(t0)
+    li      a5, 0
+    call    lantern_node_work
+    ld      a0, (L + 256)(sp)
+    li      t0, NODE_MESSAGE_VOTING
+    sd      t0, NodeMessage_state(a0)
+    addi    a0, a0, NodeMessage__mem
+    j       785b
+788:
+    li      a0, 1
+    j       790f
+789:
+    li      a0, 0
+790:
     ld      t0, (L + 112)(sp)
     or      t0, t0, a0
     sd      t0, (L + 112)(sp)

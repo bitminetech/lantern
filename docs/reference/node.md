@@ -255,7 +255,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_type_of_kind`](#function-lantern_node_type_of_kind): the TypeDescriptor of a NODE_JSON_* kind.
 - [`lantern_node_validation`](#function-lantern_node_validation): queues a VALIDATION of a gossip message.
 - [`lantern_node_vote_counts`](#function-lantern_node_vote_counts): the vote counts of a block for its event.
-- [`lantern_node_vote_due`](#function-lantern_node_vote_due): queues the GOSSIP_VOTE works of the messages that wait for a slot.
+- [`lantern_node_vote_due`](#function-lantern_node_vote_due): finds the first queued vote whose slot has ended.
 - [`lantern_node_votes`](#function-lantern_node_votes): queues the vote works of an imported block.
 - [`lantern_node_window`](#function-lantern_node_window): the first epoch of a sidecar window.
 - [`lantern_node_work`](#function-lantern_node_work): queues a WORK action.
@@ -892,6 +892,8 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 - Calls `libp2p_step` with the node's libp2p state: first with the libp2p events of the `NODE_EV_P2P` events and the events the node queued, then with the events the node queued in that step, up to `NODE_P2P_ROUNDS` times.
 - libp2p's actions go out in a `NODE_ACT_P2P_LIST` action. The shell does its shell requests in order; the node took its application notices.
 - Calls the functions of the fork of the block, the attestation, the state or the store's slot it works on: the fork of a slot is the last fork whose epoch in the node's config is at most the slot's epoch.
+- After serving requests, read the store slot with [lantern_node_store_slot](#function-lantern_node_store_slot). Skip voting on failure or slot zero. Use the preceding slot as the inclusive limit for [lantern_node_vote_due](#function-lantern_node_vote_due). Check status and stop on a missing index.
+- For each match, check action space with [lantern_node_room](#function-lantern_node_room). If full, report pending work. Otherwise queue a GOSSIP_VOTE with the data ID and message handle via [lantern_node_work](#function-lantern_node_work), mark the row `NODE_MESSAGE_VOTING` and continue at the next row.
 
 ### Function never
 
@@ -12787,34 +12789,56 @@ lantern_node_vote_counts(view, out) -> status
 
 ## Function `lantern_node_vote_due`
 
-Queues the GOSSIP_VOTE works of the messages that wait for a slot.
+Find the first queued vote in a suffix of the message table whose slot has ended.
 
 ### Signature
 
 ```
-lantern_node_vote_due() -> flag
+lantern_node_vote_due(table, query, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `table` | input | pointer to the first row's `state` |
+| `query` | input | pointer to three u64 words for the last completed slot, count and byte stride |
+| `out` | output | pointer to a u64 index relative to the suffix |
+
+### Returns
+
+- `LANTERN_OK` on every admitted call, including a search with no match.
+
+### Caller must
+
+- Supply 8-byte aligned, nonwrapping extents. Keep the 24-byte query and table readable and stable. Hold the 8-byte output exclusively, separate from both inputs, code and the return address. All data is public.
+- Obtain the count and stride from the owner of the table before writing the query. For a nonempty table the stride is a multiple of eight of at least 16 bytes and the extent from the first state is at least `(count - 1) * stride + 16` bytes. For an empty table supply a zero extent and an aligned stride.
+- For gossip scheduling use the `NodeMessage` stride of 96 bytes. Check status before consuming the index.
 
 ### Function does
 
-- After the head: each NodeMessage in `NODE_MESSAGE_VOTE` whose slot is below the store's gets a GOSSIP_VOTE work and takes `NODE_MESSAGE_VOTING`, while the actions have room for it and 4096 bytes (node.md).
-- Returns 1 when an entry is left waiting, else 0.
+- Search in increasing index order. Select a message if its state is `NODE_MESSAGE_VOTE` (6) and its slot at offset 8 is at or before the limit. Write the first matching relative index, or 2^64 - 1 if none match.
 
 ### Function never
 
-- Makes an OS call.
+- Reads an empty table or prior output, retains pointers, queues work, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most `13 * count + 7` instructions on x86-64, `17 * count + 8` on ARM64 and `13 * count + 7` on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_vote_due`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [ETHLIB slot and queued vote search](../../lean/Reference/LanternReference/NodeVoteDue.lean), [guarded vectors](../../tests/generator/node_vote_due.py) and [linked vote and enqueue loop](../../tests/runner/check_node_vote_due_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_vote_due/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_vote_due/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_vote_due/Statement.lean).
 
 ## Function `lantern_node_votes`
 

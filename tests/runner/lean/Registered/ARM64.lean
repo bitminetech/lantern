@@ -506,6 +506,8 @@ import Registered.ARM64.lantern_node_children.Statement
 import Registered.ARM64.lantern_node_children.Axioms
 import Registered.ARM64.lantern_node_early.Statement
 import Registered.ARM64.lantern_node_early.Axioms
+import Registered.ARM64.lantern_node_vote_due.Statement
+import Registered.ARM64.lantern_node_vote_due.Axioms
 import Registered.ARM64.lantern_seen_init.Statement
 import Registered.ARM64.lantern_seen_init.Axioms
 import Registered.ARM64.lantern_db_init.Statement
