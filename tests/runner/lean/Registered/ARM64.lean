@@ -438,6 +438,8 @@ import Registered.ARM64.lantern_node_stream_list.Statement
 import Registered.ARM64.lantern_node_stream_list.Axioms
 import Registered.ARM64.lantern_node_column_count.Statement
 import Registered.ARM64.lantern_node_column_count.Axioms
+import Registered.ARM64.lantern_seen_init.Statement
+import Registered.ARM64.lantern_seen_init.Axioms
 import Registered.ARM64.lantern_db_init.Statement
 import Registered.ARM64.lantern_db_init.Axioms
 import Registered.ARM64.lantern_process_effective_balance_updates.Statement

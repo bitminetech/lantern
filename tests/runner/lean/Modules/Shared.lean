@@ -307,6 +307,7 @@ import LanternReference.SeenFindKey
 import LanternReference.SeenFindRoot
 import LanternReference.SeenFloors
 import LanternReference.SeenIndex
+import LanternReference.SeenInit
 import LanternReference.SeenKeyRoom
 import LanternReference.SeenKnown
 import LanternReference.SeenProbe
@@ -405,6 +406,7 @@ import LanternProofs.RlpUintStores
 import LanternProofs.SeenAddBlockStores
 import LanternProofs.SeenAppend
 import LanternProofs.SeenFloorsStores
+import LanternProofs.SeenInit
 import LanternProofs.SeenInsert
 import LanternProofs.SeenRebuild
 import LanternProofs.SeenRows

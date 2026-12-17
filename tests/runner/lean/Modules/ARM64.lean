@@ -275,6 +275,7 @@ import LanternModels.ARM64.lantern_seen_find_keyImage
 import LanternModels.ARM64.lantern_seen_find_rootImage
 import LanternModels.ARM64.lantern_seen_floorsImage
 import LanternModels.ARM64.lantern_seen_indexImage
+import LanternModels.ARM64.lantern_seen_initImage
 import LanternModels.ARM64.lantern_seen_key_roomImage
 import LanternModels.ARM64.lantern_seen_knownImage
 import LanternModels.ARM64.lantern_seen_root_roomImage
@@ -1351,6 +1352,7 @@ import LanternProofs.ARM64.lantern_seen_floors.Loop
 import LanternProofs.ARM64.lantern_seen_floors.Replay
 import LanternProofs.ARM64.lantern_seen_floors.Witness
 import LanternProofs.ARM64.lantern_seen_index.Equal
+import LanternProofs.ARM64.lantern_seen_init.Equal
 import LanternProofs.ARM64.lantern_seen_key_room.Equal
 import LanternProofs.ARM64.lantern_seen_known.Equal
 import LanternProofs.ARM64.lantern_seen_root_room.Equal

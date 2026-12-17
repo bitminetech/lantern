@@ -70,57 +70,68 @@ LEAF lantern_seen_size
     ret
 END_FUNCTION lantern_seen_size
 
-/* Locals: rsp+0 room, rsp+8 seen, rsp+16 size. */
+/* Compute and retain the checked offsets before writing. Even an empty index
+ * occupies one aligned word. Clear all remaining capacity, including a byte tail. */
 FUNCTION lantern_seen_init
-    FRAME 32
-    mov     %rdi, 0(%rsp)
-    mov     %rsi, 8(%rsp)
-    lea     16(%rsp), %rsi
-    call    lantern_seen_size
-    test    %rax, %rax
-    jnz     9f
-    mov     0(%rsp), %rdi
-    mov     8(%rsp), %rsi
-    mov     16(%rsp), %rax
-    cmp     %rax, (%rsi)
-    jb      9f
-    mov     SeenRoom_keys(%rdi), %rcx       # each part empty, at the offsets of room's capacities: the index
-    SEEN_SLOTS
-    mov     %rax, (Seen_index + 8)(%rsi)
-    MOVQ    %rcx, SEEN_FIXED
-    mov     %rcx, Seen_index(%rsi)
-    lea     (SEEN_FIXED + 7)(,%rax,4), %rax
-    and     $-8, %rax
-    mov     %rax, Seen_keys(%rsi)
-    movq    $0, (Seen_keys + 8)(%rsi)
+    UNWIND_END_PROLOGUE
     mov     SeenRoom_keys(%rdi), %rcx
-    shl     $5, %rcx
-    add     %rcx, %rax
-    mov     %rax, Seen_bits(%rsi)
+    MOVQ    %rax, SEEN_KEYS_MAX
+    cmp     %rax, %rcx
+    jae     9f
+    SEEN_SLOTS
+    mov     %rax, %r9
+    lea     (SEEN_FIXED + 7)(,%rax,4), %r10
+    and     $-8, %r10
+    mov     SeenRoom_keys(%rdi), %r11
+    shl     $5, %r11
+    add     %r10, %r11
+    mov     SeenRoom_bits(%rdi), %rax
+    mov     $SeenBits__mem, %ecx
+    mul     %rcx
+    jc      9f
+    add     %r11, %rax
+    jc      9f
+    mov     %rax, %r8
+    mov     SeenRoom_blocks(%rdi), %rax
+    mov     $SeenBlock__mem, %ecx
+    mul     %rcx
+    jc      9f
+    add     %r8, %rax
+    jc      9f
+    mov     %rax, %rdx
+    mov     SeenRoom_roots(%rdi), %rax
+    mov     %rax, %rcx
+    shr     $57, %rcx
+    jnz     9f
+    shl     $7, %rax
+    add     %rdx, %rax
+    jc      9f
+    mov     %rax, %rcx
+    add     SeenRoom_header_bytes(%rdi), %rcx
+    jc      9f
+    cmp     %rcx, (%rsi)
+    jb      9f
+    mov     %r10, Seen_keys(%rsi)
+    movq    $0, (Seen_keys + 8)(%rsi)
+    mov     %r11, Seen_bits(%rsi)
     movq    $0, (Seen_bits + 8)(%rsi)
-    imul    $SeenBits__mem, SeenRoom_bits(%rdi), %rcx
-    add     %rcx, %rax
-    mov     %rax, Seen_blocks(%rsi)
+    mov     %r8, Seen_blocks(%rsi)
     movq    $0, (Seen_blocks + 8)(%rsi)
-    imul    $SeenBlock__mem, SeenRoom_blocks(%rdi), %rcx
-    add     %rcx, %rax
-    mov     %rax, Seen_roots(%rsi)
-    movq    $0, (Seen_roots + 8)(%rsi)
-    mov     SeenRoom_roots(%rdi), %rcx
-    shl     $7, %rcx
-    add     %rcx, %rax
     mov     %rax, Seen_headers(%rsi)
     movq    $0, (Seen_headers + 8)(%rsi)
     movq    $0, Seen_header_bytes(%rsi)
-    mov     (%rsi), %rcx                    # every byte of the parts zero
+    movq    $SEEN_FIXED, Seen_index(%rsi)
+    mov     %r9, (Seen_index + 8)(%rsi)
+    mov     %rdx, Seen_roots(%rsi)
+    movq    $0, (Seen_roots + 8)(%rsi)
+    mov     (%rsi), %rcx
     sub     $SEEN_FIXED, %rcx
     lea     SEEN_FIXED(%rsi), %rdi
     xor     %eax, %eax
     rep stosb
-    xor     %eax, %eax
-    UNFRAME 32
+    ret
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    UNFRAME 32
+    ret
 END_FUNCTION lantern_seen_init
 
 /* rbx seen, rbp room, r12 out, r13 count. */

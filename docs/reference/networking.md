@@ -1503,30 +1503,63 @@ lantern_seen_init(room, seen) -> status
 | `room` | input | `SeenRoom` |
 | `seen` | output | `Seen`, its `size` set by the caller |
 
+### Caller must
+
+- Provide 40 stable readable bytes for `room`. The five capacities can be any u64 values.
+- Independently establish the extent of `seen`, which must contain at least eight bytes. Write that exact byte count into its first little-endian u64. Give the function exclusive access to the writable extent and read access to the size word. All other initial bytes may be arbitrary.
+- Align the pointers to eight bytes and ensure the two ranges fit in the address space and are disjoint. The size need not be a multiple of eight.
+- Establish the core entry, stack, image and return conditions for the target.
+
 ### Returns
 
-- `LANTERN_OK`: `seen` is empty, with the capacities of room.
-- `LANTERN_BUFFER_TOO_SMALL`: `seen` is below lantern_seen_size of room.
+- `LANTERN_BUFFER_TOO_SMALL` if the key capacity is at least 2³¹, the required size exceeds u64 or the output is too short. The entire output is preserved.
+- `LANTERN_OK` otherwise. The output represents an empty `Seen`.
 
 ### Function does
 
-- Zeroes the bytes of every part, so that the bytes after each part's entries are zero (Rules of `Seen`), and every slot of the `index` is empty.
+- Computes the offsets and total size using the same checked layout as [Seen sizing](#function-lantern_seen_size). Validates the request before the first write.
+- Preserves the size word. Writes the part offsets and index slot count, sets the entry counts and header byte count to zero and clears every byte from offset 112 to the end of the supplied extent. This includes spare capacity and any partial final word.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Reads any previous output bytes beyond the size word or modifies the input.
+- Calls another function or the OS, retains pointers or publishes external effects.
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 64 bytes on ARM64, 48 bytes on RISC-V.
+The leaf uses eight bytes of stack on x86-64 including the return address, and zero on ARM64 and RISC-V. Let `L` be the base-two logarithm of the index slot count, `B = max(size - 112, 0)` and `W = floor(B/8) + (B mod 8)`. The instruction bounds are `64 + 4L + B` on x86-64, `69 + 4L + 4W` on ARM64 and `69 + 3L + 4W` on RISC-V. The x86-64 bound counts each byte iteration of the repeated store.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_seen_init`, with `_` before it on macOS.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `room`, `seen`.
+- Role L0 with core arguments `room` and `seen` in that order and a status return.
+- The symbol is `lantern_seen_init`, or `lx_lantern_seen_init` for the accelerated copy, with the platform prefix on macOS.
+
+### Reference
+
+The [initializer contract](../../lean/Reference/LanternReference/SeenInit.lean) relates the storage layout to every field of the pinned [EthLib Seen](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Gossip/Seen.lean#L35) and uses the [checked size reference](../../lean/Reference/LanternReference/SeenSize.lean). The five capacities, output extent and addresses are public.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_seen_init/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_seen_init/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_seen_init/Statement.lean) cover equality, capacity, preservation, non-vacuity, effects, the ABI, bounds and the control and memory traces.
+- The [linked checker](../../tests/runner/check_seen_init_linked.py) checks the full image, resolves local RISC-V transfers and binds the argument setup, destination and status branch of each call in `lantern_node_run`, `lantern_seen_copy` and `lantern_app_start`. The loader must preserve those bytes and transfers. Each caller remains responsible for the buffer conditions.
+- The RISC-V Sail proof uses scalar board RAM for code and data. The ABI harness supplements the modeled state with x87 control word and ARM64 FPCR checks. The traces make no hardware timing claim.
+
+### Test vectors
+
+The [generator](../../tests/generator/seen_init.py) covers 2,775 cases including sizing overflow, short and exact buffers, spare capacity and partial words. The [reference runner](../../tests/runner/lean/SeenInitVectors.lean) checks status, size and header layout. The [binary harness](../../tests/runner/seen_init.c) checks the ABI and compares full guarded pages.
+
+### Performance
+
+The leaf computes the offsets once and removes the call and stack frame. The table gives median nanoseconds per call with observed ranges over 12 warmed pairs in alternating order on Linux x86-64, core 12. Each sample used 500,000 calls except the 30,784-byte case, which used 25,000. Both implementations produced identical output and status on these inputs.
+
+| Capacities in room order | Bytes | Previous | Leaf |
+|---|---|---|---|
+| 0, 0, 0, 0, 0 | 120 | 4.016 (4.010–4.312) | 2.896 (2.873–2.901) |
+| 1, 0, 0, 1, 0 | 153 | 4.244 (4.238–4.250) | 3.024 (3.019–3.029) |
+| 16, 2, 8, 64, 1 | 1,968 | 15.437 (15.385–15.452) | 13.957 (13.949–13.992) |
+| 256, 32, 128, 64, 8 | 30,784 | 95.618 (95.341–95.817) | 93.649 (93.572–93.766) |
+| 16, 0, 0, 0, 0 | 16 | 3.178 (3.163–3.263) | 2.430 (2.418–2.434) |
+| 0, u64 maximum, 0, 0, 0 | 128 | 2.430 (2.057–2.434) | 1.308 (1.307–1.312) |
 
 ## Function `lantern_seen_copy`
 

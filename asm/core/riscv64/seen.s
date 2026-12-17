@@ -72,60 +72,78 @@ LEAF lantern_seen_size
     ret
 END_FUNCTION lantern_seen_size
 
-/* Locals: sp+0 room, sp+8 seen, sp+16 size. */
+/* Compute and retain the checked offsets before writing. Even an empty index
+ * occupies one aligned word. Clear all remaining capacity, including a byte tail. */
 FUNCTION lantern_seen_init
-    FRAME 32
-    sd      a0, 0(sp)
-    sd      a1, 8(sp)
-    addi    a1, sp, 16
-    call    lantern_seen_size
-    bnez    a0, 9f
-    ld      a0, 0(sp)
-    ld      a1, 8(sp)
-    ld      t0, 16(sp)
-    ld      t1, 0(a1)
-    bltu    t1, t0, 9f
-    ld      t1, SeenRoom_keys(a0)           # each part empty, at the offsets of room's capacities: the index
-    SEEN_SLOTS t2, t1, t3
-    sd      t2, (Seen_index + 8)(a1)
-    li      t0, SEEN_FIXED
-    sd      t0, Seen_index(a1)
-    slli    t2, t2, 2
-    addi    t2, t2, (SEEN_FIXED + 7)
-    andi    t0, t2, -8
-    sd      t0, Seen_keys(a1)
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, SeenRoom_keys(a0)
+    srli    t1, t0, 31
+    bnez    t1, 9f
+    SEEN_SLOTS a2, t0, t1
+    slli    a3, a2, 2
+    addi    a3, a3, (SEEN_FIXED + 7)
+    andi    a3, a3, -8
+    slli    t0, t0, 5
+    add     a4, a3, t0
+    ld      t0, SeenRoom_bits(a0)
+    li      t1, SeenBits__mem
+    mulhu   t3, t0, t1
+    bnez    t3, 9f
+    mul     t0, t0, t1
+    add     a5, a4, t0
+    bltu    a5, a4, 9f
+    ld      t0, SeenRoom_blocks(a0)
+    li      t1, SeenBlock__mem
+    mulhu   t3, t0, t1
+    bnez    t3, 9f
+    mul     t0, t0, t1
+    add     a6, a5, t0
+    bltu    a6, a5, 9f
+    ld      t0, SeenRoom_roots(a0)
+    srli    t1, t0, 57
+    bnez    t1, 9f
+    slli    t0, t0, 7
+    add     a7, a6, t0
+    bltu    a7, a6, 9f
+    ld      t0, SeenRoom_header_bytes(a0)
+    add     t0, a7, t0
+    bltu    t0, a7, 9f
+    ld      t2, 0(a1)
+    bltu    t2, t0, 9f
+    li      t1, SEEN_FIXED
+    sd      a3, Seen_keys(a1)
     sd      zero, (Seen_keys + 8)(a1)
-    ld      t1, SeenRoom_keys(a0)
-    slli    t1, t1, 5
-    add     t0, t0, t1
-    sd      t0, Seen_bits(a1)
+    sd      a4, Seen_bits(a1)
     sd      zero, (Seen_bits + 8)(a1)
-    ld      t1, SeenRoom_bits(a0)
-    li      t2, SeenBits__mem
-    mul     t1, t1, t2
-    add     t0, t0, t1
-    sd      t0, Seen_blocks(a1)
+    sd      a5, Seen_blocks(a1)
     sd      zero, (Seen_blocks + 8)(a1)
-    ld      t1, SeenRoom_blocks(a0)
-    li      t2, SeenBlock__mem
-    mul     t1, t1, t2
-    add     t0, t0, t1
-    sd      t0, Seen_roots(a1)
-    sd      zero, (Seen_roots + 8)(a1)
-    ld      t1, SeenRoom_roots(a0)
-    slli    t1, t1, 7
-    add     t0, t0, t1
-    sd      t0, Seen_headers(a1)
+    sd      a7, Seen_headers(a1)
     sd      zero, (Seen_headers + 8)(a1)
     sd      zero, Seen_header_bytes(a1)
-    ld      t0, 0(a1)                       # every byte of the parts zero
-    addi    a0, a1, SEEN_FIXED
-    addi    a1, t0, -SEEN_FIXED
-    ZERO_SPAN a0, a1, (8 + 32)
-    li      a0, LANTERN_OK
-    UNFRAME 32
+    sd      t1, Seen_index(a1)
+    sd      a2, (Seen_index + 8)(a1)
+    sd      a6, Seen_roots(a1)
+    sd      zero, (Seen_roots + 8)(a1)
+    addi    t0, a1, SEEN_FIXED
+    addi    t2, t2, -SEEN_FIXED
+    andi    t1, t2, 7
+    andi    t2, t2, -8
+1:  sd      zero, 0(t0)
+    addi    t0, t0, 8
+    addi    t2, t2, -8
+    bnez    t2, 1b
+    beqz    t1, 3f
+2:  sb      zero, 0(t0)
+    addi    t0, t0, 1
+    addi    t1, t1, -1
+    bnez    t1, 2b
+3:  li      a0, LANTERN_OK
+    ret
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    UNFRAME 32
+    ret
+    .option pop
 END_FUNCTION lantern_seen_init
 
 /* s1 seen, s2 room, s3 out, s4 count. */

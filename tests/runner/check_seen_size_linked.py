@@ -16,7 +16,7 @@ from check_db_size_linked import call_target
 from check_sha256_short_linked import executable_text, symbol_addresses
 
 FN = "lantern_seen_size"
-COMMON_CALLERS = ("lantern_seen_init", "lantern_node_run")
+COMMON_CALLERS = ("lantern_node_run",)
 APP_CALLERS = ("lantern_app_start", "lantern_app_grow")
 BRANCHES = ((24, 148), (34, 42), (66, 148), (78, 148), (92, 148), (104, 148),
             (112, 148), (124, 148), (134, 148))

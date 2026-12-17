@@ -66,50 +66,74 @@ LEAF lantern_seen_size
     ret
 END_FUNCTION lantern_seen_size
 
-/* Locals: sp+16 room, sp+24 seen, sp+32 size. */
+/* Compute and retain the checked offsets before writing. Even an empty index
+ * occupies one aligned word. Clear all remaining capacity, including a byte tail. */
 FUNCTION lantern_seen_init
-    FRAME (32 + 16)
-    stp     x0, x1, [sp, #16]
-    add     x1, sp, #32
-    bl      lantern_seen_size
-    cbnz    x0, 9f
-    ldp     x0, x1, [sp, #16]
-    ldr     x9, [sp, #32]
-    ldr     x10, [x1]
-    cmp     x10, x9
+    UNWIND_END_PROLOGUE
+    ldr     x2, [x0, #SeenRoom_keys]
+    lsr     x3, x2, #31
+    cbnz    x3, 9f
+    SEEN_SLOTS x4, x2, x3
+    lsl     x5, x4, #2
+    add     x5, x5, #(SEEN_FIXED + 7)
+    and     x5, x5, #-8
+    add     x6, x5, x2, lsl #5
+    ldr     x2, [x0, #SeenRoom_bits]
+    mov     x3, #SeenBits__mem
+    umulh   x7, x2, x3
+    cbnz    x7, 9f
+    mul     x7, x2, x3
+    adds    x7, x6, x7
+    b.cs    9f
+    ldr     x2, [x0, #SeenRoom_blocks]
+    mov     x3, #SeenBlock__mem
+    umulh   x8, x2, x3
+    cbnz    x8, 9f
+    mul     x8, x2, x3
+    adds    x8, x7, x8
+    b.cs    9f
+    ldr     x2, [x0, #SeenRoom_roots]
+    lsr     x3, x2, #57
+    cbnz    x3, 9f
+    adds    x9, x8, x2, lsl #7
+    b.cs    9f
+    ldr     x2, [x0, #SeenRoom_header_bytes]
+    adds    x2, x9, x2
+    b.cs    9f
+    ldr     x11, [x1]
+    cmp     x11, x2
     b.lo    9f
-    ldr     x10, [x0, #SeenRoom_keys]       /* each part empty, at the offsets of room's capacities: the index */
-    SEEN_SLOTS x11, x10, x12
-    MOVQ    x9, SEEN_FIXED
-    stp     x9, x11, [x1, #Seen_index]
-    lsl     x11, x11, #2
-    add     x11, x11, #(SEEN_FIXED + 7)
-    and     x9, x11, #-8
-    stp     x9, xzr, [x1, #Seen_keys]
-    ldr     x10, [x0, #SeenRoom_keys]
-    add     x9, x9, x10, lsl #5
-    stp     x9, xzr, [x1, #Seen_bits]
-    ldr     x10, [x0, #SeenRoom_bits]
-    mov     x11, #SeenBits__mem
-    madd    x9, x10, x11, x9
-    stp     x9, xzr, [x1, #Seen_blocks]
-    ldr     x10, [x0, #SeenRoom_blocks]
-    mov     x11, #SeenBlock__mem
-    madd    x9, x10, x11, x9
-    stp     x9, xzr, [x1, #Seen_roots]
-    ldr     x10, [x0, #SeenRoom_roots]
-    add     x9, x9, x10, lsl #7
-    stp     x9, xzr, [x1, #Seen_headers]
+    mov     x3, #SEEN_FIXED
+    str     x5, [x1, #Seen_keys]
+    str     xzr, [x1, #(Seen_keys + 8)]
+    str     x6, [x1, #Seen_bits]
+    str     xzr, [x1, #(Seen_bits + 8)]
+    str     x7, [x1, #Seen_blocks]
+    str     xzr, [x1, #(Seen_blocks + 8)]
+    str     x9, [x1, #Seen_headers]
+    str     xzr, [x1, #(Seen_headers + 8)]
     str     xzr, [x1, #Seen_header_bytes]
-    ldr     x9, [x1]                        /* every byte of the parts zero */
-    sub     x9, x9, #SEEN_FIXED
-    add     x0, x1, #SEEN_FIXED
-    mov     x1, x9
-    ZERO_SPAN x0, x1, (16 + 32)
-    mov     x0, #LANTERN_OK
-    UNFRAME (32 + 16)
+    str     x3, [x1, #Seen_index]
+    str     x4, [x1, #(Seen_index + 8)]
+    str     x8, [x1, #Seen_roots]
+    str     xzr, [x1, #(Seen_roots + 8)]
+    add     x10, x1, #SEEN_FIXED
+    sub     x11, x11, #SEEN_FIXED
+    and     x12, x11, #7
+    and     x11, x11, #-8
+1:  str     xzr, [x10]
+    add     x10, x10, #8
+    sub     x11, x11, #8
+    cbnz    x11, 1b
+    cbz     x12, 3f
+2:  strb    wzr, [x10]
+    add     x10, x10, #1
+    sub     x12, x12, #1
+    cbnz    x12, 2b
+3:  mov     x0, #LANTERN_OK
+    ret
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    UNFRAME (32 + 16)
+    ret
 END_FUNCTION lantern_seen_init
 
 /* x19 seen, x20 room, x21 out, x22 count. */
