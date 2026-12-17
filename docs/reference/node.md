@@ -193,7 +193,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_p2p_left`](#function-lantern_node_p2p_left): the P2P events libp2p did not take.
 - [`lantern_node_p2p_notices`](#function-lantern_node_p2p_notices): acts on the application notices of libp2p actions.
 - [`lantern_node_p2p_round`](#function-lantern_node_p2p_round): one libp2p_step whose actions go in a P2P_LIST action.
-- [`lantern_node_justified`](#function-lantern_node_justified): queues the JUSTIFIED_STATE work of the store's justified checkpoint.
+- [`lantern_node_justified`](#function-lantern_node_justified): selects the justified checkpoint work and computes the pending flag.
 - [`lantern_node_payload_retry`](#function-lantern_node_payload_retry): sends a block whose payload call failed back to wait.
 - [`lantern_node_peer_custody`](#function-lantern_node_peer_custody): sets the custody columns of a peer from its MetaData.
 - [`lantern_node_peer_room`](#function-lantern_node_peer_room): the peer room of the node.
@@ -7466,6 +7466,8 @@ lantern_node_event(event)
 
 ### Function does
 
+- On `LANTERN_NEED_JUSTIFIED_STATE`, skip checkpoint resolution if the work is pending. Otherwise resolve the store's justified checkpoint and pass the current flags and state ID to [lantern_node_justified](#function-lantern_node_justified). On success with a selected ID, queue `NODE_WORK_JUSTIFIED_STATE` for it before publishing the returned flags.
+
 - For a network block awaiting availability, select the block by index and look up the fork at its slot. Before Gloas, check for missing sidecars. Deneb and Electra require blobs inside the blob window for counts from 1 through both the fork limit and `NODE_BLOB_MAX`. Fulu requires columns inside the column window for a nonzero blob count.
 - Pass the fork and missing-sidecar flag to [lantern_node_await](#function-lantern_node_await) with the block's status and availability words as output. Call [lantern_node_try_import](#function-lantern_node_try_import) with the saved index only on success with available data.
 
@@ -8446,6 +8448,8 @@ lantern_node_head()
 ```
 
 ### Function does
+
+- On `LANTERN_NEED_JUSTIFIED_STATE`, skip checkpoint resolution if the work is pending. Otherwise resolve the store's justified checkpoint and pass the current flags and state ID to [lantern_node_justified](#function-lantern_node_justified). On success with a selected ID, queue `NODE_WORK_JUSTIFIED_STATE` for it before publishing the returned flags.
 
 - Only when a work changed the store or the store's slot is new: the node's head root takes the root of get_head of the fork of the store's slot.
 - A new head counts a reorg (lantern_node_reorg_count); with `NODE_FLAG_ENGINE` it sets `NODE_FLAG_FCU` and `fcu_wait` 0.
@@ -10004,15 +10008,60 @@ lantern_node_p2p_round(state, tick, events, scratch, keep, result) -> (status, l
 
 ## Function `lantern_node_justified`
 
-Queues the JUSTIFIED_STATE work of the store's justified checkpoint.
+Selects the justified checkpoint work and computes the pending flag for its submission.
 
 ### Signature
 
 ```
-lantern_node_justified()
+lantern_node_justified(view, out) -> status
 ```
 
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `view` | input | Two little-endian u64 words holding the node flags and checkpoint state ID |
+| `out` | output | Two little-endian u64 words for the new flags and selected state ID |
+
+### Returns
+
+- Returns `OK` (0) for every input.
+
+### Caller must
+
+- Lend disjoint 16-byte ranges aligned to 8 bytes for the call. Make `view` readable and `out` writable. Both words are public.
+- Use zero for an unavailable state. Keep the node exclusive through submission and reserve room for the action before publishing the new flags.
+
 ### Function does
+
+- With `NODE_FLAG_JUSTIFIED_PENDING` (bit 1) clear and a nonzero state ID, set bit 1 and select that ID.
+- Otherwise preserve all flags and select zero.
+
+### Function never
+
+- Reads the old output, changes the input, calls another function or retains either pointer.
+
+### Effects
+
+- Writes both output words. No OS effects.
+
+### Limits
+
+- Uses 8 stack bytes on x86-64 including the return address and none on ARM64 or RISC-V.
+
+### ABI
+
+- L0, local to the core object. The section 6 argument order is `view`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodeJustified.ref` uses ETHLIB's little-endian byte conversion for the node flags and checkpoint state ID.
+
+### Proofs
+
+- `Lantern.<ISA>.lantern_node_justified.equal` covers the pending flag and work selection. The linked checks bind both callers to checkpoint resolution, work selection and work submission. The checkpoint lookup and queue implementation have separate contracts.
+
+## Function does
 
 - Queues a JUSTIFIED_STATE work for `store.justified_checkpoint`, unless one is queued.
 

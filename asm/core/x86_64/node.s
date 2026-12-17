@@ -1651,24 +1651,51 @@ END_FUNCTION lantern_node_checkpoint_state
 
 /* A JUSTIFIED_STATE work for store.justified_checkpoint, unless one is queued. */
 LOCAL_FUNCTION lantern_node_justified
-    ENTER 0
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    xor     %r8d, %r8d
+    mov     %rax, %r9
+    or      $NODE_FLAG_JUSTIFIED_PENDING, %r9
+    test    $NODE_FLAG_JUSTIFIED_PENDING, %rax
+    cmovne  %r8, %rcx
+    test    %rcx, %rcx
+    cmove   %rax, %r9
+    mov     %r9, (%rsi)
+    mov     %rcx, 8(%rsi)
+    xor     %eax, %eax
+    ret
+END_FUNCTION lantern_node_justified
+
+/* Both callers have 32 dead local bytes here. Check the pending bit before
+ * resolving the checkpoint, since resolution can enqueue work of its own. */
+.macro NODE_JUSTIFIED
     testq   $NODE_FLAG_JUSTIFIED_PENDING, Node_flags(%rbx)
-    jnz     9f
+    jnz     992f
     mov     Store_justified_checkpoint(%rbp), %rdi      # a Checkpoint: the epoch, then the root at 8
     lea     (Store_justified_checkpoint + 8)(%rbp), %rsi
     call    lantern_node_checkpoint_state
+    mov     Node_flags(%rbx), %rcx
+    mov     %rcx, L(%rsp)
+    mov     %rax, (L + 8)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 16)(%rsp), %rsi
+    call    lantern_node_justified
     test    %rax, %rax
-    jz      9f
-    mov     %rax, %rsi
+    jnz     992f
+    mov     (L + 24)(%rsp), %rsi
+    test    %rsi, %rsi
+    jz      992f
     mov     $NODE_WORK_JUSTIFIED_STATE, %edi
     xor     %edx, %edx
     xor     %ecx, %ecx
     xor     %r8d, %r8d
     xor     %r9d, %r9d
     call    lantern_node_work
-    orq     $NODE_FLAG_JUSTIFIED_PENDING, Node_flags(%rbx)
-9:  LEAVE 0
-END_FUNCTION lantern_node_justified
+    mov     (L + 16)(%rsp), %rax
+    mov     %rax, Node_flags(%rbx)
+992:
+.endm
 
 /*
  * The import of the block of index rdi when its parent has a post-state; a block whose parent is
@@ -5741,7 +5768,7 @@ LOCAL_FUNCTION lantern_node_head
     movq    $1, Node_head_due(%rbx)         # no head: again at the next step
     cmp     $LANTERN_NEED_JUSTIFIED_STATE, %rax
     jne     9f
-    call    lantern_node_justified
+    NODE_JUSTIFIED
     LEAVE (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
 1:  mov     (L + 8)(%rsp), %rax             # gloas: a new payload status of the head makes a forkchoiceUpdated due
     mov     Node_head_status(%rbx), %rcx
@@ -6053,7 +6080,7 @@ LOCAL_FUNCTION lantern_node_event
     mov     %rcx, NodeBlock_result(%r13)
     cmp     $LANTERN_NEED_JUSTIFIED_STATE, %rcx
     jne     51f
-    call    lantern_node_justified                  # the justified state, then the same import again
+    NODE_JUSTIFIED                  # the justified state, then the same import again
     mov     NodeAction_work_kind(%r12), %rdi
     mov     NodeAction_state_a(%r12), %rsi
     mov     NodeAction_state_b(%r12), %rdx

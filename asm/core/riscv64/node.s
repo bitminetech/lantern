@@ -1706,26 +1706,54 @@ END_FUNCTION lantern_node_checkpoint_state
 
 /* A JUSTIFIED_STATE work for store.justified_checkpoint, unless one is queued. */
 LOCAL_FUNCTION lantern_node_justified
-    ENTER 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    li      t2, NODE_FLAG_JUSTIFIED_PENDING
+    and     t2, t2, t0
+    sltiu   t2, t2, 1
+    sub     t2, zero, t2
+    and     t1, t1, t2
+    sltu    t2, zero, t1
+    add     t2, t2, t2
+    or      t0, t0, t2
+    sd      t0, 0(a1)
+    sd      t1, 8(a1)
+    li      a0, 0
+    ret
+    .option pop
+END_FUNCTION lantern_node_justified
+
+/* Both callers have 32 dead local bytes here. Check the pending bit before
+ * resolving the checkpoint, since resolution can enqueue work of its own. */
+.macro NODE_JUSTIFIED
     ld      t0, Node_flags(s1)
     andi    t0, t0, NODE_FLAG_JUSTIFIED_PENDING
-    bnez    t0, 9f
+    bnez    t0, 992f
     LDQ     a0, s2, Store_justified_checkpoint      # a Checkpoint: the epoch, then the root at 8
     ADDQ    a1, s2, Store_justified_checkpoint + 8
     call    lantern_node_checkpoint_state
-    beqz    a0, 9f
-    mv      a1, a0
+    ld      t0, Node_flags(s1)
+    sd      t0, L(sp)
+    sd      a0, (L + 8)(sp)
+    addi    a0, sp, L
+    addi    a1, sp, (L + 16)
+    call    lantern_node_justified
+    bnez    a0, 992f
+    ld      a1, (L + 24)(sp)
+    beqz    a1, 992f
     li      a0, NODE_WORK_JUSTIFIED_STATE
     li      a2, 0
     li      a3, 0
     li      a4, 0
     li      a5, 0
     call    lantern_node_work
-    ld      t0, Node_flags(s1)
-    ori     t0, t0, NODE_FLAG_JUSTIFIED_PENDING
+    ld      t0, (L + 16)(sp)
     sd      t0, Node_flags(s1)
-9:  LEAVE 0
-END_FUNCTION lantern_node_justified
+992:
+.endm
 
 /*
  * The import of the block of index a0 when its parent has a post-state; a block whose parent is
@@ -5908,7 +5936,7 @@ LOCAL_FUNCTION lantern_node_head
     STQ     t0, s1, Node_head_due
     li      t0, LANTERN_NEED_JUSTIFIED_STATE
     bne     a0, t0, 9f
-    call    lantern_node_justified
+    NODE_JUSTIFIED
     LEAVE (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
 1:  ld      t3, (L + 8)(sp)                 # gloas: a new payload status of the head makes a forkchoiceUpdated due
     LDQ     t4, s1, Node_head_status
@@ -6229,7 +6257,7 @@ LOCAL_FUNCTION lantern_node_event
     sd      t1, NodeBlock_result(s4)
     li      t2, LANTERN_NEED_JUSTIFIED_STATE
     bne     t1, t2, 51f
-    call    lantern_node_justified                  # the justified state, then the same import again
+    NODE_JUSTIFIED                  # the justified state, then the same import again
     ld      a0, NodeAction_work_kind(s3)
     ld      a1, NodeAction_state_a(s3)
     ld      a2, NodeAction_state_b(s3)

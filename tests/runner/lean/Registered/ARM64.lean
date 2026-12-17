@@ -514,6 +514,8 @@ import Registered.ARM64.lantern_node_serve.Statement
 import Registered.ARM64.lantern_node_serve.Axioms
 import Registered.ARM64.lantern_node_await.Statement
 import Registered.ARM64.lantern_node_await.Axioms
+import Registered.ARM64.lantern_node_justified.Statement
+import Registered.ARM64.lantern_node_justified.Axioms
 import Registered.ARM64.lantern_seen_init.Statement
 import Registered.ARM64.lantern_seen_init.Axioms
 import Registered.ARM64.lantern_db_init.Statement
