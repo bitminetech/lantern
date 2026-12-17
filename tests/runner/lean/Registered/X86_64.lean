@@ -496,6 +496,8 @@ import Registered.X86_64.lantern_app_api_room.Statement
 import Registered.X86_64.lantern_app_api_room.Axioms
 import Registered.X86_64.lantern_app_met_room.Statement
 import Registered.X86_64.lantern_app_met_room.Axioms
+import Registered.X86_64.lantern_app_met_close.Statement
+import Registered.X86_64.lantern_app_met_close.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

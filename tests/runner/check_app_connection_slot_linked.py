@@ -46,7 +46,7 @@ def callers(function):
     if function == API:
         return {"lantern_app_api_close": 1, "lantern_app_api_action": 1, "lantern_app_api_poll": 2}
     ac.require(function == MET, f"unknown connection helper {function}")
-    return {"lantern_app_met_close": 1, "lantern_app_met_poll": 1}
+    return {"lantern_app_met_send": 1, "lantern_app_met_answer": 1, "lantern_app_met_poll": 2}
 
 
 TARGETS = slot.TARGETS
@@ -94,7 +94,8 @@ def wrapper(isa, name, function):
     pos = {"lantern_app_api_close": (16, 32, 16),
            "lantern_app_api_action": (32, 96, 0),
            "lantern_app_api_poll": (48, 160, 16),
-           "lantern_app_met_close": (16, 32, 16),
+           "lantern_app_met_send": (48, 112, 16),
+           "lantern_app_met_answer": (48, 112, 16),
            "lantern_app_met_poll": (48, 112, 16)}[name][index]
     api = function == API
     if isa == "x86_64":

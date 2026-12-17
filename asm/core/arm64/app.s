@@ -6900,22 +6900,37 @@ END_FUNCTION lantern_app_met_room
     add     x0, x0, x10
 .endm
 
-/* A CLOSE of the metrics connection x0, while it is open; its slot waits for the shell's CLOSED. Locals: x0. */
+/* Encode an already reserved CLOSE and retain the slot until CLOSED.
+ * Inputs in ABI order: connection, slot mode, action output. */
 LOCAL_FUNCTION lantern_app_met_close
-    FRAME 48
-    str     x0, [sp, #16]
-    APP_LOOKUP_SLOT lantern_app_met_slot, 0, (16 + 16), 9f
-    mov     x9, #APP_MET_CLOSING
-    str     x9, [x0, #8]
-    mov     x0, #LIBP2P_ACT_CLOSE_SIZE
-    APP_MET_RESERVE 32, 9f
-    mov     x9, #LIBP2P_ACT_CLOSE_SIZE
-    mov     x10, #LIBP2P_ACTION_CLOSE
-    stp     x9, x10, [x0]
-    ldr     x9, [sp, #16]
-    str     x9, [x0, #LIBP2P_ACT_CONN]
-9:  UNFRAME 48
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    mov     x10, #LIBP2P_ACT_CLOSE_SIZE
+    mov     x11, #LIBP2P_ACTION_CLOSE
+    mov     x12, #APP_MET_CLOSING
+    str     x10, [x2]
+    str     x11, [x2, #8]
+    str     x9, [x2, #LIBP2P_ACT_CONN]
+    str     x12, [x1]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_app_met_close
+
+/* Keep the connection and mode address across the reservation. The lookup
+ * and reservation use the same last 32 bytes of the caller's scratch. */
+.macro APP_MET_REQUEST_CLOSE
+    str     x0, [sp, #L]
+    APP_LOOKUP_SLOT lantern_app_met_slot, 0, (L + 16), 772f
+    add     x0, x0, #8
+    str     x0, [sp, #(L + 8)]
+    mov     x0, #LIBP2P_ACT_CLOSE_SIZE
+    APP_MET_RESERVE (L + 16), 772f
+    mov     x2, x0
+    ldr     x1, [sp, #(L + 8)]
+    add     x0, sp, #L
+    bl      lantern_app_met_close
+772:
+.endm
 
 /*
  * The sources of the metrics (app.md): lantern_metrics_node of the node and the store; the head
@@ -7017,7 +7032,7 @@ END_FUNCTION lantern_app_met_sources
  * closes. x20 the slot, x21 the connection, x22 the bytes of a SEND, x23 its action.
  */
 LOCAL_FUNCTION lantern_app_met_send
-    ENTER 32
+    ENTER 48
     ADDQ    x20, x19, APP_MET_SLOT0
     mov     x9, #APP_MET_SLOT
     madd    x20, x0, x9, x20
@@ -7062,8 +7077,8 @@ LOCAL_FUNCTION lantern_app_met_send
 5:  ldr     x9, [x20, #56]                  /* all out: the close once none is in flight */
     cbnz    x9, 9f
 8:  mov     x0, x21
-    bl      lantern_app_met_close
-9:  LEAVE 32
+    APP_MET_REQUEST_CLOSE
+9:  LEAVE 48
 END_FUNCTION lantern_app_met_send
 
 /*
@@ -7072,7 +7087,7 @@ END_FUNCTION lantern_app_met_send
  * slot, x21 the index, x22 the tries, x23 the pair's offset in the App. Locals: L a size.
  */
 LOCAL_FUNCTION lantern_app_met_answer
-    ENTER 16
+    ENTER 48
     mov     x21, x0
     ADDQ    x20, x19, APP_MET_SLOT0
     mov     x9, #APP_MET_SLOT
@@ -7129,8 +7144,8 @@ LOCAL_FUNCTION lantern_app_met_answer
     b       9f
 8:  ldr     x0, [x20]                       /* no memory: the connection closes */
     orr     x0, x21, x0, lsl #32
-    bl      lantern_app_met_close
-9:  LEAVE 16
+    APP_MET_REQUEST_CLOSE
+9:  LEAVE 48
 END_FUNCTION lantern_app_met_answer
 
 /*
@@ -7259,7 +7274,7 @@ LOCAL_FUNCTION lantern_app_met_poll
     b.hi    84f
     ldr     x0, [x22]
     orr     x0, x23, x0, lsl #32
-    bl      lantern_app_met_close
+    APP_MET_REQUEST_CLOSE
 84: ADDQ    x22, x22, APP_MET_SLOT
     add     x23, x23, #1
     b       81b
