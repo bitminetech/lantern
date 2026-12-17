@@ -1956,7 +1956,7 @@ END_FUNCTION lantern_node_envelope_import
  * of the block (lantern_node_try_import); else lantern_node_envelope_drop. r12 index, r13 entry.
  */
 LOCAL_FUNCTION lantern_node_envelope_done
-    ENTER 0
+    ENTER 16
     mov     %rdi, %r12
     PART    %r13, %rax, %rbx, Node_blocks
     cmp     %rax, %r12
@@ -1974,10 +1974,21 @@ LOCAL_FUNCTION lantern_node_envelope_done
     call    lantern_node_envelope_import_event
     mov     %r13, %rdi
     call    lantern_node_children
-    LEAVE 0
+    LEAVE 16
 8:  mov     %r13, %rdi
+    lea     NodeBlock_envelope_id(%rdi), %rdi
+    lea     L(%rsp), %rsi
     call    lantern_node_envelope_drop
-9:  LEAVE 0
+    test    %rax, %rax
+    jnz     974f
+    mov     L(%rsp), %rsi
+    test    %rsi, %rsi
+    jz      974f
+    mov     $NODE_ACT_BYTES_FREE, %edi
+    xor     %edx, %edx
+    call    lantern_node_ids
+974:
+9:  LEAVE 16
 END_FUNCTION lantern_node_envelope_done
 
 /*
@@ -2005,21 +2016,22 @@ LOCAL_FUNCTION lantern_node_envelope_import_event
 9:  UNFRAME 16
 END_FUNCTION lantern_node_envelope_import_event
 
-/* The envelope of the entry rdi, if any: NODE_ENVELOPE_INVALID, its bytes freed. r12 the entry. */
+/* Reject an existing envelope. Return its detached byte ID for the caller to free. */
 LOCAL_FUNCTION lantern_node_envelope_drop
-    ENTER 0
-    mov     %rdi, %r12
-    cmpq    $0, NodeBlock_envelope_status(%r12)
-    je      9f
-    movq    $NODE_ENVELOPE_INVALID, NodeBlock_envelope_status(%r12)
-    mov     NodeBlock_envelope_id(%r12), %rsi
-    test    %rsi, %rsi
-    jz      9f
-    mov     $NODE_ACT_BYTES_FREE, %edi
-    xor     %edx, %edx
-    call    lantern_node_ids
-    movq    $0, NodeBlock_envelope_id(%r12)
-9:  LEAVE 0
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    xor     %r8d, %r8d
+    mov     $NODE_ENVELOPE_INVALID, %r9d
+    test    %rcx, %rcx
+    mov     %rax, %rcx
+    cmove   %r8, %r9
+    cmovne  %r8, %rax
+    cmove   %r8, %rcx
+    mov     %rcx, (%rsi)
+    mov     %rax, (%rdi)
+    mov     %r9, 8(%rdi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_envelope_drop
 
 /*
@@ -2817,7 +2829,18 @@ LOCAL_FUNCTION lantern_node_engine_read
     cmp     $ENGINE_STATUS_ACCEPTED, %rax
     je      472f
     mov     %rcx, %rdi                      # INVALID, INVALID_BLOCK_HASH: the envelope is rejected
+    lea     NodeBlock_envelope_id(%rdi), %rdi
+    lea     L(%rsp), %rsi
     call    lantern_node_envelope_drop
+    test    %rax, %rax
+    jnz     974f
+    mov     L(%rsp), %rsi
+    test    %rsi, %rsi
+    jz      974f
+    mov     $NODE_ACT_BYTES_FREE, %edi
+    xor     %edx, %edx
+    call    lantern_node_ids
+974:
     jmp     9f
 472: call   lantern_node_envelope_import
     jmp     9f
@@ -5874,7 +5897,18 @@ LOCAL_FUNCTION lantern_node_event
     cmp     $NODE_BLOCK_INVALID, %rax
     jne     521f
     mov     %r13, %rdi
+    lea     NodeBlock_envelope_id(%rdi), %rdi
+    lea     (L + 48)(%rsp), %rsi
     call    lantern_node_envelope_drop
+    test    %rax, %rax
+    jnz     974f
+    mov     (L + 48)(%rsp), %rsi
+    test    %rsi, %rsi
+    jz      974f
+    mov     $NODE_ACT_BYTES_FREE, %edi
+    xor     %edx, %edx
+    call    lantern_node_ids
+974:
 521: mov    $NODE_ACT_STATE_FREE, %edi
     mov     NodeBlock_state_id(%r13), %rsi
     xor     %edx, %edx
@@ -6452,7 +6486,18 @@ LOCAL_FUNCTION lantern_node_event
 872: cmpq   $NODE_ENVELOPE_EXECUTING, NodeBlock_envelope_status(%r13)  # gloas: an envelope whose request fails is rejected
     jne     79f
     mov     %r13, %rdi
+    lea     NodeBlock_envelope_id(%rdi), %rdi
+    lea     (L + 48)(%rsp), %rsi
     call    lantern_node_envelope_drop
+    test    %rax, %rax
+    jnz     974f
+    mov     (L + 48)(%rsp), %rsi
+    test    %rsi, %rsi
+    jz      974f
+    mov     $NODE_ACT_BYTES_FREE, %edi
+    xor     %edx, %edx
+    call    lantern_node_ids
+974:
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 701: cmp    $NODE_WORK_API_ENCODE, %rax     # API_ENCODE: the response to its connection
     jne     702f

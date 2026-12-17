@@ -1959,7 +1959,7 @@ END_FUNCTION lantern_node_envelope_import
  * of the block (lantern_node_try_import); else lantern_node_envelope_drop. x21 index, x22 entry.
  */
 LOCAL_FUNCTION lantern_node_envelope_done
-    ENTER 0
+    ENTER 16
     mov     x21, x0
     PART    x22, x9, x19, Node_blocks
     cmp     x21, x9
@@ -1978,10 +1978,19 @@ LOCAL_FUNCTION lantern_node_envelope_done
     bl      lantern_node_envelope_import_event
     mov     x0, x22
     bl      lantern_node_children
-    LEAVE 0
+    LEAVE 16
 8:  mov     x0, x22
+    add     x0, x0, #NodeBlock_envelope_id
+    add     x1, sp, #L
     bl      lantern_node_envelope_drop
-9:  LEAVE 0
+    cbnz    x0, 974f
+    ldr     x1, [sp, #L]
+    cbz     x1, 974f
+    mov     x0, #NODE_ACT_BYTES_FREE
+    mov     x2, #0
+    bl      lantern_node_ids
+974:
+9:  LEAVE 16
 END_FUNCTION lantern_node_envelope_done
 
 /*
@@ -2009,21 +2018,20 @@ LOCAL_FUNCTION lantern_node_envelope_import_event
 9:  UNFRAME 16
 END_FUNCTION lantern_node_envelope_import_event
 
-/* The envelope of the entry x0, if any: NODE_ENVELOPE_INVALID, its bytes freed. x21 the entry. */
+/* Reject an existing envelope. Return its detached byte ID for the caller to free. */
 LOCAL_FUNCTION lantern_node_envelope_drop
-    ENTER 0
-    mov     x21, x0
-    ldr     x9, [x21, #NodeBlock_envelope_status]
-    cbz     x9, 9f
-    mov     x9, #NODE_ENVELOPE_INVALID
-    str     x9, [x21, #NodeBlock_envelope_status]
-    ldr     x1, [x21, #NodeBlock_envelope_id]
-    cbz     x1, 9f
-    mov     x0, #NODE_ACT_BYTES_FREE
-    mov     x2, #0
-    bl      lantern_node_ids
-    str     xzr, [x21, #NodeBlock_envelope_id]
-9:  LEAVE 0
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    mov     x11, #NODE_ENVELOPE_INVALID
+    cmp     x10, #0
+    csel    x12, xzr, x9, eq
+    csel    x9, x9, xzr, eq
+    csel    x11, xzr, x11, eq
+    str     x12, [x1]
+    str     x9, [x0]
+    str     x11, [x0, #8]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_envelope_drop
 
 /*
@@ -5352,7 +5360,16 @@ LOCAL_FUNCTION lantern_node_engine_read
     ccmp    x9, #ENGINE_STATUS_ACCEPTED, #4, ne
     b.eq    46f
     mov     x0, x27                         /* INVALID, INVALID_BLOCK_HASH: the envelope is rejected */
+    add     x0, x0, #NodeBlock_envelope_id
+    add     x1, sp, #L
     bl      lantern_node_envelope_drop
+    cbnz    x0, 974f
+    ldr     x1, [sp, #L]
+    cbz     x1, 974f
+    mov     x0, #NODE_ACT_BYTES_FREE
+    mov     x2, #0
+    bl      lantern_node_ids
+974:
     b       9f
 46: bl      lantern_node_envelope_import
     b       9f
@@ -5906,7 +5923,16 @@ LOCAL_FUNCTION lantern_node_event
     cmp     x9, #NODE_BLOCK_INVALID
     b.ne    521f
     mov     x0, x22
+    add     x0, x0, #NodeBlock_envelope_id
+    add     x1, sp, #(L + 48)
     bl      lantern_node_envelope_drop
+    cbnz    x0, 974f
+    ldr     x1, [sp, #(L + 48)]
+    cbz     x1, 974f
+    mov     x0, #NODE_ACT_BYTES_FREE
+    mov     x2, #0
+    bl      lantern_node_ids
+974:
 521:
     mov     x0, #NODE_ACT_STATE_FREE
     ldr     x1, [x22, #NodeBlock_state_id]
@@ -6474,7 +6500,16 @@ LOCAL_FUNCTION lantern_node_event
     cmp     x11, #NODE_ENVELOPE_EXECUTING
     b.ne    79f
     mov     x0, x22
+    add     x0, x0, #NodeBlock_envelope_id
+    add     x1, sp, #(L + 48)
     bl      lantern_node_envelope_drop
+    cbnz    x0, 974f
+    ldr     x1, [sp, #(L + 48)]
+    cbz     x1, 974f
+    mov     x0, #NODE_ACT_BYTES_FREE
+    mov     x2, #0
+    bl      lantern_node_ids
+974:
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 701: cmp    x9, #NODE_WORK_API_ENCODE          /* API_ENCODE: the response to its connection */
     b.ne    702f

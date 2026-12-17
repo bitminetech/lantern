@@ -197,6 +197,7 @@ import LanternModels.ARM64.lantern_node_el_hashImage
 import LanternModels.ARM64.lantern_node_engine_consumeImage
 import LanternModels.ARM64.lantern_node_enr_pairImage
 import LanternModels.ARM64.lantern_node_entry_servingImage
+import LanternModels.ARM64.lantern_node_envelope_dropImage
 import LanternModels.ARM64.lantern_node_eth1_block_dropImage
 import LanternModels.ARM64.lantern_node_eth1_checkImage
 import LanternModels.ARM64.lantern_node_eth1_periodImage
@@ -1138,6 +1139,7 @@ import LanternProofs.ARM64.lantern_node_el_hash.Equal
 import LanternProofs.ARM64.lantern_node_engine_consume.Equal
 import LanternProofs.ARM64.lantern_node_enr_pair.Equal
 import LanternProofs.ARM64.lantern_node_entry_serving.Equal
+import LanternProofs.ARM64.lantern_node_envelope_drop.Equal
 import LanternProofs.ARM64.lantern_node_eth1_block_drop.Equal
 import LanternProofs.ARM64.lantern_node_eth1_check.Body
 import LanternProofs.ARM64.lantern_node_eth1_check.Equal

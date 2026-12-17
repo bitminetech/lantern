@@ -2031,7 +2031,7 @@ END_FUNCTION lantern_node_envelope_import
  * of the block (lantern_node_try_import); else lantern_node_envelope_drop. s3 index, s4 entry.
  */
 LOCAL_FUNCTION lantern_node_envelope_done
-    ENTER 0
+    ENTER 16
     mv      s3, a0
     PART    s4, t0, s1, Node_blocks
     bgeu    s3, t0, 9f
@@ -2050,10 +2050,19 @@ LOCAL_FUNCTION lantern_node_envelope_done
     call    lantern_node_envelope_import_event
     mv      a0, s4
     call    lantern_node_children
-    LEAVE 0
+    LEAVE 16
 8:  mv      a0, s4
+    addi    a0, a0, NodeBlock_envelope_id
+    addi    a1, sp, L
     call    lantern_node_envelope_drop
-9:  LEAVE 0
+    bnez    a0, 974f
+    ld      a1, L(sp)
+    beqz    a1, 974f
+    li      a0, NODE_ACT_BYTES_FREE
+    li      a2, 0
+    call    lantern_node_ids
+974:
+9:  LEAVE 16
 END_FUNCTION lantern_node_envelope_done
 
 /*
@@ -2081,21 +2090,24 @@ LOCAL_FUNCTION lantern_node_envelope_import_event
 9:  UNFRAME 16
 END_FUNCTION lantern_node_envelope_import_event
 
-/* The envelope of the entry a0, if any: NODE_ENVELOPE_INVALID, its bytes freed. s3 the entry. */
+/* Reject an existing envelope. Return its detached byte ID for the caller to free. */
 LOCAL_FUNCTION lantern_node_envelope_drop
-    ENTER 0
-    mv      s3, a0
-    ld      t0, NodeBlock_envelope_status(s3)
-    beqz    t0, 9f
-    li      t0, NODE_ENVELOPE_INVALID
-    sd      t0, NodeBlock_envelope_status(s3)
-    ld      a1, NodeBlock_envelope_id(s3)
-    beqz    a1, 9f
-    li      a0, NODE_ACT_BYTES_FREE
-    li      a2, 0
-    call    lantern_node_ids
-    sd      zero, NodeBlock_envelope_id(s3)
-9:  LEAVE 0
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    sltu    t1, zero, t1
+    sub     t1, zero, t1
+    and     t2, t0, t1
+    sub     t0, t0, t2
+    li      t3, NODE_ENVELOPE_INVALID
+    and     t1, t1, t3
+    sd      t2, 0(a1)
+    sd      t0, 0(a0)
+    sd      t1, 8(a0)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_node_envelope_drop
 
 /*
@@ -2926,7 +2938,16 @@ LOCAL_FUNCTION lantern_node_engine_read
     li      t0, ENGINE_STATUS_ACCEPTED
     beq     s10, t0, 47f
     mv      a0, s9                          # INVALID, INVALID_BLOCK_HASH: the envelope is rejected
+    addi    a0, a0, NodeBlock_envelope_id
+    addi    a1, sp, L
     call    lantern_node_envelope_drop
+    bnez    a0, 974f
+    ld      a1, L(sp)
+    beqz    a1, 974f
+    li      a0, NODE_ACT_BYTES_FREE
+    li      a2, 0
+    call    lantern_node_ids
+974:
     j       9f
 47: call    lantern_node_envelope_import
     j       9f
@@ -6017,7 +6038,16 @@ LOCAL_FUNCTION lantern_node_event
     li      t1, NODE_BLOCK_INVALID
     bne     t0, t1, 521f
     mv      a0, s4
+    addi    a0, a0, NodeBlock_envelope_id
+    addi    a1, sp, (L + 48)
     call    lantern_node_envelope_drop
+    bnez    a0, 974f
+    ld      a1, (L + 48)(sp)
+    beqz    a1, 974f
+    li      a0, NODE_ACT_BYTES_FREE
+    li      a2, 0
+    call    lantern_node_ids
+974:
 521: li     a0, NODE_ACT_STATE_FREE
     ld      a1, NodeBlock_state_id(s4)
     li      a2, 0
@@ -6597,7 +6627,16 @@ LOCAL_FUNCTION lantern_node_event
     li      t3, NODE_ENVELOPE_EXECUTING
     bne     t2, t3, 79f
     mv      a0, s4
+    addi    a0, a0, NodeBlock_envelope_id
+    addi    a1, sp, (L + 48)
     call    lantern_node_envelope_drop
+    bnez    a0, 974f
+    ld      a1, (L + 48)(sp)
+    beqz    a1, 974f
+    li      a0, NODE_ACT_BYTES_FREE
+    li      a2, 0
+    call    lantern_node_ids
+974:
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 701: li     t2, NODE_WORK_API_ENCODE        # API_ENCODE: the response to its connection
     bne     t0, t2, 702f

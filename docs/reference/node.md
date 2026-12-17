@@ -6301,6 +6301,7 @@ lantern_node_engine_read()
 
 - A whole HTTP response in `engine_in` of the call in flight ends it, and the node acts on its result.
 - Leaves the size of the scratch as it came.
+- On envelope rejection pass the ID and status words to [lantern_node_envelope_drop](#function-lantern_node_envelope_drop). Check its status and issue `NODE_ACT_BYTES_FREE` for a nonzero returned ID on success.
 
 ### Function never
 
@@ -6520,6 +6521,7 @@ lantern_node_envelope_done(index, result)
 ### Function does
 
 - With the envelope in `NODE_ENVELOPE_IMPORTING`: `LANTERN_VALID` makes it `NODE_ENVELOPE_IMPORTED`, calls lantern_node_envelope_import_event of `API_TOPIC_EXECUTION_PAYLOAD`, then of `API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE`, then lantern_node_children of the block; another result calls lantern_node_envelope_drop.
+- On envelope rejection pass the ID and status words to [lantern_node_envelope_drop](#function-lantern_node_envelope_drop). Check its status and issue `NODE_ACT_BYTES_FREE` for a nonzero returned ID on success.
 
 ### Function never
 
@@ -6527,7 +6529,7 @@ lantern_node_envelope_done(index, result)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -6540,40 +6542,55 @@ lantern_node_envelope_done(index, result)
 
 ## Function `lantern_node_envelope_drop`
 
-Rejects the envelope of a block entry.
+Reject the envelope of a block and return its detached byte ID.
 
 ### Signature
 
 ```
-lantern_node_envelope_drop(entry)
+lantern_node_envelope_drop(view, released) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `entry` | state | the `NodeBlock` entry |
+| `view` | state | pointer to the 16 bytes starting at `NodeBlock_envelope_id`, the ID and status words |
+| `released` | output | pointer to a u64 BufferId or zero |
+
+### Returns
+
+- `LANTERN_OK` on all inputs meeting the safety conditions.
+
+### Caller must
+
+- Supply disjoint 8-byte aligned extents of 16 and 8 bytes with no address wrap. Own the readable and writable state exclusively, provide writable output and keep both separate from code and the return address. All fields are public.
+- Check status before reading the output. For a nonzero ID on success, issue one `NODE_ACT_BYTES_FREE` action for that ID.
 
 ### Function does
 
-- With an envelope (not `NODE_ENVELOPE_NONE`): `NODE_ENVELOPE_INVALID`, and a `NODE_ACT_BYTES_FREE` of its bytes.
+- For `NODE_ENVELOPE_NONE`, preserve both words and return zero in `released`, even if the ID is stale.
+- Otherwise return the previous ID in `released`, clear the ID and mark the envelope `NODE_ENVELOPE_INVALID`. Preserve the length and all other bytes outside the two extents.
 
 ### Function never
 
-- Makes an OS call.
+- Dereferences the ID, retains any pointer, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 14 modeled instructions on x86-64, 12 on ARM64 and 13 on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_envelope_drop`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the scratch in x23, r14, s5; the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `entry`.
+- Argument order: `view`, `released`.
+
+### Reference
+
+- [ETHLIB decoding and envelope rejection](../../lean/Reference/LanternReference/NodeEnvelopeDrop.lean), [guarded vectors](../../tests/generator/node_envelope_drop.py) and [linked caller checks](../../tests/runner/check_node_envelope_drop_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_envelope_drop/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_envelope_drop/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_envelope_drop/Statement.lean).
 
 ## Function `lantern_node_envelope_event`
 
@@ -7329,6 +7346,7 @@ lantern_node_event(event)
 - Pass the column from the event or the pending blob entry. Check [lantern_node_sampled](#function-lantern_node_sampled) status before testing the output flag.
 
 - Does what node.md says the step does for the event's kind.
+- On envelope rejection pass the ID and status words to [lantern_node_envelope_drop](#function-lantern_node_envelope_drop). Check its status and issue `NODE_ACT_BYTES_FREE` for a nonzero returned ID on success.
 
 ### Function never
 
