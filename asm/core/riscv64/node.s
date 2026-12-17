@@ -1062,29 +1062,31 @@ LOCAL_FUNCTION lantern_node_pool_add
     ret
 END_FUNCTION lantern_node_pool_add
 
-/*
- * The pool entry a0 goes: it is free (topic 0), the pool's count drops past the free entries at
- * its end, and its bytes get a NODE_ACT_BYTES_FREE.
- */
+/* Drop a selected slot, trim the free suffix and return the old data ID.
+ * The caller owns delivery of the BYTES_FREE action. */
 LOCAL_FUNCTION lantern_node_pool_drop
-    FRAME 0
-    ld      a1, NodePool_data_id(a0)
-    sd      zero, NodePool_topic(a0)
-    PART    t0, t1, s1, Node_pool
-1:  beqz    t1, 2f
-    addi    t2, t1, -1
-    li      t3, NodePool__mem
-    mul     t3, t2, t3
-    add     t3, t0, t3
-    ld      t3, NodePool_topic(t3)
-    bnez    t3, 2f
-    mv      t1, t2
-    j       1b
-2:  STQ     t1, s1, Node_pool + 8
-    li      a0, NODE_ACT_BYTES_FREE
-    li      a2, 0
-    call    lantern_node_ids
-    UNFRAME 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    li      t1, NodePool__mem
+    mul     t2, t0, t1
+    add     t2, a2, t2
+    ld      t3, NodePool_data_id(t2)
+    sd      zero, NodePool_topic(t2)
+    ld      t4, 0(a1)
+1:  addi    t0, t4, -1
+    mul     t2, t0, t1
+    add     t2, a2, t2
+    ld      t2, NodePool_topic(t2)
+    bnez    t2, 2f
+    mv      t4, t0
+    bnez    t4, 1b
+2:  sd      t4, 0(a1)
+    sd      t3, 0(a3)
+    li      a0, LANTERN_OK
+    ret
+    .option pop
 END_FUNCTION lantern_node_pool_drop
 
 /*
@@ -1125,8 +1127,7 @@ LOCAL_FUNCTION lantern_node_pool_checks
     addi    t2, t2, 1
 73: ld      t3, 24(sp)
     bgeu    t2, t3, 7f
-    call    lantern_node_pool_drop
-    j       7f
+    j       750f
 71: li      t3, GOSSIP_BEACON_ATTESTATION
     bne     t2, t3, 7f
     ld      t2, NodePool_slot(a0)
@@ -1135,7 +1136,17 @@ LOCAL_FUNCTION lantern_node_pool_checks
     addi    t2, t2, 1
     ld      t3, 16(sp)
     bgeu    t2, t3, 7f
+750: addi    a0, sp, 8
+    ADDQ    a1, s1, (Node_pool + 8)
+    LDQ     a2, s1, Node_pool
+    add     a2, a2, s1
+    addi    a3, sp, 32
     call    lantern_node_pool_drop
+    bnez    a0, 7f
+    li      a0, NODE_ACT_BYTES_FREE
+    ld      a1, (32)(sp)
+    li      a2, 0
+    call    lantern_node_ids
 7:  ld      t0, 8(sp)
     addi    t0, t0, 1
     sd      t0, 8(sp)
@@ -6628,8 +6639,17 @@ LOCAL_FUNCTION lantern_node_event
     bnez    a0, 7061f
     ld      t0, (L + 48)(sp)
     beqz    t0, 7061f
-    mv      a0, s4
+    addi    a0, s3, NodeAction_target
+    ADDQ    a1, s1, (Node_pool + 8)
+    LDQ     a2, s1, Node_pool
+    add     a2, a2, s1
+    addi    a3, sp, L + 48
     call    lantern_node_pool_drop
+    bnez    a0, 7061f
+    li      a0, NODE_ACT_BYTES_FREE
+    ld      a1, (L + 48)(sp)
+    li      a2, 0
+    call    lantern_node_ids
 7061:
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 707: li     t2, NODE_WORK_PRODUCE_CHECK     # the works of block production: their entry goes on

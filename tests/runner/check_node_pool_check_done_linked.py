@@ -32,20 +32,23 @@ def image(target, preset, name):
 
 
 def wrapper(isa):
+    from check_node_pool_drop_linked import wrapper as drop_wrapper
+    setup, _ = drop_wrapper(isa, "lantern_node_event")
+
     # Bound the index before forming the slot address. Drop only on success
     # with a nonzero flag, using the very same selected slot.
     if isa == "x86_64":
-        return (bytes.fromhex("498b4c2438 4c8b93580e0000 488b83500e0000 4801d8 4c39d1 732d "
+        return (bytes.fromhex("498b4c2438 4c8b93580e0000 488b83500e0000 4801d8 4c39d1 735b "
                               "486bc960 4c8d2c08 4c89e7 4c89ee 488d542450"),
-                bytes.fromhex("4885c0 7510 48837c245000 7408 4c89ef"))
+                bytes.fromhex("4885c0 753e 48837c245000 7436") + setup)
     if isa == "arm64":
         return (struct.pack("<11I", 0xf9401ea9, 0xf9472a6a, 0xf9472e6b, 0x8b0a026a,
-                            0xeb0b013f, 0x54000182, 0xd2800c0c, 0x9b0c2936,
+                            0xeb0b013f, 0x540002a2, 0xd2800c0c, 0x9b0c2936,
                             0xaa1503e0, 0xaa1603e1, 0x910243e2),
-                struct.pack("<4I", 0xb50000a0, 0xf9404be9, 0xb4000069, 0xaa1603e0))
+                struct.pack("<3I", 0xb50001c0, 0xf9404be9, 0xb4000189) + setup)
     return (bytes.fromhex("83b38903 8568 938888e5 a698 03b30800 8568 938808e5 a698 83b20800 "
-                          "a692 63f86302 13030006 b3836302 338a7200 4e85 d285 1018"),
-            bytes.fromhex("09e9 c272 63870200 5285"))
+                          "a692 63fe6304 13030006 b3836302 338a7200 4e85 d285 1018"),
+            bytes.fromhex("1ded c272 638d0202") + setup)
 
 
 def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=False):

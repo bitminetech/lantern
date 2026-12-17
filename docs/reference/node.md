@@ -7322,7 +7322,7 @@ lantern_node_event(event)
 
 ### Function does
 
-- On POOL_CHECK completion, ignore an out-of-range target. Otherwise pass the event and selected entry to [lantern_node_pool_check_done](#function-lantern_node_pool_check_done). Check status and call [lantern_node_pool_drop](#function-lantern_node_pool_drop) for a nonzero removal flag.
+- On POOL_CHECK completion, ignore an out-of-range target. Otherwise pass the event and selected entry to [lantern_node_pool_check_done](#function-lantern_node_pool_check_done). Check status and call [lantern_node_pool_drop](#function-lantern_node_pool_drop) for a nonzero removal flag. Check the removal status before queuing BYTES_FREE with the returned data ID.
 
 - On GOSSIP completion, pass the proposer state ID and cache to [lantern_node_gossip_state_done](#function-lantern_node_gossip_state_done). Check status and queue a STATE_FREE for a nonzero result.
 
@@ -10270,6 +10270,8 @@ lantern_node_pool_checks(state)
 
 ### Function does
 
+- For each expired entry, pass the scan index, pool count and rows to [lantern_node_pool_drop](#function-lantern_node_pool_drop). Check status before queuing BYTES_FREE with the returned ID.
+
 - Drops each attestation of the pool whose slot's epoch + 1 is below the epoch of the store's slot, each sync committee message and payload attestation message whose slot + 1 is below that slot, and each bid and preferences whose slot is below it.
 - Then each other entry in `NODE_POOL_KEPT` gets a POOL_CHECK work with `state` and takes `NODE_POOL_CHECKING`; with `state` 0, none. A payload attestation message, a bid or preferences get none.
 
@@ -10292,41 +10294,58 @@ lantern_node_pool_checks(state)
 
 ## Function `lantern_node_pool_drop`
 
-Removes a pool entry.
+Free a slot in the operation pool and trim empty slots from its end.
 
 ### Signature
 
 ```
-lantern_node_pool_drop(index)
+lantern_node_pool_drop(index, count, rows, released) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `index` | input | u64 in a register |
+| `index` | input | pointer to a u64 slot number |
+| `count` | state | pointer to the pool part's u64 count |
+| `rows` | state | pointer to the start of the NodePool part |
+| `released` | output | pointer to a u64 data BufferId |
+
+### Returns
+
+- `LANTERN_OK` on all inputs meeting the safety conditions.
+
+### Caller must
+
+- Borrow the count and rows from a well-formed Node. Establish the part extent independently, with room for all `n` current entries of 96 bytes each. Check the index is less than `n`. Each other argument occupies 8 bytes.
+- Keep all four regions 8-byte aligned, disjoint and within address space. Keep the input stable and readable, the state readable and exclusively owned, and the count, selected topic and output writable. Keep writes separate from code and the return address. All fields are public.
+- Check the status before passing the returned ID to the BYTES_FREE action path.
 
 ### Function does
 
-- The entry is free (topic 0); the pool's count drops past the free entries at its end.
-- Queues a BYTES_FREE of its bytes.
+- Set the selected slot's topic to zero and return its data ID in `released`.
+- Scan the topics backwards after the change. Set the count to one past the last nonzero topic, or zero when none remain. Preserve every other byte in the part.
 
 ### Function never
 
-- Makes an OS call.
+- Moves a slot, reads past the original entry count, dereferences a BufferId, retains a pointer, invokes a callee or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 32 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- At most `10 + 8*n` modeled instructions on x86-64, `10 + 6*n` on ARM64 and `11 + 7*n` on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_pool_drop`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `index`.
+- Argument order: `index`, `count`, `rows`, `released`.
+
+### Reference
+
+- [ETHLIB decoding and pool suffix trimming](../../lean/Reference/LanternReference/NodePoolDrop.lean), [guarded vectors](../../tests/generator/node_pool_drop.py) and [linked caller checks](../../tests/runner/check_node_pool_drop_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_pool_drop/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_pool_drop/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_pool_drop/Statement.lean).
 
 ## Function `lantern_node_post_state`
 

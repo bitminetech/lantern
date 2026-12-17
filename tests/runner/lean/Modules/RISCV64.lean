@@ -230,6 +230,7 @@ import LanternModels.RISCV64.lantern_node_peer_roomImage
 import LanternModels.RISCV64.lantern_node_peer_servesImage
 import LanternModels.RISCV64.lantern_node_pendingImage
 import LanternModels.RISCV64.lantern_node_pool_check_doneImage
+import LanternModels.RISCV64.lantern_node_pool_dropImage
 import LanternModels.RISCV64.lantern_node_pow_blockImage
 import LanternModels.RISCV64.lantern_node_proposer_lookaheadImage
 import LanternModels.RISCV64.lantern_node_protocolImage
@@ -1702,6 +1703,9 @@ import LanternProofs.RISCV64.lantern_node_pending.Values
 import LanternProofs.RISCV64.lantern_node_pool_check_done.Equal
 import LanternProofs.RISCV64.lantern_node_pool_check_done.Program
 import LanternProofs.RISCV64.lantern_node_pool_check_done.Replay
+import LanternProofs.RISCV64.lantern_node_pool_drop.Equal
+import LanternProofs.RISCV64.lantern_node_pool_drop.Program
+import LanternProofs.RISCV64.lantern_node_pool_drop.Replay
 import LanternProofs.RISCV64.lantern_node_pow_block.Equal
 import LanternProofs.RISCV64.lantern_node_proposer_lookahead.Equal
 import LanternProofs.RISCV64.lantern_node_protocol.Early

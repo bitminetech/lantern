@@ -1005,30 +1005,26 @@ LOCAL_FUNCTION lantern_node_pool_add
     ret
 END_FUNCTION lantern_node_pool_add
 
-/*
- * The pool entry x0 goes: it is free (topic 0), the pool's count drops past the free entries
- * at its end, and its bytes get a NODE_ACT_BYTES_FREE. Locals: its bytes.
- */
+/* Drop a selected slot, trim the free suffix and return the old data ID.
+ * The caller owns delivery of the BYTES_FREE action. */
 LOCAL_FUNCTION lantern_node_pool_drop
-    FRAME 16
-    ldr     x9, [x0, #NodePool_data_id]
-    str     x9, [sp, #16]
-    str     xzr, [x0, #NodePool_topic]
-    PART    x9, x10, x19, Node_pool
-1:  cbz     x10, 2f
-    sub     x11, x10, #1
-    mov     x12, #NodePool__mem
-    madd    x12, x11, x12, x9
-    ldr     x12, [x12, #NodePool_topic]
-    cbnz    x12, 2f
-    mov     x10, x11
-    b       1b
-2:  STQ     x10, x19, Node_pool + 8
-    mov     x0, #NODE_ACT_BYTES_FREE
-    ldr     x1, [sp, #16]
-    mov     x2, #0
-    bl      lantern_node_ids
-    UNFRAME 16
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    mov     x10, #NodePool__mem
+    madd    x11, x9, x10, x2
+    ldr     x12, [x11, #NodePool_data_id]
+    str     xzr, [x11, #NodePool_topic]
+    ldr     x13, [x1]
+1:  sub     x9, x13, #1
+    madd    x11, x9, x10, x2
+    ldr     x11, [x11, #NodePool_topic]
+    cbnz    x11, 2f
+    mov     x13, x9
+    cbnz    x13, 1b
+2:  str     x13, [x1]
+    str     x12, [x3]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_node_pool_drop
 
 /*
@@ -1068,8 +1064,7 @@ LOCAL_FUNCTION lantern_node_pool_checks
 73: ldr     x13, [sp, #40]
     cmp     x12, x13
     b.hs    7f
-    bl      lantern_node_pool_drop
-    b       7f
+    b       750f
 71: cmp     x12, #GOSSIP_BEACON_ATTESTATION
     b.ne    7f
     ldr     x12, [x0, #NodePool_slot]
@@ -1079,7 +1074,17 @@ LOCAL_FUNCTION lantern_node_pool_checks
     ldr     x13, [sp, #32]
     cmp     x12, x13
     b.hs    7f
+750: add     x0, sp, #24
+    ADDQ    x1, x19, (Node_pool + 8)
+    LDQ     x2, x19, Node_pool
+    add     x2, x19, x2
+    add     x3, sp, #(48)
     bl      lantern_node_pool_drop
+    cbnz    x0, 7f
+    mov     x0, #NODE_ACT_BYTES_FREE
+    ldr     x1, [sp, #(48)]
+    mov     x2, #0
+    bl      lantern_node_ids
 7:  ldr     x9, [sp, #24]
     add     x9, x9, #1
     b       5b
@@ -6511,8 +6516,17 @@ LOCAL_FUNCTION lantern_node_event
     cbnz    x0, 7061f
     ldr     x9, [sp, #(L + 48)]
     cbz     x9, 7061f
-    mov     x0, x22
+    add     x0, x21, #NodeAction_target
+    ADDQ    x1, x19, (Node_pool + 8)
+    LDQ     x2, x19, Node_pool
+    add     x2, x19, x2
+    add     x3, sp, #(L + 48)
     bl      lantern_node_pool_drop
+    cbnz    x0, 7061f
+    mov     x0, #NODE_ACT_BYTES_FREE
+    ldr     x1, [sp, #(L + 48)]
+    mov     x2, #0
+    bl      lantern_node_ids
 7061:
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 707: cmp    x9, #NODE_WORK_PRODUCE_CHECK       /* the works of block production: their entry goes on */

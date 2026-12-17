@@ -1008,28 +1008,28 @@ LOCAL_FUNCTION lantern_node_pool_add
     ret
 END_FUNCTION lantern_node_pool_add
 
-/*
- * The pool entry rdi goes: it is free (topic 0), the pool's count drops past the free entries at
- * its end, and its bytes get a NODE_ACT_BYTES_FREE.
- */
+/* Drop a selected slot, trim the free suffix and return the old data ID.
+ * The caller owns delivery of the BYTES_FREE action. */
 LOCAL_FUNCTION lantern_node_pool_drop
-    FRAME 0
-    mov     NodePool_data_id(%rdi), %rsi
-    movq    $0, NodePool_topic(%rdi)
-    PART    %rax, %r10, %rbx, Node_pool
-1:  test    %r10, %r10
-    jz      2f
-    lea     -1(%r10), %rcx
-    imul    $NodePool__mem, %rcx, %rdx
-    cmpq    $0, NodePool_topic(%rax,%rdx)
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    imul    $NodePool__mem, %rax, %rax
+    add     %rdx, %rax
+    mov     NodePool_data_id(%rax), %r8
+    movq    $0, NodePool_topic(%rax)
+    mov     (%rsi), %r9
+1:  lea     -1(%r9), %rax
+    imul    $NodePool__mem, %rax, %r10
+    add     %rdx, %r10
+    cmpq    $0, NodePool_topic(%r10)
     jne     2f
-    mov     %rcx, %r10
-    jmp     1b
-2:  mov     %r10, (Node_pool + 8)(%rbx)
-    mov     $NODE_ACT_BYTES_FREE, %edi
-    xor     %edx, %edx
-    call    lantern_node_ids
-    UNFRAME 0
+    mov     %rax, %r9
+    test    %r9, %r9
+    jnz     1b
+2:  mov     %r9, (%rsi)
+    mov     %r8, (%rcx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_pool_drop
 
 /*
@@ -1068,8 +1068,7 @@ LOCAL_FUNCTION lantern_node_pool_checks
 72: inc     %rax
 73: cmp     24(%rsp), %rax
     jae     7f
-    call    lantern_node_pool_drop
-    jmp     7f
+    jmp     750f
 71: cmpq    $GOSSIP_BEACON_ATTESTATION, NodePool_topic(%rdi)
     jne     7f
     mov     NodePool_slot(%rdi), %rax
@@ -1079,7 +1078,18 @@ LOCAL_FUNCTION lantern_node_pool_checks
     inc     %rax
     cmp     16(%rsp), %rax
     jae     7f
+750: lea     8(%rsp), %rdi
+    lea     (Node_pool + 8)(%rbx), %rsi
+    mov     Node_pool(%rbx), %rdx
+    add     %rbx, %rdx
+    lea     (32)(%rsp), %rcx
     call    lantern_node_pool_drop
+    test    %rax, %rax
+    jnz     7f
+    mov     $NODE_ACT_BYTES_FREE, %edi
+    mov     (32)(%rsp), %rsi
+    xor     %edx, %edx
+    call    lantern_node_ids
 7:  incq    8(%rsp)
     jmp     5b
 6:  cmpq    $0, (%rsp)
@@ -6485,8 +6495,18 @@ LOCAL_FUNCTION lantern_node_event
     jnz     7061f
     cmpq    $0, (L + 48)(%rsp)
     je      7061f
-    mov     %r13, %rdi
+    lea     NodeAction_target(%r12), %rdi
+    lea     (Node_pool + 8)(%rbx), %rsi
+    mov     Node_pool(%rbx), %rdx
+    add     %rbx, %rdx
+    lea     (L + 48)(%rsp), %rcx
     call    lantern_node_pool_drop
+    test    %rax, %rax
+    jnz     7061f
+    mov     $NODE_ACT_BYTES_FREE, %edi
+    mov     (L + 48)(%rsp), %rsi
+    xor     %edx, %edx
+    call    lantern_node_ids
 7061:
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 707: cmp    $NODE_WORK_PRODUCE_CHECK, %rax  # the works of block production: their entry goes on
