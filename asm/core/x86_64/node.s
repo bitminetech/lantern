@@ -12078,28 +12078,38 @@ LOCAL_FUNCTION lantern_node_p2p_notices
     LEAVE 0
 END_FUNCTION lantern_node_p2p_notices
 
-/* The libp2p events of the P2P events from rdi to rsi join the end of the node's queued events. r12, r13 the range, S7 the queue. */
+/* (events, lengths, queue) -> status. The enclosing scan supplies both byte
+ * counts. Check free space before copying any aligned inner event words. */
 LOCAL_FUNCTION lantern_node_p2p_append
-    ENTER 0
-    mov     %rdi, %r12
-    mov     %rsi, %r13
-    P2P_OUT %rax
-    mov     %rax, S7(%rsp)
-1:  cmp     %r13, %r12
-    jae     9f
-    cmpq    $NODE_EV_P2P, 8(%r12)
-    jne     2f
-    mov     S7(%rsp), %rax
-    mov     16(%r12), %rdx
-    mov     16(%rax), %rcx
-    lea     24(%rax,%rcx), %rdi
-    add     %rdx, %rcx
-    mov     %rcx, 16(%rax)
-    lea     16(%r12), %rsi
-    call    lantern_copy
-2:  add     (%r12), %r12
+    UNWIND_END_PROLOGUE
+    mov     16(%rdx), %r9
+    mov     (%rdx), %rax
+    sub     $24, %rax
+    sub     %r9, %rax
+    cmp     8(%rsi), %rax
+    jb      8f
+    mov     (%rsi), %rsi
+    xor     %eax, %eax
+1:  cmp     %rsi, %rax
+    je      9f
+    lea     (%rdi,%rax), %r10
+    cmpq    $NODE_EV_P2P, 8(%r10)
+    jne     3f
+    mov     16(%r10), %r11
+    lea     16(%r10), %rcx
+2:  mov     (%rcx), %r8
+    mov     %r8, 24(%rdx,%r9)
+    add     $8, %rcx
+    add     $8, %r9
+    sub     $8, %r11
+    jne     2b
+3:  add     (%r10), %rax
     jmp     1b
-9:  LEAVE 0
+9:  mov     %r9, 16(%rdx)
+    xor     %eax, %eax
+    ret
+8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    ret
 END_FUNCTION lantern_node_p2p_append
 
 /* Scan the complete node events, skipping the accepted P2P events.
@@ -12880,8 +12890,16 @@ FUNCTION lantern_node_step
     mov     (L + 56)(%rsp), %rdx
     call    lantern_copy
     mov     %r12, %rdi
-    mov     %r13, %rsi
+    mov     %r13, %rax
+    sub     %r12, %rax
+    mov     %rax, (L + 128)(%rsp)
+    mov     (L + 56)(%rsp), %rax
+    mov     %rax, (L + 136)(%rsp)
+    lea     (L + 128)(%rsp), %rsi
+    mov     S9(%rsp), %rdx
     call    lantern_node_p2p_append
+    test    %rax, %rax
+    jnz     14f
     mov     (L + 16)(%rsp), %rdi
     mov     (L + 24)(%rsp), %rsi
     mov     S9(%rsp), %rdx

@@ -235,6 +235,7 @@ import LanternReference.NodeNextPeer
 import LanternReference.NodeOpFork
 import LanternReference.NodeOutConsume
 import LanternReference.NodeOutCount
+import LanternReference.NodeP2pAppend
 import LanternReference.NodeP2pLeft
 import LanternReference.NodePayloadParent
 import LanternReference.NodePayloadRetry
@@ -393,6 +394,7 @@ import LanternProofs.NodeEnrPair
 import LanternProofs.NodeEth1Reach.Arithmetic
 import LanternProofs.NodeEth1SnapshotSizeStores
 import LanternProofs.NodeForkLimit.Arithmetic
+import LanternProofs.NodeP2pAppend
 import LanternProofs.NodeProtocolStores
 import LanternProofs.NodeSize.Arithmetic
 import LanternProofs.NodeSyncValues

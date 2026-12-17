@@ -7959,6 +7959,42 @@
           ]
         }
       },
+      "lantern_node_p2p_append": {
+        "contract": "Lantern.Reference.NodeP2pAppend",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_node_p2p_append.equal",
+          "step_bound": "Lantern.X86_64.lantern_node_p2p_append.stepBound",
+          "machine": "Lantern.X86_64.lantern_node_p2p_append.machine",
+          "public_trace": "Lantern.X86_64.lantern_node_p2p_append.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_node_p2p_append.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_node_p2p_append.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_node_p2p_append.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_node_p2p_append.equal",
+          "step_bound": "Lantern.ARM64.lantern_node_p2p_append.stepBound",
+          "machine": "Lantern.ARM64.lantern_node_p2p_append.machine",
+          "public_trace": "Lantern.ARM64.lantern_node_p2p_append.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_node_p2p_append.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_node_p2p_append.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_node_p2p_append.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_node_p2p_append.equal",
+          "step_bound": "Lantern.RISCV64.lantern_node_p2p_append.stepBound",
+          "machine": "Lantern.RISCV64.lantern_node_p2p_append.machine",
+          "public_trace": "Lantern.RISCV64.lantern_node_p2p_append.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_node_p2p_append.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_node_p2p_append.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_node_p2p_append.Equal"
+          ]
+        }
+      },
       "lantern_seen_init": {
         "contract": "Lantern.Reference.SeenInit",
         "x86_64": {

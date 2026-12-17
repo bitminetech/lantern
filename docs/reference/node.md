@@ -539,6 +539,7 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 ### Function does
 
 - Room: `actions` has the event bytes + 512 per event + `NODE_ACT_WORK_SIZE` per vote of each `NODE_EV_WORK_DONE` of a valid `NODE_WORK_IMPORT_BLOCK` (its `NodeEvent_index` + `NodeEvent_root` counts) + 384 per known block + 160 per `NodeBlob` entry + 32 per `NodeCheckpoint` entry + 2048 bytes free (the crossing of a fork boundary takes 208), with an engine_getPayload in flight the bytes `engine_in` holds + 1072 more (the `NODE_ACT_BYTES_PUT` of its result), with `eth1_state` 1 the bytes of an `Eth1Snapshot` of the follower + 2048 more (the snapshot and the eth1 call), and `LIBP2P_ACTIONS_MIN` + 40 more with `p2p`; with `p2p`, `p2p_out` has room for the libp2p events of the `NODE_EV_P2P` events, and `scratch` holds as many bytes again and `LIBP2P_SCRATCH_SIZE`; the blocks part has an entry free per `NODE_EV_BLOCK` and per `NODE_EV_WORK_DONE` of `NODE_WORK_GOSSIP` or `NODE_WORK_PUBLISH_CHECK`, and `NODE_SYNC_BATCH` more with `p2p`; the blobs part has an entry free per `NODE_EV_WORK_DONE` of `NODE_WORK_GOSSIP` or `NODE_WORK_PUBLISH_SIDECAR`, and with `p2p` `NODE_SYNC_BATCH` times the largest of `MAX_BLOBS_PER_BLOCK`, `MAX_BLOBS_PER_BLOCK_ELECTRA` and the count of `columns` more; the checkpoints part has 2 free per `NODE_EV_WORK_DONE`, and 2; the pow blocks part has an entry free per `NODE_EV_POW_BLOCK`; `engine_in` has room for the bytes of the `NODE_EV_ENGINE` events; `scratch` has `LANTERN_SCRATCH_FIXED` + 64 + 16 bytes per store node + 8 per `NodeBlock` entry, and `DISCV5_ENR_SIZE` + `DISCV5_ENR_SCRATCH` more with a `NODE_EV_ENR`, and `NODE_API_SCRATCH` (8192) + 4 bytes per byte of the `query` and 16 per byte of the `body` of the largest request more with a `NODE_EV_API`; `actions` has 2048 more, and 16 per byte of its `body`, per `NODE_EV_API`; the api part has an entry free per `NODE_EV_API`; `scratch` has `NODE_API_SCRATCH` more, and `actions` 2048 more, per `NODE_EV_WORK_DONE` of `NODE_WORK_API_LOOKUP`; `actions` has 1024 more per event for each `NodeApi` entry of eventstream, and 2 times `NODE_ACT_WORK_SIZE` more, and `NODE_ACT_WORK_SIZE` more for each pool entry; per `NODE_EV_WORK_DONE` of `NODE_WORK_API_SUBMIT`, `NODE_WORK_PUBLISH_CHECK` or `NODE_WORK_PUBLISH_SIDECAR`, `actions` has 2048 more and, of `LANTERN_VALID`, its bytes once more and `NODE_ACT_WORK_SIZE` more per valid payload attestation message, and the api part an entry free; with `NODE_FLAG_SUBSCRIBED` and `p2p`, `p2p_out` has room for 2 times its bytes and 512 more per operation, and `scratch` the largest of `SNAPPY_SCRATCH_COMPRESS` + 192 + its bytes more; per such `NODE_WORK_API_SUBMIT` of `LANTERN_VALID` of publishExecutionPayloadBid or submitProposerPreferences, `actions` has 4096 more and `NODE_ACT_WORK_SIZE` + 64 more per record, and the messages part an entry free per record; per `NODE_EV_WORK_DONE` of a `NODE_WORK_GOSSIP` of a local message, `actions` has 2048 more, and of `LANTERN_VALID` its ByteList at `NodeEvent_chunk` is inside the event, and with `NODE_FLAG_SUBSCRIBED` and `p2p` `p2p_out` has room for 2 times its bytes and 512 more and `scratch` the largest of `SNAPPY_SCRATCH_COMPRESS` + 192 + its bytes more; the pool part asks for no room: a full pool keeps no more operations, and those still go out.
+- For the first libp2p round the step passes the validated outer extent and the sum of inner P2P lengths to `lantern_node_p2p_append` with the queue pointer. It checks the status before invoking libp2p. The room check already reserves the full append.
 - Before any change: the root of each `NODE_EV_BLOCK`, with lantern_node_block_root of the fork of its slot. A status of that call is the step's.
 - On `LANTERN_BUFFER_TOO_SMALL`, `short`: `NODE_SHORT_ACTIONS` for the room of `actions`, and for `LIBP2P_BUFFER_TOO_SMALL` of libp2p_step (its scratch is the step's own); `NODE_SHORT_NODE` for a part of the node, with `room` the byte offset in `NodeRoom` of its capacity (`blocks`, `checkpoints`, `pow_blocks`, `p2p_out`, `blobs`, `engine_bytes` or `api_streams`); `NODE_SHORT_SCRATCH` for `scratch`, and for `LANTERN_BUFFER_TOO_SMALL` of lantern_node_block_root.
 - The prune, after libp2p's first round and before the node's events, when the store's finalized epoch is above `pruned_epoch`: lantern_store_prune with the step's scratch; on its success `pruned_epoch` takes that epoch, and with F the block of the finalized root:
@@ -9573,40 +9574,57 @@ lantern_node_out_handle(kind, handle)
 
 ## Function `lantern_node_p2p_append`
 
-Queues the libp2p events of a range of P2P events.
+Appends the inner libp2p events of a validated node event sequence to a queue.
 
 ### Signature
 
 ```
-lantern_node_p2p_append(first, end)
+lantern_node_p2p_append(events, lengths, queue) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `first` | input | the first P2P event |
-| `end` | input | the end of the P2P events |
+| `events` | input | complete node event sequence |
+| `lengths` | input | two consecutive u64 words giving the outer byte extent and the sum of inner P2P event lengths |
+| `queue` | state | libp2p event queue with a 24-byte header |
+
+### Returns
+
+- `LANTERN_OK` when all selected events fit, including an empty selection.
+- `LANTERN_BUFFER_TOO_SMALL` when free space is less than the second length. All bytes remain unchanged.
+
+### Caller must
+
+- Establish both extents from the validated records. The outer records partition exactly the first length. Each has an inclusive length of at least 16 and a kind at offset 8. For kind 8 the inner record starts at offset 16, begins with its own inclusive length of at least 16 and fits inside the outer record. Both lengths are multiples of eight. Sum only the inner lengths of kind 8 records.
+- Establish the queue allocation independently. Its first word gives the total capacity including the header. Its word at offset 16 gives the occupied payload bytes, a multiple of eight at most the capacity minus 24. The header must fit.
+- Supply eight-byte-aligned addressable arguments and exclusive access to the queue, disjoint from both inputs. Keep inputs stable and all buffers alive until return.
 
 ### Function does
 
-- The libp2p events of the P2P events from `first` to `end` join the end of the node's queued events.
+- Checks free space before writing. Copies each selected inner record, including its length word, in input order immediately after the occupied payload. Skips outer headers, outer padding and all other kinds.
+- Publishes the used byte count at offset 16 after all copies. Preserves every byte outside that word and the appended suffix.
 
 ### Function never
 
-- Makes an OS call.
+- Retains pointers, calls another function or makes an OS call.
+
+### Effects
+
+- No external effects.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- With `b` outer bytes, at most `16 + 24*b` instructions on each ISA.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_p2p_append`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `first`, `end`.
+- Argument order: `events`, `lengths`, `queue`.
 
 ## Function `lantern_node_p2p_left`
 

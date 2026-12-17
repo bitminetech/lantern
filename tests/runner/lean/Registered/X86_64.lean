@@ -448,6 +448,8 @@ import Registered.X86_64.lantern_validate_merge_block.Statement
 import Registered.X86_64.lantern_validate_merge_block.Axioms
 import Registered.X86_64.lantern_node_sync_values.Statement
 import Registered.X86_64.lantern_node_sync_values.Axioms
+import Registered.X86_64.lantern_node_p2p_append.Statement
+import Registered.X86_64.lantern_node_p2p_append.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

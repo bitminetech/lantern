@@ -214,6 +214,7 @@ import LanternModels.ARM64.lantern_node_next_peerImage
 import LanternModels.ARM64.lantern_node_op_forkImage
 import LanternModels.ARM64.lantern_node_out_consumeImage
 import LanternModels.ARM64.lantern_node_out_countImage
+import LanternModels.ARM64.lantern_node_p2p_appendImage
 import LanternModels.ARM64.lantern_node_p2p_leftImage
 import LanternModels.ARM64.lantern_node_payload_parentImage
 import LanternModels.ARM64.lantern_node_payload_retryImage
@@ -1156,6 +1157,7 @@ import LanternProofs.ARM64.lantern_node_next_peer.Equal
 import LanternProofs.ARM64.lantern_node_op_fork.Equal
 import LanternProofs.ARM64.lantern_node_out_consume.Equal
 import LanternProofs.ARM64.lantern_node_out_count.Equal
+import LanternProofs.ARM64.lantern_node_p2p_append.Equal
 import LanternProofs.ARM64.lantern_node_p2p_left.Equal
 import LanternProofs.ARM64.lantern_node_payload_parent.Equal
 import LanternProofs.ARM64.lantern_node_payload_retry.Equal

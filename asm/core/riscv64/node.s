@@ -12188,28 +12188,43 @@ LOCAL_FUNCTION lantern_node_p2p_notices
     LEAVE 0
 END_FUNCTION lantern_node_p2p_notices
 
-/* The libp2p events of the P2P events from a0 to a1 join the end of the node's queued events. s3, s4 the range, s7 the queue. */
+/* (events, lengths, queue) -> status. The enclosing scan supplies both byte
+ * counts. Check free space before copying any aligned inner event words. */
 LOCAL_FUNCTION lantern_node_p2p_append
-    ENTER 0
-    mv      s3, a0
-    mv      s4, a1
-    P2P_OUT s7
-1:  bgeu    s3, s4, 9f
-    ld      t0, 8(s3)
-    li      t1, NODE_EV_P2P
-    bne     t0, t1, 2f
-    ld      a2, 16(s3)
-    ld      t0, 16(s7)
-    addi    a0, s7, 24
-    add     a0, a0, t0
-    add     t1, t0, a2
-    sd      t1, 16(s7)
-    addi    a1, s3, 16
-    call    lantern_copy
-2:  ld      t0, 0(s3)
-    add     s3, s3, t0
-    j       1b
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t4, 16(a2)
+    ld      t0, 0(a2)
+    addi    t0, t0, -24
+    sub     t0, t0, t4
+    ld      t2, 8(a1)
+    bltu    t0, t2, 8f
+    ld      t1, 0(a1)
+    li      t0, 0
+1:  beq     t0, t1, 9f
+    add     t5, a0, t0
+    ld      t6, 8(t5)
+    addi    t6, t6, -NODE_EV_P2P
+    bnez    t6, 3f
+    ld      t2, 16(t5)
+    addi    t3, t5, 16
+2:  ld      t6, 0(t3)
+    add     a3, a2, t4
+    sd      t6, 24(a3)
+    addi    t3, t3, 8
+    addi    t4, t4, 8
+    addi    t2, t2, -8
+    bnez    t2, 2b
+3:  ld      t6, 0(t5)
+    add     t0, t0, t6
+    beq     zero, zero, 1b
+9:  sd      t4, 16(a2)
+    li      a0, LANTERN_OK
+    ret
+8:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    ret
+    .option pop
 END_FUNCTION lantern_node_p2p_append
 
 /* Scan the complete node events, skipping the accepted P2P events.
@@ -13076,8 +13091,14 @@ FUNCTION lantern_node_step
     ld      a2, (L + 56)(sp)
     call    lantern_copy
     mv      a0, s3
-    mv      a1, s4
+    sub     t0, s4, s3
+    ld      t1, (L + 56)(sp)
+    sd      t0, (L + 128)(sp)
+    sd      t1, (L + 136)(sp)
+    addi    a1, sp, L + 128
+    mv      a2, s9
     call    lantern_node_p2p_append
+    bnez    a0, 14f
     ld      a0, (L + 16)(sp)
     ld      a1, (L + 24)(sp)
     mv      a2, s9

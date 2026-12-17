@@ -11903,29 +11903,42 @@ LOCAL_FUNCTION lantern_node_p2p_notices
     LEAVE 0
 END_FUNCTION lantern_node_p2p_notices
 
-/* The libp2p events of the P2P events from x0 to x1 join the end of the node's queued events. x21, x22 the range, x25 the queue. */
+/* (events, lengths, queue) -> status. The enclosing scan supplies both byte
+ * counts. Check free space before copying any aligned inner event words. */
 LOCAL_FUNCTION lantern_node_p2p_append
-    ENTER 0
-    mov     x21, x0
-    mov     x22, x1
-    P2P_OUT x25
-1:  cmp     x21, x22
-    b.hs    9f
-    ldr     x9, [x21, #8]
-    cmp     x9, #NODE_EV_P2P
-    b.ne    2f
-    ldr     x2, [x21, #16]
-    ldr     x9, [x25, #16]
-    add     x0, x25, #24
-    add     x0, x0, x9
-    add     x10, x9, x2
-    str     x10, [x25, #16]
-    add     x1, x21, #16
-    bl      lantern_copy
-2:  ldr     x9, [x21]
-    add     x21, x21, x9
+    UNWIND_END_PROLOGUE
+    ldr     x13, [x2, #16]
+    ldr     x9, [x2]
+    sub     x9, x9, #24
+    sub     x9, x9, x13
+    ldr     x11, [x1, #8]
+    cmp     x9, x11
+    b.lo    8f
+    ldr     x10, [x1]
+    mov     x9, #0
+1:  cmp     x9, x10
+    b.eq    9f
+    add     x14, x0, x9
+    ldr     x15, [x14, #8]
+    cmp     x15, #NODE_EV_P2P
+    b.ne    3f
+    ldr     x11, [x14, #16]
+    add     x12, x14, #16
+2:  ldr     x15, [x12]
+    add     x16, x2, x13
+    str     x15, [x16, #24]
+    add     x12, x12, #8
+    add     x13, x13, #8
+    sub     x11, x11, #8
+    cbnz    x11, 2b
+3:  ldr     x15, [x14]
+    add     x9, x9, x15
     b       1b
-9:  LEAVE 0
+9:  str     x13, [x2, #16]
+    mov     x0, #LANTERN_OK
+    ret
+8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    ret
 END_FUNCTION lantern_node_p2p_append
 
 /* Scan the complete node events, skipping the accepted P2P events.
@@ -12775,8 +12788,13 @@ FUNCTION lantern_node_step
     ldr     x2, [sp, #(L + 56)]
     bl      lantern_copy
     mov     x0, x21
-    mov     x1, x22
+    sub     x9, x22, x21
+    ldr     x10, [sp, #(L + 56)]
+    stp     x9, x10, [sp, #(L + 128)]
+    add     x1, sp, #(L + 128)
+    mov     x2, x27
     bl      lantern_node_p2p_append
+    cbnz    x0, 14f
     ldp     x0, x1, [sp, #(L + 16)]
     mov     x2, x27
     ldr     x3, [sp, #(L + 48)]
