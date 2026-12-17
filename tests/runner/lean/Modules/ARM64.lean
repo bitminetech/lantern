@@ -247,6 +247,7 @@ import LanternModels.ARM64.lantern_ptc_atImage
 import LanternModels.ARM64.lantern_ptc_voteImage
 import LanternModels.ARM64.lantern_pubkey_cache_initImage
 import LanternModels.ARM64.lantern_pubkey_cache_sizeImage
+import LanternModels.ARM64.lantern_queue_excess_active_balanceImage
 import LanternModels.ARM64.lantern_record_roomImage
 import LanternModels.ARM64.lantern_requests_roomImage
 import LanternModels.ARM64.lantern_rlp_headImage
@@ -1277,6 +1278,7 @@ import LanternProofs.ARM64.lantern_pubkey_cache_size.Equal
 import LanternProofs.ARM64.lantern_pubkey_cache_size.Execution
 import LanternProofs.ARM64.lantern_pubkey_cache_size.Memory
 import LanternProofs.ARM64.lantern_pubkey_cache_size.Replay
+import LanternProofs.ARM64.lantern_queue_excess_active_balance.Equal
 import LanternProofs.ARM64.lantern_record_room.Equal
 import LanternProofs.ARM64.lantern_requests_room.Consolidations
 import LanternProofs.ARM64.lantern_requests_room.Deposits

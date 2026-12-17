@@ -63,11 +63,10 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 if isa == "riscv64":
                     ac.check_riscv_instruction_boundaries(body)
                 if isa == "riscv64":
-                    # R_RISCV_ALIGN changes distances between functions at link time.
-                    anchor = named(stem + "queue_excess_active_balance")
-                    span = obj.functions["lantern_queue_excess_active_balance"].size
-                    text = read(anchor, span)
-                    hits = [addr for addr in syms[APPEND] if slot.decoded_calls(isa, text, anchor, addr)]
+                    # Linker alignment can change the distance to the request.
+                    # The next function is the public voluntary exit handler.
+                    end = named(stem + "process_voluntary_exit")
+                    hits = [addr for addr in syms[APPEND] if 0 <= end-addr-len(body) < 16]
                     ac.require(len(hits) == 1, f"{path}: ambiguous RISC-V append target {hits}")
                     leaf = hits[0]
                 code = read(leaf, len(body) + (2 if isa == "riscv64" else 0))
@@ -88,7 +87,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                                f"{path}: caller placement {stem}{name}")
                     caller = read(start, fn.size)
                     sites = slot.decoded_calls(isa, caller, start, leaf)
-                    if name == "process_deposit_request":
+                    if name in ("process_deposit_request", "queue_excess_active_balance"):
                         ac.require(not sites, f"{path}: unexpected append call in {stem}{name}")
                         continue
                     ac.require(len(sites) == 1, f"{path}: {stem}{name} calls at {sites}")

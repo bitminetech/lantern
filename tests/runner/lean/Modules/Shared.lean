@@ -275,6 +275,7 @@ import LanternReference.PubkeyCacheInit
 import LanternReference.PubkeyCacheInitCaller
 import LanternReference.PubkeyCacheSize
 import LanternReference.PubkeyLookup
+import LanternReference.QueueExcessActiveBalance
 import LanternReference.QuorumCall
 import LanternReference.RecordRoom
 import LanternReference.RequestsRoom
@@ -375,6 +376,7 @@ import LanternProofs.PayloadVoteStores
 import LanternProofs.ProcessDepositRequest
 import LanternProofs.ProduceBidPartsStores
 import LanternProofs.PtcAtStores
+import LanternProofs.QueueExcessActiveBalance
 import LanternProofs.RequestsRoomMath
 import LanternProofs.RlpHeaderStores
 import LanternProofs.RlpUint256Stores

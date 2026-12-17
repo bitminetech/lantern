@@ -504,54 +504,63 @@ SPEC_END is_valid_switch_to_compounding_request
 .endif
 
 .if FORK >= FORK_ELECTRA
-/* s1 state, s2 index. Locals: L the PendingDeposit (PendingDeposit__mem). */
-SPEC_FUNCTION queue_excess_active_balance
-    ENTER 192
-    mv      s1, a0
-    ld      s2, 0(a1)
-    PART    t0, t1, s1, BeaconState_balances
-    slli    t1, s2, 3
-    add     t0, t0, t1                      # &balances[index]
-    ld      t2, 0(t0)
-    li      t3, MIN_ACTIVATION_BALANCE
-    bleu    t2, t3, 8f
-    LDQ     t4, s1, BeaconState_pending_deposits        # room first: the state must not change on failure
-    LDQ     t5, s1, BeaconState_pending_deposits + 8
-    LDQ     t6, s1, BeaconState_pending_partial_withdrawals
-    sub     t6, t6, t4
-.if FORK < FORK_GLOAS
-    li      t4, PENDING_DEPOSITS_LIMIT
-    bgeu    t5, t4, 9f
+/* Check both deposit limits before the first write, then construct the
+ * PendingDeposit in its final slot. The signature is c0 followed by zeros. */
+.if (Validator__mem != 128) || (Validator_pubkey != 0) || (PendingDeposit_pubkey != 0) || (PendingDeposit_amount != 80) || (PendingDeposit_signature != 88) || (PendingDeposit_slot != 184) || (PendingDeposit__mem != 192) || (GENESIS_SLOT != 0)
+.error "excess deposit layout"
 .endif
-    li      t4, PendingDeposit__mem
-    mul     t5, t5, t4
-    sub     t6, t6, t5
-    bltu    t6, t4, 9f
-    sub     t4, t2, t3                      # excess_balance
-    sd      t4, (L + PendingDeposit_amount)(sp)
-    sd      t3, 0(t0)                       # balances[index] = MIN_ACTIVATION_BALANCE
-    PART    t0, t1, s1, BeaconState_validators
-    slli    t1, s2, 7
-    add     t0, t0, t1
-    addi    a0, sp, (L + PendingDeposit_pubkey)
-    addi    a1, t0, Validator_pubkey
-    li      a2, (48 + 32)                   # pubkey and withdrawal_credentials
-    call    lantern_copy
-    addi    a0, sp, (L + PendingDeposit_signature)      # G2_POINT_AT_INFINITY
-    li      a1, 96
-    ZERO_ALIGNED a0, a1, (88 + 192)
-    li      t0, 0xc0
-    sb      t0, (L + PendingDeposit_signature)(sp)
-    li      t0, GENESIS_SLOT
-    sd      t0, (L + PendingDeposit_slot)(sp)
-    mv      a0, s1
-    addi    a1, sp, L
-    call    lantern_append_pending_deposit
-    LEAVE 192
-8:  li      a0, LANTERN_OK
-    LEAVE 192
+SPEC_LEAF queue_excess_active_balance
+    .option push
+    .option norvc
+    .set QE_BAL, ((BeaconState_balances + 2048) & 4095) - 2048
+    ld      a1, 0(a1)
+    lui     t4, ((BeaconState_balances + 2048) >> 12)
+    add     t4, a0, t4
+    ld      a2, QE_BAL(t4)
+    add     a2, a0, a2
+    slli    t0, a1, 3
+    add     a2, a2, t0
+    ld      a3, 0(a2)
+    li      a4, MIN_ACTIVATION_BALANCE
+    bltu    a4, a3, 3f
+    li      a0, LANTERN_OK
+    ret
+3:  lui     t3, ((BeaconState_pending_deposits + 2048) >> 12)
+    add     t3, a0, t3
+    ld      a5, DR_PART(t3)
+    ld      t1, DR_PART+8(t3)
+    ld      a6, DR_PART+16(t3)
+    srli    t0, t1, DR_SHIFT
+    bnez    t0, 9f
+    li      a7, PendingDeposit__mem
+    mul     t0, t1, a7
+    add     a5, a5, t0
+    sub     a6, a6, a5
+    bgeu    a6, a7, 1f
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 192
+    ret
+1:  addi    t1, t1, 1
+    sd      t1, DR_PART+8(t3)
+    sd      a4, 0(a2)
+    sub     a3, a3, a4
+    ld      t0, QE_BAL-16(t4)
+    add     t0, a0, t0
+    slli    t2, a1, 7
+    add     t0, t0, t2
+    add     a5, a0, a5
+    .irp k, 0, 8, 16, 24, 32, 40, 48, 56, 64, 72
+    ld      t2, \k(t0)
+    sd      t2, \k(a5)
+    .endr
+    sd      a3, PendingDeposit_amount(a5)
+    li      t2, 0xc0
+    sd      t2, PendingDeposit_signature(a5)
+    .irp k, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184
+    sd      zero, \k(a5)
+    .endr
+    li      a0, LANTERN_OK
+    ret
+    .option pop
 SPEC_END queue_excess_active_balance
 .endif
 

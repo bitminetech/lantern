@@ -3585,11 +3585,21 @@ lantern_queue_excess_active_balance(state, index) -> status
 
 ### Returns
 
-- `LANTERN_BUFFER_TOO_SMALL`: pending_deposits has no room; the state is unchanged.
+- `LANTERN_OK` when the balance is at most MIN_ACTIVATION_BALANCE or the excess was queued.
+- `LANTERN_BUFFER_TOO_SMALL` when an excess exists and the list lacks a free slot or 192 bytes of space. The state is unchanged.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Pass a valid Electra, Fulu or Gloas state and a separate readable eight-byte validator index. Both pointers are eight-byte aligned and the ranges fit the address space.
+- The index is in range for the equally sized validator and balance lists. The aligned validator, balance and pending deposit lists follow the fixed state in order. Each live list fits before the next part. The pending deposit count respects the fork limit.
+
+### Function does
+
+A balance at or below the threshold leaves all memory unchanged, even if the queue is full. Otherwise the function checks capacity before changing the balance to MIN_ACTIVATION_BALANCE, incrementing the count and appending the validator's key, credentials, excess, infinity signature and GENESIS_SLOT. No other bytes change.
+
+### Effects
+
+The state and index are public. There are no callees.
 
 ### Function never
 
@@ -3598,7 +3608,7 @@ lantern_queue_excess_active_balance(state, index) -> status
 
 ### Limits
 
-- Stack of its own: 288 bytes on x86-64 (return address included), 304 bytes on ARM64, 288 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
@@ -3606,6 +3616,26 @@ lantern_queue_excess_active_balance(state, index) -> status
 - Symbol: `lantern_<fork>_queue_excess_active_balance` in the object of electra to gloas, with `_` before it on macOS; `lantern_queue_excess_active_balance` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `index`.
+
+### Reference
+
+The [contract](../../lean/Reference/LanternReference/QueueExcessActiveBalance.lean) and [shared proof](../../lean/Proofs/LanternProofs/QueueExcessActiveBalance.lean) relate both success paths to pinned [ETHLIB queueExcessActiveBalance](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Mutators.lean) and cover rollback for insufficient packed storage.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_queue_excess_active_balance/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_queue_excess_active_balance/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_queue_excess_active_balance/Statement.lean) cover both presets and all three forks.
+- The [linked checker](../../tests/runner/check_queue_excess_active_balance_linked.py) checks each body and the calls from `lantern_switch_to_compounding_validator` and `lantern_upgrade_to_electra`, including argument setup, target and continuation.
+- The [generator](../../tests/generator/queue_excess_active_balance.py) supplies 4,860 cases to the [ETHLIB runner](../../tests/runner/queue_excess_active_balance_reference.sh) and the [binary harness](../../tests/runner/queue_excess_active_balance.c).
+
+### Performance
+
+The leaf implementation writes directly into the queue. On Linux x86-64 mainnet Gloas, ten alternating pairs of one million calls after warmup on AMD EPYC 4345P core 12 gave the following nanoseconds per call with `CLOCK_MONOTONIC_RAW`. Each call resets the count and balance.
+
+| Path | Previous median (range) | Leaf median (range) |
+|---|---|---|
+| No excess | 0.970 (0.958–0.978) | 0.760 (0.754–0.762) |
+| Append | 15.135 (14.946–15.228) | 2.916 (2.914–2.925) |
+| Insufficient room | 1.253 (1.249–1.256) | 1.216 (1.211–1.218) |
 
 ## Function `lantern_compute_consolidation_epoch_and_update_churn`
 
@@ -6185,7 +6215,7 @@ lantern_append_pending_deposit(state, deposit) -> status
 ### Proofs
 
 - The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_append_pending_deposit/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_append_pending_deposit/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_append_pending_deposit/Statement.lean) cover the count, copied bytes, failure rollback, memory access, termination, public traces and ABI return. The bounds are 210, 115 and 162 modeled steps respectively.
-- The [linked checker](../../tests/runner/check_append_pending_deposit_linked.py) validates the selected preset and fork body, local branches and calls from `lantern_queue_excess_active_balance` and, on Electra, `lantern_apply_deposit` and `lantern_upgrade_to_electra`. The deposit request path now writes its own entry. RISC-V requires a readable two-byte fetch margin after the body. The [vectors](../../tests/generator/append_pending_deposit.py) check [ETHLIB behavior](../../tests/runner/lean/AppendPendingDepositVectors.lean) and [guarded binary execution](../../tests/runner/append_pending_deposit.c).
+- The [linked checker](../../tests/runner/check_append_pending_deposit_linked.py) validates the selected preset and fork body, local branches and Electra calls from `lantern_apply_deposit` and `lantern_upgrade_to_electra`. The deposit request and excess balance paths write their own entries. RISC-V requires a readable two-byte fetch margin after the body. The [vectors](../../tests/generator/append_pending_deposit.py) check [ETHLIB behavior](../../tests/runner/lean/AppendPendingDepositVectors.lean) and [guarded binary execution](../../tests/runner/append_pending_deposit.c).
 
 ## Function `lantern_append_withdrawal`
 

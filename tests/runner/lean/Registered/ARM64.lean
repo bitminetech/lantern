@@ -438,6 +438,8 @@ import Registered.ARM64.lantern_node_stream_list.Statement
 import Registered.ARM64.lantern_node_stream_list.Axioms
 import Registered.ARM64.lantern_node_column_count.Statement
 import Registered.ARM64.lantern_node_column_count.Axioms
+import Registered.ARM64.lantern_queue_excess_active_balance.Statement
+import Registered.ARM64.lantern_queue_excess_active_balance.Axioms
 import Registered.ARM64.lantern_settle_builder_payment.Statement
 import Registered.ARM64.lantern_settle_builder_payment.Axioms
 import Registered.ARM64.lantern_set_or_append_list.Statement
