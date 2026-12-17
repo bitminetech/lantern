@@ -458,6 +458,8 @@ import Registered.RISCV64.lantern_sig_find.Statement
 import Registered.RISCV64.lantern_sig_find.Axioms
 import Registered.RISCV64.lantern_sig_find_indexed.Statement
 import Registered.RISCV64.lantern_sig_find_indexed.Axioms
+import Registered.RISCV64.lantern_app_builder_fail.Statement
+import Registered.RISCV64.lantern_app_builder_fail.Axioms
 import Registered.RISCV64.lantern_seen_init.Statement
 import Registered.RISCV64.lantern_seen_init.Axioms
 import Registered.RISCV64.lantern_db_init.Statement

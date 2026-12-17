@@ -4733,18 +4733,20 @@ LOCAL_FUNCTION lantern_app_builder_handle
     ret
 END_FUNCTION lantern_app_builder_handle
 
-/* The NODE_EV_BUILDER of the failure of the call x0 joins the next step's events. Locals: the event. */
+/* Encode one failed builder call in a disjoint fixed-size event.
+ * The caller owns the queue and submits this event only after success. */
 LOCAL_FUNCTION lantern_app_builder_fail
-    FRAME 32
-    mov     x9, #24
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    mov     x10, #256
+    orr     x9, x9, x10
+    mov     x10, #24
+    str     x10, [x1]
     mov     x10, #NODE_EV_BUILDER
-    stp     x9, x10, [sp, #16]
-    orr     x0, x0, #256
-    str     x0, [sp, #32]
-    add     x0, sp, #16
-    mov     x1, #24
-    bl      lantern_app_event_put
-    UNFRAME 32
+    str     x10, [x1, #8]
+    str     x9, [x1, #16]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_app_builder_fail
 
 /*
@@ -4759,8 +4761,13 @@ LOCAL_FUNCTION lantern_app_builder_answer
     ldr     x10, [x1, #AppBuilder_call]
     mov     x11, #NODE_EV_BUILDER
     cbnz    x9, 1f
-    mov     x0, x10                         /* none: the failure bit */
+    add     x0, x1, #AppBuilder_call
+    add     x1, sp, #16
     bl      lantern_app_builder_fail
+    cbnz    x0, 9f
+    add     x0, sp, #16
+    mov     x1, #24
+    bl      lantern_app_event_put
     b       9f
 1:  add     x12, x9, #(48 + 7)              /* size, kind, the call, a ByteList, the bytes */
     and     x12, x12, #~7
@@ -4860,9 +4867,14 @@ LOCAL_FUNCTION lantern_app_builder_request
     mov     x1, #LIBP2P_ACT_DIAL_SIZE
     bl      lantern_app_engine_perform
     LEAVE 32
-7:  ldr     x0, [x20, #16]                  /* no free slot: a failure */
+7:  add     x0, x20, #16
+    add     x1, sp, #L
     bl      lantern_app_builder_fail
-    LEAVE 32
+    cbnz    x0, 6f
+    add     x0, sp, #L
+    mov     x1, #24
+    bl      lantern_app_event_put
+6:  LEAVE 32
 8:  str     xzr, [x22, #AppBuilder_got]
     mov     x0, x21
     mov     x1, x22

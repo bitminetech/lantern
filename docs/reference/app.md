@@ -32,7 +32,7 @@ The binary: options, startup and the loop.
 - [`lantern_app_builder_conf`](#function-lantern_app_builder_conf): sets up the builder of --builder.
 - [`lantern_app_builder_due`](#function-lantern_app_builder_due): moves the builder calls on after the shell's events.
 - [`lantern_app_builder_event`](#function-lantern_app_builder_event): takes a shell event of a builder slot's connection.
-- [`lantern_app_builder_fail`](#function-lantern_app_builder_fail): queues the NODE_EV_BUILDER of a failed builder call.
+- [`lantern_app_builder_fail`](#function-lantern_app_builder_fail): encodes a failed builder call as a NODE_EV_BUILDER.
 - [`lantern_app_builder_handle`](#function-lantern_app_builder_handle): the Handle of a builder slot's connection.
 - [`lantern_app_builder_request`](#function-lantern_app_builder_request): starts a NODE_ACT_BUILDER call.
 - [`lantern_app_bytes_join`](#function-lantern_app_bytes_join): does a NODE_ACT_BYTES_JOIN.
@@ -1134,7 +1134,7 @@ lantern_app_builder_answer(slot, fields)
 
 ### Function does
 
-- The call's NODE_EV_BUILDER joins the next step's events: with the bytes the builder sent, or with the failure bit when it sent none.
+- The call's NODE_EV_BUILDER joins the next step's events: with the bytes the builder sent, or with the failure bit when it sent none. In the latter case, pass the slot’s call word to [lantern_app_builder_fail](#function-lantern_app_builder_fail) and submit the 24-byte event to lantern_app_event_put only on success.
 - The slot becomes free.
 
 ### Function never
@@ -1259,39 +1259,54 @@ lantern_app_builder_event(event) -> taken
 
 ## Function `lantern_app_builder_fail`
 
-Queues the NODE_EV_BUILDER of a failed builder call.
+Encode a failed builder call as a complete `NODE_EV_BUILDER` event.
 
 ### Signature
 
 ```
-lantern_app_builder_fail(call)
+lantern_app_builder_fail(call, event) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `call` | input | u64 in a register: the call |
+| `call` | input | u64 call word |
+| `event` | output | 24 bytes, three little-endian u64 words |
+
+### Returns
+
+- `LANTERN_OK` after writing all three words.
+
+### Caller must
+
+- Supply separate 8-byte aligned, non-wrapping buffers with independently known extents of 8 and 24 bytes. All input bits are public. Keep the call word stable until return.
+- Supply the original builder call for a protocol event. The encoder accepts every u64 and preserves bits outside the failure flag. The caller owns the event and queues it only on success.
 
 ### Function does
 
-- The NODE_EV_BUILDER of the failure joins the next step's events.
+- Write the size 24, the event kind 15 and the call word with bit 8 set. The encoding is independent of previous output bytes.
 
 ### Function never
 
-- Makes an OS call.
+- Accesses the App or its queue, calls another function, retains pointers or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 8 modeled instructions on x86-64 and 10 on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_builder_fail`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `call`.
+- Argument order: `call`, `event`.
+
+### Reference
+
+- [ETHLIB word decoding and event encoding](../../lean/Reference/LanternReference/AppBuilderFail.lean), [guarded vectors](../../tests/generator/app_builder_fail.py) and [linked transfers to the encoder and queue](../../tests/runner/check_app_builder_fail_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_builder_fail/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_builder_fail/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_builder_fail/Statement.lean).
 
 ## Function `lantern_app_builder_handle`
 
@@ -1397,7 +1412,7 @@ lantern_app_builder_request(action)
 ### Function does
 
 - A free slot takes the request and dials the builder (app.md).
-- With no free slot, or no memory, queues the call's NODE_EV_BUILDER of failure.
+- With no free slot, encode the action’s call word with [lantern_app_builder_fail](#function-lantern_app_builder_fail) and submit the 24-byte event to lantern_app_event_put only on success. On allocation failure, use the empty answer path.
 
 ### Function never
 

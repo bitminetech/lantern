@@ -4861,17 +4861,18 @@ LOCAL_FUNCTION lantern_app_builder_handle
     ret
 END_FUNCTION lantern_app_builder_handle
 
-# The NODE_EV_BUILDER of the failure of the call rdi joins the next step's events. Locals: the event.
+/* Encode one failed builder call in a disjoint fixed-size event.
+ * The caller owns the queue and submits this event only after success. */
 LOCAL_FUNCTION lantern_app_builder_fail
-    FRAME 32
-    movq    $24, (%rsp)
-    movq    $NODE_EV_BUILDER, 8(%rsp)
-    or      $256, %rdi
-    mov     %rdi, 16(%rsp)
-    mov     %rsp, %rdi
-    mov     $24, %esi
-    call    lantern_app_event_put
-    UNFRAME 32
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     $256, %ecx
+    or      %rcx, %rax
+    movq    $24, (%rsi)
+    movq    $NODE_EV_BUILDER, 8(%rsi)
+    mov     %rax, 16(%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_builder_fail
 
 # The NODE_EV_BUILDER of the slot fields rsi joins the next step's events: the call, with the
@@ -4884,7 +4885,14 @@ LOCAL_FUNCTION lantern_app_builder_answer
     mov     AppBuilder_call(%rsi), %rdi
     test    %rax, %rax
     jnz     1f
-    call    lantern_app_builder_fail                # none: the failure bit
+    lea     AppBuilder_call(%rsi), %rdi
+    mov     %rsp, %rsi
+    call    lantern_app_builder_fail
+    test    %rax, %rax
+    jnz     9f
+    mov     %rsp, %rdi
+    mov     $24, %esi
+    call    lantern_app_event_put
     jmp     9f
 1:  lea     (48 + 7)(%rax), %rcx            # size, kind, the call, a ByteList, the bytes
     and     $-8, %rcx
@@ -4978,9 +4986,15 @@ LOCAL_FUNCTION lantern_app_builder_request
     mov     $LIBP2P_ACT_DIAL_SIZE, %esi
     call    lantern_app_engine_perform
     LEAVE 32
-7:  mov     16(%rbp), %rdi                  # no free slot: a failure
+7:  lea     16(%rbp), %rdi
+    lea     L(%rsp), %rsi
     call    lantern_app_builder_fail
-    LEAVE 32
+    test    %rax, %rax
+    jnz     6f
+    lea     L(%rsp), %rdi
+    mov     $24, %esi
+    call    lantern_app_event_put
+6:  LEAVE 32
 8:  movq    $0, AppBuilder_got(%r13)        # no memory: a failure
     mov     %r13, %rsi
     call    lantern_app_builder_answer

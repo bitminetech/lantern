@@ -12,6 +12,7 @@ import LanternReference.ApiPendingKind
 import LanternReference.AppApiSlot
 import LanternReference.AppArgPath
 import LanternReference.AppBufFind
+import LanternReference.AppBuilderFail
 import LanternReference.AppBuilderHandle
 import LanternReference.AppConnectionSlot
 import LanternReference.AppDbFile

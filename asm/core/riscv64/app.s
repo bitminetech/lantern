@@ -4927,19 +4927,23 @@ LOCAL_FUNCTION lantern_app_builder_handle
     ret
 END_FUNCTION lantern_app_builder_handle
 
-# The NODE_EV_BUILDER of the failure of the call a0 joins the next step's events. Locals: the event.
+/* Encode one failed builder call in a disjoint fixed-size event.
+ * The caller owns the queue and submits this event only after success. */
 LOCAL_FUNCTION lantern_app_builder_fail
-    FRAME 32
-    li      t0, 24
-    sd      t0, 0(sp)
-    li      t0, NODE_EV_BUILDER
-    sd      t0, 8(sp)
-    ori     a0, a0, 256
-    sd      a0, 16(sp)
-    mv      a0, sp
-    li      a1, 24
-    call    lantern_app_event_put
-    UNFRAME 32
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    li      t1, 256
+    or      t0, t0, t1
+    li      t1, 24
+    sd      t1, 0(a1)
+    li      t1, NODE_EV_BUILDER
+    sd      t1, 8(a1)
+    sd      t0, 16(a1)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_app_builder_fail
 
 # The NODE_EV_BUILDER of the slot fields a1 joins the next step's events: the call, with the
@@ -4951,7 +4955,13 @@ LOCAL_FUNCTION lantern_app_builder_answer
     ld      t0, AppBuilder_got(a1)
     ld      a0, AppBuilder_call(a1)
     bnez    t0, 1f
-    call    lantern_app_builder_fail                # none: the failure bit
+    addi    a0, a1, AppBuilder_call
+    mv      a1, sp
+    call    lantern_app_builder_fail
+    bnez    a0, 9f
+    mv      a0, sp
+    li      a1, 24
+    call    lantern_app_event_put
     j       9f
 1:  addi    t1, t0, 48 + 7                  # size, kind, the call, a ByteList, the bytes
     andi    t1, t1, -8
@@ -5055,9 +5065,14 @@ LOCAL_FUNCTION lantern_app_builder_request
     li      a1, LIBP2P_ACT_DIAL_SIZE
     call    lantern_app_engine_perform
     LEAVE 32
-7:  ld      a0, 16(s2)                      # no free slot: a failure
+7:  addi    a0, s2, 16
+    addi    a1, sp, L
     call    lantern_app_builder_fail
-    LEAVE 32
+    bnez    a0, 6f
+    addi    a0, sp, L
+    li      a1, 24
+    call    lantern_app_event_put
+6:  LEAVE 32
 8:  sd      zero, AppBuilder_got(s4)        # no memory: a failure
     mv      a1, s4
     call    lantern_app_builder_answer

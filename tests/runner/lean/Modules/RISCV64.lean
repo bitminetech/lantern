@@ -9,6 +9,7 @@ import LanternModels.RISCV64.lantern_api_pending_kindImage
 import LanternModels.RISCV64.lantern_app_api_slotImage
 import LanternModels.RISCV64.lantern_app_arg_pathImage
 import LanternModels.RISCV64.lantern_app_buf_findImage
+import LanternModels.RISCV64.lantern_app_builder_failImage
 import LanternModels.RISCV64.lantern_app_builder_handleImage
 import LanternModels.RISCV64.lantern_app_db_fileImage
 import LanternModels.RISCV64.lantern_app_db_recordImage
@@ -1147,6 +1148,9 @@ import LanternProofs.RISCV64.lantern_api_pending_kind.Steps
 import LanternProofs.RISCV64.lantern_app_api_slot.Equal
 import LanternProofs.RISCV64.lantern_app_arg_path.Equal
 import LanternProofs.RISCV64.lantern_app_buf_find.Equal
+import LanternProofs.RISCV64.lantern_app_builder_fail.Equal
+import LanternProofs.RISCV64.lantern_app_builder_fail.Program
+import LanternProofs.RISCV64.lantern_app_builder_fail.Replay
 import LanternProofs.RISCV64.lantern_app_builder_handle.Equal
 import LanternProofs.RISCV64.lantern_app_db_file.Equal
 import LanternProofs.RISCV64.lantern_app_db_record.Body
