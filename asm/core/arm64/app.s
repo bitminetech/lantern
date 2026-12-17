@@ -6447,22 +6447,31 @@ LOCAL_FUNCTION lantern_app_met_obs
     UNFRAME 16
 END_FUNCTION lantern_app_met_obs
 
-/* The delay of a message of the slot x1, from its slot's start to the store's time, joins the AppMetrics Histogram at offset x0 (delay bounds). */
+/* (slot, duration, now, genesis) in a four-word view. Subtract with a
+ * zero floor and saturate both products before publishing microseconds. */
 LOCAL_FUNCTION lantern_app_met_delay
-    FRAME 0
-    LDQ     x9, x19, APP_STORE
-    LDQ     x10, x19, APP_CONFIG + CONFIG_SLOT_DURATION_MS
-    mul     x10, x10, x1
-    ldr     x11, [x9, #Store_genesis_time_ms]
-    add     x10, x10, x11
-    ldr     x11, [x9, #Store_time_ms]
-    subs    x2, x11, x10
-    csel    x2, xzr, x2, lo
-    mov     x11, #1000
-    mul     x2, x2, x11
-    mov     x1, #METRIC_BOUNDS_DELAY
-    bl      lantern_app_met_obs
-    UNFRAME 0
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    umulh   x11, x9, x10
+    mul     x12, x9, x10
+    mov     x13, #-1
+    cmp     x11, #0
+    csel    x12, x12, x13, eq
+    ldr     x9, [x0, #16]
+    ldr     x10, [x0, #24]
+    subs    x9, x9, x10
+    csel    x9, xzr, x9, lo
+    subs    x9, x9, x12
+    csel    x9, xzr, x9, lo
+    mov     x10, #1000
+    umulh   x11, x9, x10
+    mul     x12, x9, x10
+    cmp     x11, #0
+    csel    x12, x12, x13, eq
+    str     x12, [x1]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_app_met_delay
 
 /*
@@ -6473,7 +6482,7 @@ END_FUNCTION lantern_app_met_delay
  * x23 the WORK_DONE event, x24 the kind's slot, x25 a topic, x26 a result's index.
  */
 LOCAL_FUNCTION lantern_app_met_work
-    ENTER 0
+    ENTER 48
     mov     x20, x0
     mov     x21, x1
     bl      lantern_app_met_us
@@ -6536,9 +6545,21 @@ LOCAL_FUNCTION lantern_app_met_work
     AM_INC  attestations_received
     cbnz    x26, 99f
     /* a valid one: its delay, its slot at NodeEvent_root */
-    MOVQ    x0, AppMetrics_attestation_delay
     ldr     x1, [x23, #NodeEvent_root]
+    LDQ     x10, x19, APP_CONFIG + CONFIG_SLOT_DURATION_MS
+    stp     x1, x10, [sp, #L]
+    LDQ     x9, x19, APP_STORE
+    ldr     x10, [x9, #Store_time_ms]
+    ldr     x11, [x9, #Store_genesis_time_ms]
+    stp     x10, x11, [sp, #(L + 16)]
+    add     x0, sp, #L
+    add     x1, sp, #(L + 32)
     bl      lantern_app_met_delay
+    cbnz    x0, 99f
+    MOVQ    x0, AppMetrics_attestation_delay
+    mov     x1, #METRIC_BOUNDS_DELAY
+    ldr     x2, [sp, #(L + 32)]
+    bl      lantern_app_met_obs
     b       99f
 7:  cmp     x25, #GOSSIP_ATTESTER_SLASHING
     b.ne    8f
@@ -6556,8 +6577,20 @@ LOCAL_FUNCTION lantern_app_met_work
     ldr     x10, [x9, #8]
     add     x10, x9, x10
     ldr     x1, [x10, #100]
-    MOVQ    x0, AppMetrics_block_delay
+    LDQ     x10, x19, APP_CONFIG + CONFIG_SLOT_DURATION_MS
+    stp     x1, x10, [sp, #L]
+    LDQ     x9, x19, APP_STORE
+    ldr     x10, [x9, #Store_time_ms]
+    ldr     x11, [x9, #Store_genesis_time_ms]
+    stp     x10, x11, [sp, #(L + 16)]
+    add     x0, sp, #L
+    add     x1, sp, #(L + 32)
     bl      lantern_app_met_delay
+    cbnz    x0, 99f
+    MOVQ    x0, AppMetrics_block_delay
+    mov     x1, #METRIC_BOUNDS_DELAY
+    ldr     x2, [sp, #(L + 32)]
+    bl      lantern_app_met_obs
     b       99f
 20: cmp     x20, #NODE_WORK_SERVE
     b.ne    30f
@@ -6643,7 +6676,7 @@ LOCAL_FUNCTION lantern_app_met_work
     mov     x1, #METRIC_BOUNDS_WORK
     mov     x2, x22
     bl      lantern_app_met_obs
-99: LEAVE 0
+99: LEAVE 48
 END_FUNCTION lantern_app_met_work
 
 /*

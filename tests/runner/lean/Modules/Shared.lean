@@ -38,6 +38,7 @@ import LanternReference.AppLineStart
 import LanternReference.AppLineText
 import LanternReference.AppLineTo
 import LanternReference.AppLineU64
+import LanternReference.AppMetDelay
 import LanternReference.AppMetSlot
 import LanternReference.AppNameIs
 import LanternReference.AppNumber

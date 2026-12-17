@@ -6708,23 +6708,39 @@ LOCAL_FUNCTION lantern_app_met_obs
     UNFRAME 16
 END_FUNCTION lantern_app_met_obs
 
-# The delay of a message of the slot a1, from its slot's start to the store's time, joins the AppMetrics Histogram at offset a0 (delay bounds).
+/* (slot, duration, now, genesis) in a four-word view. Subtract with a
+ * zero floor and saturate both products before publishing microseconds. */
 LOCAL_FUNCTION lantern_app_met_delay
-    FRAME 0
-    LDQ     t0, s1, APP_STORE
-    LDQ     t1, s1, APP_CONFIG + CONFIG_SLOT_DURATION_MS
-    mul     t1, t1, a1
-    ld      t2, Store_genesis_time_ms(t0)
-    add     t1, t1, t2
-    ld      t2, Store_time_ms(t0)
-    li      a2, 0
-    bltu    t2, t1, 1f
-    sub     a2, t2, t1
-1:  li      t2, 1000
-    mul     a2, a2, t2
-    li      a1, METRIC_BOUNDS_DELAY
-    call    lantern_app_met_obs
-    UNFRAME 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    mulhu   t2, t0, t1
+    mul     t3, t0, t1
+    sltu    t2, zero, t2
+    sub     t2, zero, t2
+    or      t3, t3, t2
+    ld      t0, 16(a0)
+    ld      t1, 24(a0)
+    sltu    t2, t0, t1
+    sub     t0, t0, t1
+    addi    t2, t2, -1
+    and     t0, t0, t2
+    sltu    t2, t0, t3
+    sub     t0, t0, t3
+    addi    t2, t2, -1
+    and     t0, t0, t2
+    li      t1, 1000
+    mulhu   t2, t0, t1
+    mul     t3, t0, t1
+    sltu    t2, zero, t2
+    sub     t2, zero, t2
+    or      t3, t3, t2
+    sd      t3, 0(a1)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_app_met_delay
 
 /*
@@ -6735,7 +6751,7 @@ END_FUNCTION lantern_app_met_delay
  * the WORK_DONE event, s6 the kind's slot, s7 a topic, s8 a result's index.
  */
 LOCAL_FUNCTION lantern_app_met_work
-    ENTER 0
+    ENTER 48
     mv      s2, a0
     mv      s3, a1
     call    lantern_app_met_us
@@ -6802,9 +6818,23 @@ LOCAL_FUNCTION lantern_app_met_work
     bne     s7, t0, 7f
     AM_INC  attestations_received
     bnez    s8, 99f
-    li      a0, AppMetrics_attestation_delay    # a valid one: its delay, its slot at NodeEvent_root
     ld      a1, NodeEvent_root(s5)
+    sd      a1, L(sp)
+    LDQ     t1, s1, APP_CONFIG + CONFIG_SLOT_DURATION_MS
+    sd      t1, (L + 8)(sp)
+    LDQ     t0, s1, APP_STORE
+    ld      t1, Store_time_ms(t0)
+    sd      t1, (L + 16)(sp)
+    ld      t1, Store_genesis_time_ms(t0)
+    sd      t1, (L + 24)(sp)
+    addi    a0, sp, L
+    addi    a1, sp, (L + 32)
     call    lantern_app_met_delay
+    bnez    a0, 99f
+    li      a0, AppMetrics_attestation_delay
+    li      a1, METRIC_BOUNDS_DELAY
+    ld      a2, (L + 32)(sp)
+    call    lantern_app_met_obs
     j       99f
 7:  li      t0, GOSSIP_ATTESTER_SLASHING
     bne     s7, t0, 8f
@@ -6822,8 +6852,22 @@ LOCAL_FUNCTION lantern_app_met_work
     ld      t1, 8(t0)
     add     t1, t0, t1
     ld      a1, 100(t1)
-    li      a0, AppMetrics_block_delay
+    sd      a1, L(sp)
+    LDQ     t1, s1, APP_CONFIG + CONFIG_SLOT_DURATION_MS
+    sd      t1, (L + 8)(sp)
+    LDQ     t0, s1, APP_STORE
+    ld      t1, Store_time_ms(t0)
+    sd      t1, (L + 16)(sp)
+    ld      t1, Store_genesis_time_ms(t0)
+    sd      t1, (L + 24)(sp)
+    addi    a0, sp, L
+    addi    a1, sp, (L + 32)
     call    lantern_app_met_delay
+    bnez    a0, 99f
+    li      a0, AppMetrics_block_delay
+    li      a1, METRIC_BOUNDS_DELAY
+    ld      a2, (L + 32)(sp)
+    call    lantern_app_met_obs
     j       99f
 20: li      t0, NODE_WORK_SERVE
     bne     s2, t0, 30f
@@ -6907,7 +6951,7 @@ LOCAL_FUNCTION lantern_app_met_work
     li      a1, METRIC_BOUNDS_WORK
     mv      a2, s4
     call    lantern_app_met_obs
-99: LEAVE 0
+99: LEAVE 48
 END_FUNCTION lantern_app_met_work
 
 /*

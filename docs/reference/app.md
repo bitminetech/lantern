@@ -4126,40 +4126,55 @@ lantern_app_met_close(connection)
 
 ## Function `lantern_app_met_delay`
 
-Records the delay of a message.
+Compute the nonnegative delay of a message relative to the start of its slot.
 
 ### Signature
 
 ```
-lantern_app_met_delay(offset, slot)
+lantern_app_met_delay(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `offset` | input | u64 in a register: the offset of an AppMetrics Histogram |
-| `slot` | input | u64 in a register: the message's slot |
+| `view` | input | pointer to four u64 words holding slot, slot duration in ms, store time in ms and genesis time in ms |
+| `out` | output | pointer to the u64 delay in microseconds |
+
+### Returns
+
+- `LANTERN_OK` on every admitted call.
+
+### Caller must
+
+- Supply disjoint, 8-byte aligned extents of 32 and 8 bytes without address wrap. Keep the input stable for reading and reserve the output exclusively for writing, clear of code and the return address. All fields are public.
+- Use times on the same clock. Check status before recording the result with the delay bounds.
 
 ### Function does
 
-- The delay from the slot's start to the store's time joins the Histogram, with the delay bounds.
+- Compute the slot start using ETHLIB's checked millisecond arithmetic. A start beyond the u64 range lies after every possible clock reading and gives delay zero. For a representable start, the delay is the store time minus the slot start, floored at zero.
+- Convert the delay to microseconds, saturating at the maximum u64. Write only this result. This prevents a wrapped slot start from creating a spurious sample and a wrapped conversion from understating a large delay.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the old output, retains pointers, updates a histogram, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 20 instructions on x86-64, 21 on ARM64, 26 on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_met_delay`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `offset`, `slot`.
+- Argument order: `view`, `out`.
+
+### Reference
+
+- [ETHLIB slot timing and delay conversion](../../lean/Reference/LanternReference/AppMetDelay.lean), [guarded vectors](../../tests/generator/app_met_delay.py) and [linked caller checks](../../tests/runner/check_app_met_delay_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_met_delay/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_met_delay/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_met_delay/Statement.lean).
 
 ## Function `lantern_app_met_flush`
 
@@ -4508,6 +4523,7 @@ lantern_app_met_work(kind, entry)
 
 - Records its run time since `APP_MET_T0`, and a result other than `LANTERN_OK`, by kind (app.md, the metrics).
 - Then by kind: gossip by topic and result, the requests served by method, the column times and counts, a published block, an epoch crossed.
+- For valid attestations and imported gossip blocks, pass the message slot, duration and store times to [lantern_app_met_delay](#function-lantern_app_met_delay). On success pass the sample and the corresponding histogram offset to [lantern_app_met_obs](#function-lantern_app_met_obs).
 
 ### Function never
 
@@ -4515,7 +4531,7 @@ lantern_app_met_work(kind, entry)
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
 
 ### ABI
 

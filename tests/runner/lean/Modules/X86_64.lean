@@ -33,6 +33,7 @@ import LanternModels.X86_64.lantern_app_line_startImage
 import LanternModels.X86_64.lantern_app_line_textImage
 import LanternModels.X86_64.lantern_app_line_toImage
 import LanternModels.X86_64.lantern_app_line_u64Image
+import LanternModels.X86_64.lantern_app_met_delayImage
 import LanternModels.X86_64.lantern_app_met_slotImage
 import LanternModels.X86_64.lantern_app_name_isImage
 import LanternModels.X86_64.lantern_app_numberImage
@@ -924,6 +925,7 @@ import LanternProofs.X86_64.lantern_app_line_start.Equal
 import LanternProofs.X86_64.lantern_app_line_text.Equal
 import LanternProofs.X86_64.lantern_app_line_to.Equal
 import LanternProofs.X86_64.lantern_app_line_u64.Equal
+import LanternProofs.X86_64.lantern_app_met_delay.Equal
 import LanternProofs.X86_64.lantern_app_met_slot.Equal
 import LanternProofs.X86_64.lantern_app_name_is.Equal
 import LanternProofs.X86_64.lantern_app_number.Equal

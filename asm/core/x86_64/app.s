@@ -6540,21 +6540,30 @@ LOCAL_FUNCTION lantern_app_met_obs
     UNFRAME 16
 END_FUNCTION lantern_app_met_obs
 
-/* The delay of a message of the slot rsi, from its slot's start to the store's time, joins the AppMetrics Histogram at offset rdi (delay bounds). */
+/* (slot, duration, now, genesis) in a four-word view. Subtract with a
+ * zero floor and saturate both products before publishing microseconds. */
 LOCAL_FUNCTION lantern_app_met_delay
-    FRAME 0
-    mov     APP_STORE(%rbx), %rcx
-    mov     (APP_CONFIG + CONFIG_SLOT_DURATION_MS)(%rbx), %rax
-    mul     %rsi
-    add     Store_genesis_time_ms(%rcx), %rax
-    mov     Store_time_ms(%rcx), %rdx
-    sub     %rax, %rdx
-    jae     1f
-    xor     %edx, %edx
-1:  imul    $1000, %rdx, %rdx
-    mov     $METRIC_BOUNDS_DELAY, %esi
-    call    lantern_app_met_obs
-    UNFRAME 0
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    mul     %rcx
+    mov     $-1, %r9
+    xor     %r8d, %r8d
+    test    %rdx, %rdx
+    cmovne  %r9, %rax
+    mov     16(%rdi), %rcx
+    mov     24(%rdi), %rdx
+    sub     %rdx, %rcx
+    cmovb   %r8, %rcx
+    sub     %rax, %rcx
+    cmovb   %r8, %rcx
+    mov     $1000, %eax
+    mul     %rcx
+    test    %rdx, %rdx
+    cmovne  %r9, %rax
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_met_delay
 
 /*
@@ -6566,7 +6575,7 @@ END_FUNCTION lantern_app_met_delay
  * entry, r14 the microseconds, r15 the kind's slot. Locals: L the topic, L+8 the result's index.
  */
 LOCAL_FUNCTION lantern_app_met_work
-    ENTER 16
+    ENTER 48
     mov     %rdi, %r12
     mov     %rsi, %r13
     call    lantern_app_met_us
@@ -6634,9 +6643,24 @@ LOCAL_FUNCTION lantern_app_met_work
     AM_INC  attestations_received
     test    %rdx, %rdx
     jnz     99f
-    mov     $AppMetrics_attestation_delay, %edi  # a valid one: its delay, its slot at NodeEvent_root
     mov     NodeEvent_root(%rbp), %rsi
+    mov     %rsi, L(%rsp)
+    mov     (APP_CONFIG + CONFIG_SLOT_DURATION_MS)(%rbx), %rax
+    mov     %rax, (L + 8)(%rsp)
+    mov     APP_STORE(%rbx), %rcx
+    mov     Store_time_ms(%rcx), %rax
+    mov     %rax, (L + 16)(%rsp)
+    mov     Store_genesis_time_ms(%rcx), %rax
+    mov     %rax, (L + 24)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 32)(%rsp), %rsi
     call    lantern_app_met_delay
+    test    %rax, %rax
+    jnz     99f
+    mov     $AppMetrics_attestation_delay, %edi
+    mov     $METRIC_BOUNDS_DELAY, %esi
+    mov     (L + 32)(%rsp), %rdx
+    call    lantern_app_met_obs
     jmp     99f
 7:  cmp     $GOSSIP_ATTESTER_SLASHING, %rcx
     jne     8f
@@ -6654,8 +6678,23 @@ LOCAL_FUNCTION lantern_app_met_work
     jb      99f
     mov     8(%rax), %rcx
     mov     100(%rax,%rcx), %rsi
-    mov     $AppMetrics_block_delay, %edi
+    mov     %rsi, L(%rsp)
+    mov     (APP_CONFIG + CONFIG_SLOT_DURATION_MS)(%rbx), %rax
+    mov     %rax, (L + 8)(%rsp)
+    mov     APP_STORE(%rbx), %rcx
+    mov     Store_time_ms(%rcx), %rax
+    mov     %rax, (L + 16)(%rsp)
+    mov     Store_genesis_time_ms(%rcx), %rax
+    mov     %rax, (L + 24)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 32)(%rsp), %rsi
     call    lantern_app_met_delay
+    test    %rax, %rax
+    jnz     99f
+    mov     $AppMetrics_block_delay, %edi
+    mov     $METRIC_BOUNDS_DELAY, %esi
+    mov     (L + 32)(%rsp), %rdx
+    call    lantern_app_met_obs
     jmp     99f
 20: cmp     $NODE_WORK_SERVE, %r12
     jne     30f
@@ -6741,7 +6780,7 @@ LOCAL_FUNCTION lantern_app_met_work
     mov     $METRIC_BOUNDS_WORK, %esi
     mov     %r14, %rdx
     call    lantern_app_met_obs
-99: LEAVE 16
+99: LEAVE 48
 END_FUNCTION lantern_app_met_work
 
 /*
