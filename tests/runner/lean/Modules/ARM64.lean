@@ -35,6 +35,7 @@ import LanternModels.ARM64.lantern_app_line_textImage
 import LanternModels.ARM64.lantern_app_line_toImage
 import LanternModels.ARM64.lantern_app_line_u64Image
 import LanternModels.ARM64.lantern_app_met_delayImage
+import LanternModels.ARM64.lantern_app_met_roomImage
 import LanternModels.ARM64.lantern_app_met_slotImage
 import LanternModels.ARM64.lantern_app_name_isImage
 import LanternModels.ARM64.lantern_app_numberImage
@@ -849,6 +850,7 @@ import LanternProofs.ARM64.lantern_app_line_text.Equal
 import LanternProofs.ARM64.lantern_app_line_to.Equal
 import LanternProofs.ARM64.lantern_app_line_u64.Equal
 import LanternProofs.ARM64.lantern_app_met_delay.Equal
+import LanternProofs.ARM64.lantern_app_met_room.Equal
 import LanternProofs.ARM64.lantern_app_met_slot.Equal
 import LanternProofs.ARM64.lantern_app_name_is.Equal
 import LanternProofs.ARM64.lantern_app_number.Equal

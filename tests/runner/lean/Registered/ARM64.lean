@@ -494,6 +494,8 @@ import Registered.ARM64.lantern_app_met_delay.Statement
 import Registered.ARM64.lantern_app_met_delay.Axioms
 import Registered.ARM64.lantern_app_api_room.Statement
 import Registered.ARM64.lantern_app_api_room.Axioms
+import Registered.ARM64.lantern_app_met_room.Statement
+import Registered.ARM64.lantern_app_met_room.Axioms
 import Registered.ARM64.lantern_seen_init.Statement
 import Registered.ARM64.lantern_seen_init.Axioms
 import Registered.ARM64.lantern_db_init.Statement

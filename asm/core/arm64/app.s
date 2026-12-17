@@ -6856,31 +6856,49 @@ LOCAL_FUNCTION lantern_app_met_flush
 9:  UNFRAME 0
 END_FUNCTION lantern_app_met_flush
 
-/* x0 = room for a shell action of x0 bytes at the end of the metrics server's actions, its bytes counted, after a flush when they are full; 0 when it never fits. Locals: x0. */
+/* (capacity, used, request) -> payload offset. Status 1 if too large. */
 LOCAL_FUNCTION lantern_app_met_room
-    FRAME 16
-    str     x0, [sp, #16]
-    LDQ     x9, x19, APP_MET_ACT
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    ldr     x11, [x0, #16]
+    mov     x12, #1
+    subs    x9, x9, x11
+    csel    x12, x12, xzr, lo
+    cmp     x9, x10
+    csel    x10, xzr, x10, lo
+    str     x10, [x1]
+    add     x0, x12, #0
+    ret
+END_FUNCTION lantern_app_met_room
+
+/* Scratch holds the three inputs and one output. Flush only for a
+ * successful reservation that restarts a nonempty action list. */
+.macro APP_MET_RESERVE loc, miss
+    ldr     x9, [x19, #APP_MET_ACT]
     ldr     x10, [x9]
     sub     x10, x10, #24
-    cmp     x0, x10
-    b.hi    8f
     ldr     x11, [x9, #16]
-    add     x11, x11, x0
-    cmp     x11, x10
-    b.ls    1f
+    str     x0, [sp, #(\loc + 16)]
+    add     x0, sp, #\loc
+    stp     x10, x11, [x0]
+    add     x1, x0, #24
+    bl      lantern_app_met_room
+    cbnz    x0, \miss
+    ldr     x9, [sp, #(\loc + 8)]
+    ldr     x10, [sp, #(\loc + 24)]
+    cmp     x9, x10
+    b.eq    771f
     bl      lantern_app_met_flush
-1:  LDQ     x9, x19, APP_MET_ACT
-    ldr     x10, [x9, #16]
-    ldr     x11, [sp, #16]
+771:
+    ldr     x9, [x19, #APP_MET_ACT]
+    ldr     x10, [sp, #(\loc + 24)]
+    ldr     x11, [sp, #(\loc + 16)]
     add     x11, x10, x11
     str     x11, [x9, #16]
     add     x0, x9, #24
     add     x0, x0, x10
-    UNFRAME 16
-8:  mov     x0, #0
-    UNFRAME 16
-END_FUNCTION lantern_app_met_room
+.endm
 
 /* A CLOSE of the metrics connection x0, while it is open; its slot waits for the shell's CLOSED. Locals: x0. */
 LOCAL_FUNCTION lantern_app_met_close
@@ -6890,8 +6908,7 @@ LOCAL_FUNCTION lantern_app_met_close
     mov     x9, #APP_MET_CLOSING
     str     x9, [x0, #8]
     mov     x0, #LIBP2P_ACT_CLOSE_SIZE
-    bl      lantern_app_met_room
-    cbz     x0, 9f
+    APP_MET_RESERVE 32, 9f
     mov     x9, #LIBP2P_ACT_CLOSE_SIZE
     mov     x10, #LIBP2P_ACTION_CLOSE
     stp     x9, x10, [x0]
@@ -7000,7 +7017,7 @@ END_FUNCTION lantern_app_met_sources
  * closes. x20 the slot, x21 the connection, x22 the bytes of a SEND, x23 its action.
  */
 LOCAL_FUNCTION lantern_app_met_send
-    ENTER 0
+    ENTER 32
     ADDQ    x20, x19, APP_MET_SLOT0
     mov     x9, #APP_MET_SLOT
     madd    x20, x0, x9, x20
@@ -7023,8 +7040,7 @@ LOCAL_FUNCTION lantern_app_met_send
     csel    x22, x22, x9, ls
     add     x0, x22, #(LIBP2P_ACT_SEND_DATA + 7)
     and     x0, x0, #-8
-    bl      lantern_app_met_room
-    cbz     x0, 8f
+    APP_MET_RESERVE L, 8f
     mov     x23, x0
     add     x9, x22, #(LIBP2P_ACT_SEND_DATA + 7)
     and     x9, x9, #-8
@@ -7047,7 +7063,7 @@ LOCAL_FUNCTION lantern_app_met_send
     cbnz    x9, 9f
 8:  mov     x0, x21
     bl      lantern_app_met_close
-9:  LEAVE 0
+9:  LEAVE 32
 END_FUNCTION lantern_app_met_send
 
 /*
@@ -7153,8 +7169,7 @@ LOCAL_FUNCTION lantern_app_met_poll
     add     x23, x23, #1
     b       2b
 21: mov     x0, #LIBP2P_ACT_REFUSE_SIZE
-    bl      lantern_app_met_room
-    cbz     x0, 79f
+    APP_MET_RESERVE L, 79f
     mov     x9, #LIBP2P_ACT_REFUSE_SIZE
     mov     x10, #LIBP2P_ACTION_REFUSE
     stp     x9, x10, [x0]
@@ -7171,8 +7186,7 @@ LOCAL_FUNCTION lantern_app_met_poll
     str     xzr, [x22, #(APP_MET_REQUEST + 16)]
     orr     x24, x23, x9, lsl #32
     mov     x0, #LIBP2P_ACT_ADOPT_SIZE
-    bl      lantern_app_met_room
-    cbz     x0, 79f
+    APP_MET_RESERVE L, 79f
     mov     x9, #LIBP2P_ACT_ADOPT_SIZE
     mov     x10, #LIBP2P_ACTION_ADOPT
     stp     x9, x10, [x0]
