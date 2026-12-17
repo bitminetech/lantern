@@ -7322,6 +7322,8 @@ lantern_node_event(event)
 
 ### Function does
 
+- On GOSSIP completion, pass the proposer state ID and cache to [lantern_node_gossip_state_done](#function-lantern_node_gossip_state_done). Check status and queue a STATE_FREE for a nonzero result.
+
 - Pass the column from the event or the pending blob entry. Check [lantern_node_sampled](#function-lantern_node_sampled) status before testing the output flag.
 
 - Does what node.md says the step does for the event's kind.
@@ -8229,45 +8231,56 @@ lantern_node_gossip_state(root, slot, post) -> id
 
 ## Function `lantern_node_gossip_state_done`
 
-Ends the use of a proposer state by a GOSSIP work.
+End one gossip work's use of a proposer state.
 
 ### Signature
 
 ```
-lantern_node_gossip_state_done(state)
+lantern_node_gossip_state_done(id, rows, released) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | u64 in a register: the BufferId, or 0 |
+| `id` | input | pointer to a u64 proposer state BufferId, or a word containing zero |
+| `rows` | state | pointer to two consecutive 56-byte NodeGossipState records |
+| `released` | output | pointer to a u64 BufferId or zero |
+
+### Returns
+
+- `LANTERN_OK` on all inputs meeting the safety conditions.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Establish the independent 8, 112 and 8 byte extents, aligned to 8 bytes and disjoint, with no address wrap. Keep the input stable and readable, the rows readable and exclusively owned for the call, and both use counters and the output writable. Keep writes separate from code and the return address. All fields are public.
+- Pass the returned nonzero ID to the state release path after checking status.
 
 ### Function does
 
-- Its gossip_states entry has 1 use less.
-- A state of no entry goes: a STATE_FREE.
+- Read the ID and both entries. For a nonzero ID, decrease the first matching use count by one unless it is already zero. Write back both counts and preserve all other record bytes.
+- Return the input ID in `released` if neither entry matches. Write zero for a cached or null ID.
 
 ### Function never
 
-- Makes an OS call.
+- Underflows a use count, decrements two entries for a duplicate ID, dereferences a BufferId, retains a pointer, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 27 modeled instructions on x86-64, 24 on ARM64 and 28 on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_gossip_state_done`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `state`.
+- Argument order: `id`, `rows`, `released`.
+
+### Reference
+
+- [ETHLIB decoding and first-match counter update](../../lean/Reference/LanternReference/NodeGossipStateDone.lean), [guarded vectors](../../tests/generator/node_gossip_state_done.py) and [linked caller checks](../../tests/runner/check_node_gossip_state_done_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_gossip_state_done/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_gossip_state_done/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_gossip_state_done/Statement.lean).
 
 ## Function `lantern_node_head`
 

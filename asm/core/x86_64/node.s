@@ -1394,27 +1394,40 @@ LOCAL_FUNCTION lantern_node_gossip_state
     LEAVE 0
 END_FUNCTION lantern_node_gossip_state
 
-/* The end of a GOSSIP work of the proposer state rdi (node.md): its gossip_states entry has 1 use less; a state of no entry goes. */
+/* Consume one use from the first matching nonzero proposer state.
+ * Return an unmatched ID for the caller to release, or zero. */
+.if NODE_GOSSIP_STATES != 2 || NodeGossipState__mem != 56
+    .error "gossip release expects two 56-byte entries"
+.endif
 LOCAL_FUNCTION lantern_node_gossip_state_done
-    ENTER 0
-    test    %rdi, %rdi
-    jz      9f
-    lea     Node_gossip_states(%rbx), %rax
-    mov     $NODE_GOSSIP_STATES, %ecx
-1:  cmp     NodeGossipState_state(%rax), %rdi
-    jne     2f
-    cmpq    $0, NodeGossipState_uses(%rax)
-    je      9f
-    decq    NodeGossipState_uses(%rax)
-    jmp     9f
-2:  add     $NodeGossipState__mem, %rax
-    dec     %ecx
-    jnz     1b
-    mov     %rdi, %rsi
-    mov     $NODE_ACT_STATE_FREE, %edi
-    xor     %edx, %edx
-    call    lantern_node_ids
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    xor     %r10d, %r10d
+    mov     NodeGossipState_state(%rsi), %rcx
+    mov     NodeGossipState_uses(%rsi), %r8
+    mov     %r8, %r9
+    sub     $1, %r9
+    cmovb   %r8, %r9
+    test    %rax, %rax
+    cmovz   %r8, %r9
+    cmp     %rcx, %rax
+    cmovne  %r8, %r9
+    cmove   %r10, %rax
+    mov     %r9, NodeGossipState_uses(%rsi)
+    mov     (NodeGossipState__mem + NodeGossipState_state)(%rsi), %rcx
+    mov     (NodeGossipState__mem + NodeGossipState_uses)(%rsi), %r8
+    mov     %r8, %r9
+    sub     $1, %r9
+    cmovb   %r8, %r9
+    test    %rax, %rax
+    cmovz   %r8, %r9
+    cmp     %rcx, %rax
+    cmovne  %r8, %r9
+    cmove   %r10, %rax
+    mov     %r9, (NodeGossipState__mem + NodeGossipState_uses)(%rsi)
+    mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_gossip_state_done
 
 /*
@@ -6021,8 +6034,18 @@ LOCAL_FUNCTION lantern_node_event
 631: mov    NodeAction_target(%r12), %rdi
     mov     S7(%rsp), %rsi
     call    lantern_node_validation
-    mov     NodeAction_state_b(%r12), %rdi  # the proposer state: 1 use less, or it goes
+    lea     NodeAction_state_b(%r12), %rdi
+    lea     Node_gossip_states(%rbx), %rsi
+    lea     (L + 48)(%rsp), %rdx
     call    lantern_node_gossip_state_done
+    test    %rax, %rax
+    jnz     64f
+    mov     (L + 48)(%rsp), %rsi
+    test    %rsi, %rsi
+    jz      64f
+    mov     $NODE_ACT_STATE_FREE, %edi
+    xor     %edx, %edx
+    call    lantern_node_ids
 64: mov     NodeAction_target(%r12), %rdi
     NODE_LOOKUP lantern_node_find_message, Node_messages, NodeMessage__mem, (L + 48), 66f
     mov     %rdx, %r13

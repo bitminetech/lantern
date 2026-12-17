@@ -232,6 +232,7 @@ import LanternReference.NodeFreeBlock
 import LanternReference.NodeFreeEnvelope
 import LanternReference.NodeFreeResponses
 import LanternReference.NodeGossipHeld
+import LanternReference.NodeGossipStateDone
 import LanternReference.NodeMaxBlobs
 import LanternReference.NodeMaxBlocks
 import LanternReference.NodeMaxColumns

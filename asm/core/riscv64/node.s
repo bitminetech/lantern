@@ -1450,27 +1450,44 @@ LOCAL_FUNCTION lantern_node_gossip_state
     LEAVE 0
 END_FUNCTION lantern_node_gossip_state
 
-# The end of a GOSSIP work of the proposer state a0 (node.md): its gossip_states entry has 1 use less; a state of no entry goes.
+/* Consume one use from the first matching nonzero proposer state.
+ * Return an unmatched ID for the caller to release, or zero. */
+.if NODE_GOSSIP_STATES != 2 || NodeGossipState__mem != 56
+    .error "gossip release expects two 56-byte entries"
+.endif
 LOCAL_FUNCTION lantern_node_gossip_state_done
-    ENTER 0
-    beqz    a0, 9f
-    ADDQ    t2, s1, Node_gossip_states
-    li      t3, NODE_GOSSIP_STATES
-1:  ld      t0, NodeGossipState_state(t2)
-    bne     t0, a0, 2f
-    ld      t0, NodeGossipState_uses(t2)
-    beqz    t0, 9f
-    addi    t0, t0, -1
-    sd      t0, NodeGossipState_uses(t2)
-    j       9f
-2:  addi    t2, t2, NodeGossipState__mem
-    addi    t3, t3, -1
-    bnez    t3, 1b
-    mv      a1, a0
-    li      a0, NODE_ACT_STATE_FREE
-    li      a2, 0
-    call    lantern_node_ids
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, NodeGossipState_state(a1)
+    ld      t2, NodeGossipState_uses(a1)
+    sub     t1, t1, t0
+    sltiu   t1, t1, 1
+    sub     t1, zero, t1
+    and     t1, t1, t0
+    sub     t0, t0, t1
+    sltu    t1, zero, t1
+    sltu    t3, zero, t2
+    and     t1, t1, t3
+    sub     t2, t2, t1
+    sd      t2, NodeGossipState_uses(a1)
+    ld      t1, (NodeGossipState__mem + NodeGossipState_state)(a1)
+    ld      t2, (NodeGossipState__mem + NodeGossipState_uses)(a1)
+    sub     t1, t1, t0
+    sltiu   t1, t1, 1
+    sub     t1, zero, t1
+    and     t1, t1, t0
+    sub     t0, t0, t1
+    sltu    t1, zero, t1
+    sltu    t3, zero, t2
+    and     t1, t1, t3
+    sub     t2, t2, t1
+    sd      t2, (NodeGossipState__mem + NodeGossipState_uses)(a1)
+    sd      t0, 0(a2)
+    li      a0, LANTERN_OK
+    ret
+    .option pop
 END_FUNCTION lantern_node_gossip_state_done
 
 /*
@@ -6159,8 +6176,16 @@ LOCAL_FUNCTION lantern_node_event
 632: ld     a0, NodeAction_target(s3)
     mv      a1, s7
     call    lantern_node_validation
-    ld      a0, NodeAction_state_b(s3)      # the proposer state: 1 use less, or it goes
+    addi    a0, s3, NodeAction_state_b
+    ADDQ    a1, s1, Node_gossip_states
+    addi    a2, sp, L + 48
     call    lantern_node_gossip_state_done
+    bnez    a0, 64f
+    ld      a1, (L + 48)(sp)
+    beqz    a1, 64f
+    li      a0, NODE_ACT_STATE_FREE
+    li      a2, 0
+    call    lantern_node_ids
 64: ld      a0, NodeAction_target(s3)
     NODE_LOOKUP lantern_node_find_message, Node_messages, NodeMessage__mem, (L + 48), 66f
     mv      s4, a1

@@ -1399,28 +1399,37 @@ LOCAL_FUNCTION lantern_node_gossip_state
     LEAVE 0
 END_FUNCTION lantern_node_gossip_state
 
-/* The end of a GOSSIP work of the proposer state x0 (node.md): its gossip_states entry has 1 use less; a state of no entry goes. */
+/* Consume one use from the first matching nonzero proposer state.
+ * Return an unmatched ID for the caller to release, or zero. */
+.if NODE_GOSSIP_STATES != 2 || NodeGossipState__mem != 56
+    .error "gossip release expects two 56-byte entries"
+.endif
 LOCAL_FUNCTION lantern_node_gossip_state_done
-    ENTER 0
-    cbz     x0, 9f
-    ADDQ    x9, x19, Node_gossip_states
-    mov     x10, #NODE_GOSSIP_STATES
-1:  ldr     x11, [x9, #NodeGossipState_state]
-    cmp     x11, x0
-    b.ne    2f
-    ldr     x11, [x9, #NodeGossipState_uses]
-    cbz     x11, 9f
-    sub     x11, x11, #1
-    str     x11, [x9, #NodeGossipState_uses]
-    b       9f
-2:  add     x9, x9, #NodeGossipState__mem
-    subs    x10, x10, #1
-    b.ne    1b
-    mov     x1, x0
-    mov     x0, #NODE_ACT_STATE_FREE
-    mov     x2, #0
-    bl      lantern_node_ids
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x1, #NodeGossipState_state]
+    ldr     x11, [x1, #NodeGossipState_uses]
+    subs    x12, x11, #1
+    csel    x12, x11, x12, lo
+    cmp     x9, #0
+    csel    x12, x11, x12, eq
+    cmp     x9, x10
+    csel    x12, x12, x11, eq
+    csel    x9, xzr, x9, eq
+    str     x12, [x1, #NodeGossipState_uses]
+    ldr     x10, [x1, #(NodeGossipState__mem + NodeGossipState_state)]
+    ldr     x11, [x1, #(NodeGossipState__mem + NodeGossipState_uses)]
+    subs    x12, x11, #1
+    csel    x12, x11, x12, lo
+    cmp     x9, #0
+    csel    x12, x11, x12, eq
+    cmp     x9, x10
+    csel    x12, x12, x11, eq
+    csel    x9, xzr, x9, eq
+    str     x12, [x1, #(NodeGossipState__mem + NodeGossipState_uses)]
+    str     x9, [x2]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_node_gossip_state_done
 
 /*
@@ -6063,8 +6072,16 @@ LOCAL_FUNCTION lantern_node_event
 631: ldr    x0, [x21, #NodeAction_target]
     mov     x1, x25
     bl      lantern_node_validation
-    ldr     x0, [x21, #NodeAction_state_b]     /* the proposer state: 1 use less, or it goes */
+    add     x0, x21, #NodeAction_state_b
+    ADDQ    x1, x19, Node_gossip_states
+    add     x2, sp, #(L + 48)
     bl      lantern_node_gossip_state_done
+    cbnz    x0, 64f
+    ldr     x1, [sp, #(L + 48)]
+    cbz     x1, 64f
+    mov     x0, #NODE_ACT_STATE_FREE
+    mov     x2, #0
+    bl      lantern_node_ids
 64: ldr     x0, [x21, #NodeAction_target]
     NODE_LOOKUP lantern_node_find_message, Node_messages, NodeMessage__mem, (L + 48), 66f
     mov     x22, x1
