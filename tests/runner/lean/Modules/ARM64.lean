@@ -52,6 +52,7 @@ import LanternModels.ARM64.lantern_committee_cache_initImage
 import LanternModels.ARM64.lantern_committee_cache_sizeImage
 import LanternModels.ARM64.lantern_committee_findImage
 import LanternModels.ARM64.lantern_committee_fractionImage
+import LanternModels.ARM64.lantern_committee_keyImage
 import LanternModels.ARM64.lantern_compressed_lenImage
 import LanternModels.ARM64.lantern_compute_activation_exit_epochImage
 import LanternModels.ARM64.lantern_compute_attestation_subnet_prefix_bitsImage
@@ -884,6 +885,7 @@ import LanternProofs.ARM64.lantern_committee_cache_size.Prefix
 import LanternProofs.ARM64.lantern_committee_cache_size.Replay
 import LanternProofs.ARM64.lantern_committee_find.Equal
 import LanternProofs.ARM64.lantern_committee_fraction.Equal
+import LanternProofs.ARM64.lantern_committee_key.Equal
 import LanternProofs.ARM64.lantern_compressed_len.Equal
 import LanternProofs.ARM64.lantern_compute_activation_exit_epoch.Equal
 import LanternProofs.ARM64.lantern_compute_attestation_subnet_prefix_bits.Equal

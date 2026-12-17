@@ -52,6 +52,7 @@ import LanternModels.RISCV64.lantern_committee_cache_initImage
 import LanternModels.RISCV64.lantern_committee_cache_sizeImage
 import LanternModels.RISCV64.lantern_committee_findImage
 import LanternModels.RISCV64.lantern_committee_fractionImage
+import LanternModels.RISCV64.lantern_committee_keyImage
 import LanternModels.RISCV64.lantern_compressed_lenImage
 import LanternModels.RISCV64.lantern_compute_activation_exit_epochImage
 import LanternModels.RISCV64.lantern_compute_attestation_subnet_prefix_bitsImage
@@ -1282,6 +1283,9 @@ import LanternProofs.RISCV64.lantern_committee_cache_size.Start
 import LanternProofs.RISCV64.lantern_committee_cache_size.Witness
 import LanternProofs.RISCV64.lantern_committee_find.Equal
 import LanternProofs.RISCV64.lantern_committee_fraction.Equal
+import LanternProofs.RISCV64.lantern_committee_key.Equal
+import LanternProofs.RISCV64.lantern_committee_key.Program
+import LanternProofs.RISCV64.lantern_committee_key.Replay
 import LanternProofs.RISCV64.lantern_compressed_len.Equal
 import LanternProofs.RISCV64.lantern_compute_activation_exit_epoch.Equal
 import LanternProofs.RISCV64.lantern_compute_attestation_subnet_prefix_bits.Equal

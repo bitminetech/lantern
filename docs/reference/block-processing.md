@@ -4795,6 +4795,7 @@ lantern_get_committee_count_per_slot(state, epoch, cache, scratch, out) -> statu
 
 ### Function does
 
+- Before looking up a cache entry, obtain the attester seed with `lantern_get_seed`, then complete the key with [lantern_committee_key](#function-lantern_committee_key). Skip the lookup if either call fails.
 - `cache` is a `CommitteeCache` or 0. The active validators are the `count` of its entry for the epoch, when it holds one (lantern_get_beacon_committee).
 
 ### Function never
@@ -4894,6 +4895,7 @@ lantern_get_beacon_committee(state, slot, index, cache, scratch, out) -> status
 
 ### Function does
 
+- Before looking up a cache entry, obtain the attester seed with `lantern_get_seed`, then complete the key with [lantern_committee_key](#function-lantern_committee_key). Skip the lookup if either call fails.
 - `cache` is a `CommitteeCache` or 0. With a cache, the committee is the slice from len(indices) * index // count to len(indices) * (index + 1) // count of the shuffled list of the epoch's entry: the entry whose `epoch`, `seed`, `decision_root` and `genesis_validators_root` are those of the state, else a new one, made with lantern_compute_shuffled_permutation of the active validators and the seed, in the place of `next`, which moves on by one. It is the committee of lantern_compute_committee: entry i is indices[compute_shuffled_index(i, len(indices), seed)].
 - The decision root of epoch E: get_block_root_at_slot of the last slot of epoch E - 5, from epoch 5 on; of slot 0 before, or zero at slot 0. The active validators of E are fixed by the state at the end of epoch E - 5: an activation or an exit (initiate_validator_exit, compute_activation_exit_epoch) takes effect 1 + MAX_SEED_LOOKAHEAD epochs after the epoch that sets it. So one decision root gives one set of active validators, and with the seed and the genesis validators root, one shuffled list.
 - More active validators than the cache's `validators`: no entry.
@@ -5760,6 +5762,7 @@ lantern_attestation_key_sum(state, attestation, committees, cache, out, message,
 
 ### Function does
 
+- Before looking up a cache entry, obtain the attester seed with `lantern_get_seed`, then complete the key with [lantern_committee_key](#function-lantern_committee_key). Skip the lookup if either call fails.
 - Returns 1 when `out` holds the sum, else 0.
 - Takes the key sum of each committee of the attestation from its [`KeySum`](#type-keysum), making it with lantern_key_sum_make when it has status 0.
 - For each committee: takes its key sum less the keys of the absent members when that takes fewer additions, else adds the keys of the present members.
@@ -5928,7 +5931,7 @@ lantern_committee_find(entries, query, index) -> status
 
 ## Function `lantern_committee_key`
 
-The key of an epoch's shuffling in a CommitteeCache.
+Completes the shuffling key for an epoch in a CommitteeCache.
 
 ### Signature
 
@@ -5940,33 +5943,34 @@ lantern_committee_key(state, epoch, key) -> status
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState` |
-| `epoch` | input | u64 |
-| `key` | output | 96 bytes |
+| `state` | input | BeaconState prefix through the block roots |
+| `epoch` | input | pointer to the requested u64 epoch |
+| `key` | state | 96 bytes, beginning with the 32-byte attester seed |
 
 ### Returns
 
-- `LANTERN_OK`: `key` holds the key.
-- The statuses of lantern_get_seed.
+- `LANTERN_OK` on every valid call.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Supply 8-byte aligned, non-wrapping ranges. The state prefix occupies `184 + 32 * SLOTS_PER_HISTORICAL_ROOT` bytes. Keep the key separate from both inputs.
+- The three cache users call [lantern_get_seed](helpers.md#function-lantern_get_seed) with `DOMAIN_BEACON_ATTESTER` first. They use the future decision-root field to hold the domain type and the first 32 bytes of the key for the result. On failure they skip the cache lookup.
 
 ### Function does
 
-- Writes get_seed(state, epoch, DOMAIN_BEACON_ATTESTER), then the decision root, then the state's genesis_validators_root.
-- The decision root is the block root at the last slot of epoch `epoch` - 5, or at slot 0 for epochs below 5.
-- Writes zero bytes for the decision root when that slot is not before the state's slot, or is more than `SLOTS_PER_HISTORICAL_ROOT` slots before it.
+- Preserve the seed, write the decision root at byte 32 and copy the state's genesis validators root to byte 64.
+- Use slot zero for epochs below five. Otherwise use the last slot of epoch `epoch - 5`. Read the circular block root only for a slot before the state's slot and at most `SLOTS_PER_HISTORICAL_ROOT` slots behind it. Write a zero root otherwise.
+- Check the epoch against the state's slot before scaling. Compare the slot difference with the history length. These checks prevent a far-future epoch from wrapping into history and retain valid roots near the u64 limit. All inputs are public.
 
 ### Function never
 
-- Makes an OS call.
+- Calls another function or makes an OS call.
+- Writes outside the last 64 bytes of `key`.
 - Keeps a pointer after it returns.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
@@ -5974,6 +5978,12 @@ lantern_committee_key(state, epoch, key) -> status
 - Symbol: `lantern_committee_key`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `state`, `epoch`, `key`.
+
+### Reference
+
+- [ETHLIB circular access and key layout](../../lean/Reference/LanternReference/CommitteeKey.lean). The slot distance uses the natural-number window of [lantern_get_block_root_at_slot](helpers.md#function-lantern_get_block_root_at_slot).
+- [Boundary vectors](../../tests/generator/committee_key.py) and [linked seed and key calls](../../tests/runner/check_committee_key_linked.py).
+- `equal` covers the seeded key, the two root fields, status and unchanged bytes. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_committee_key/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_committee_key/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_committee_key/Statement.lean).
 
 ## Function `lantern_find_pubkey`
 

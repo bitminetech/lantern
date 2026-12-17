@@ -63,6 +63,7 @@ import LanternReference.CommitteeCacheInit
 import LanternReference.CommitteeCacheSize
 import LanternReference.CommitteeFind
 import LanternReference.CommitteeFraction
+import LanternReference.CommitteeKey
 import LanternReference.Common
 import LanternReference.CompressedLen
 import LanternReference.ComputeActivationExitEpoch
@@ -367,6 +368,7 @@ import LanternProofs.Baseline
 import LanternProofs.BlockScratchStores
 import LanternProofs.CheckpointIs
 import LanternProofs.CommitteeCacheInitWrites
+import LanternProofs.CommitteeKey
 import LanternProofs.DbInit
 import LanternProofs.DbLayout.Memory
 import LanternProofs.DbSize.Arithmetic

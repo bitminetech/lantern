@@ -82,50 +82,56 @@ SPEC_LEAF get_committee_indices
 SPEC_END get_committee_indices
 .endif
 
-/*
- * The key of epoch x1 of state x0 at x2 (CommitteeEntry_seed onward): get_seed with
- * DOMAIN_BEACON_ATTESTER, the decision root, the genesis validators root. x19 state, x20 epoch,
- * x21 key. Locals: L epoch, L+8 domain type.
- */
+/* Complete the seeded committee key with decision and genesis roots.
+ * Compare the epoch with the current slot before scaling it. Compare the
+ * age with the circular history length without adding to a slot. */
 LOCAL_FUNCTION lantern_committee_key
-    ENTER 16
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-    str     x20, [sp, #L]
-    mov     w9, #DOMAIN_BEACON_ATTESTER
-    str     w9, [sp, #(L + 8)]
-    mov     x0, x19
-    add     x1, sp, #L
-    add     x2, sp, #(L + 8)
-    mov     x3, x21
-    bl      lantern_get_seed
-    cbnz    x0, 7f
-    add     x9, x21, #32                    /* the decision root: the last slot of epoch E - 5 */
-    stp     xzr, xzr, [x9]
-    stp     xzr, xzr, [x9, #16]
-    mov     x10, #0
-    cmp     x20, #5
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x1]
+    ldr     x10, [x0, #BeaconState_slot]
+    cmp     x9, #5
     b.lo    1f
-    sub     x10, x20, #4
-    lsl     x10, x10, #LOG2_SLOTS_PER_EPOCH
-    sub     x10, x10, #1
-1:  LDQ     x11, x19, BeaconState_slot      /* get_block_root_at_slot: before the state's slot, in range */
-    cmp     x10, x11
-    b.hs    2f
-    MOVQ    x12, SLOTS_PER_HISTORICAL_ROOT
-    add     x12, x10, x12
-    cmp     x11, x12
-    b.hi    2f
-    and     x10, x10, #(SLOTS_PER_HISTORICAL_ROOT - 1)
-    ADDQ    x11, x19, BeaconState_block_roots
-    add     x11, x11, x10, lsl #5
-    COPY32  x9, x11
-2:  add     x9, x21, #64
-    ADDQ    x11, x19, BeaconState_genesis_validators_root
-    COPY32  x9, x11
-    mov     x0, #LANTERN_OK
-7:  LEAVE 16
+    sub     x9, x9, #4
+    lsr     x11, x10, #LOG2_SLOTS_PER_EPOCH
+    cmp     x11, x9
+    b.lo    3f
+    lsl     x9, x9, #LOG2_SLOTS_PER_EPOCH
+    sub     x9, x9, #1
+    b       2f
+1:  mov     x9, #0
+2:  cmp     x10, x9
+    b.ls    3f
+    sub     x10, x10, x9
+    mov     x11, #SLOTS_PER_HISTORICAL_ROOT
+    cmp     x11, x10
+    b.lo    3f
+    sub     x11, x11, #1
+    and     x9, x9, x11
+    lsl     x9, x9, #5
+    add     x9, x0, x9
+    ldr     x12, [x9, #BeaconState_block_roots]
+    ldr     x13, [x9, #(BeaconState_block_roots + 8)]
+    ldr     x14, [x9, #(BeaconState_block_roots + 16)]
+    ldr     x15, [x9, #(BeaconState_block_roots + 24)]
+    b       4f
+3:  mov     x12, #0
+    mov     x13, #0
+    mov     x14, #0
+    mov     x15, #0
+4:  ldr     x9, [x0, #BeaconState_genesis_validators_root]
+    ldr     x10, [x0, #(BeaconState_genesis_validators_root + 8)]
+    ldr     x11, [x0, #(BeaconState_genesis_validators_root + 16)]
+    ldr     x16, [x0, #(BeaconState_genesis_validators_root + 24)]
+    str     x12, [x2, #32]
+    str     x13, [x2, #40]
+    str     x14, [x2, #48]
+    str     x15, [x2, #56]
+    str     x9, [x2, #64]
+    str     x10, [x2, #72]
+    str     x11, [x2, #80]
+    str     x16, [x2, #88]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_committee_key
 
 /* Return the first row index matching valid, epoch and all three roots.
@@ -347,7 +353,16 @@ SPEC_FUNCTION get_committee_count_per_slot
     NEED_SCRATCH x21, x19, 1, 9f
     cbz     x24, 1f
     mov     x0, x19                         /* an entry of the cache: its count */
-    ldr     x1, [x20]
+    mov     x1, x20
+    add     x2, sp, #L
+    mov     w9, #DOMAIN_BEACON_ATTESTER
+    str     w9, [x2, #32]
+    mov     x3, x2
+    add     x2, x2, #32
+    bl      lantern_get_seed
+    cbnz    x0, 1f
+    mov     x0, x19
+    mov     x1, x20
     add     x2, sp, #L
     bl      lantern_committee_key
     cbnz    x0, 1f
@@ -464,7 +479,16 @@ SPEC_FUNCTION get_beacon_committee
     cbnz    x0, 7f
     cbz     x27, 20f
     mov     x0, x19                         /* the cache's entry of the epoch */
-    ldr     x1, [sp, #L]
+    add     x1, sp, #L
+    add     x2, sp, #(L + 72)
+    mov     w9, #DOMAIN_BEACON_ATTESTER
+    str     w9, [x2, #32]
+    mov     x3, x2
+    add     x2, x2, #32
+    bl      lantern_get_seed
+    cbnz    x0, 20f
+    mov     x0, x19
+    add     x1, sp, #L
     add     x2, sp, #(L + 72)
     bl      lantern_committee_key
     cbnz    x0, 20f
@@ -1276,7 +1300,16 @@ LOCAL_FUNCTION lantern_attestation_key_sum
     lsr     x9, x9, #LOG2_SLOTS_PER_EPOCH
     str     x9, [sp, #AKS_L]
     mov     x0, x19                         /* the entry of the epoch */
-    mov     x1, x9
+    add     x1, sp, #AKS_L
+    add     x2, sp, #(AKS_L + 112)
+    mov     w9, #DOMAIN_BEACON_ATTESTER
+    str     w9, [x2, #32]
+    mov     x3, x2
+    add     x2, x2, #32
+    bl      lantern_get_seed
+    cbnz    x0, 90f
+    mov     x0, x19
+    add     x1, sp, #AKS_L
     add     x2, sp, #(AKS_L + 112)
     bl      lantern_committee_key
     cbnz    x0, 90f

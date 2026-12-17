@@ -81,50 +81,57 @@ SPEC_LEAF get_committee_indices
 SPEC_END get_committee_indices
 .endif
 
-/*
- * The key of epoch rsi of state rdi at rdx (CommitteeEntry_seed onward): get_seed with
- * DOMAIN_BEACON_ATTESTER, the decision root, the genesis validators root. rbx state, rbp epoch,
- * r12 key. Locals: L epoch, L+8 domain type.
- */
+/* Complete the seeded committee key with decision and genesis roots.
+ * Compare the epoch with the current slot before scaling it. Compare the
+ * age with the circular history length without adding to a slot. */
 LOCAL_FUNCTION lantern_committee_key
-    ENTER 16
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    mov     %rbp, L(%rsp)
-    movl    $DOMAIN_BEACON_ATTESTER, (L + 8)(%rsp)
-    mov     %rbx, %rdi
-    lea     L(%rsp), %rsi
-    lea     (L + 8)(%rsp), %rdx
-    mov     %r12, %rcx
-    call    lantern_get_seed
-    test    %rax, %rax
-    jnz     7f
-    pxor    %xmm0, %xmm0                    # the decision root: the last slot of epoch E - 5
-    movdqu  %xmm0, 32(%r12)
-    movdqu  %xmm0, 48(%r12)
-    xor     %eax, %eax
-    cmp     $5, %rbp
+    UNWIND_END_PROLOGUE
+    mov     (%rsi), %rax
+    mov     BeaconState_slot(%rdi), %rcx
+    cmp     $5, %rax
     jb      1f
-    lea     -4(%rbp), %rax
+    sub     $4, %rax
+    mov     %rcx, %rsi
+    shr     $LOG2_SLOTS_PER_EPOCH, %rsi
+    cmp     %rax, %rsi
+    jb      3f
     shl     $LOG2_SLOTS_PER_EPOCH, %rax
-    dec     %rax
-1:  mov     BeaconState_slot(%rbx), %rcx    # get_block_root_at_slot: before the state's slot, in range
-    cmp     %rcx, %rax
-    jae     2f
-    lea     SLOTS_PER_HISTORICAL_ROOT(%rax), %rdx
-    cmp     %rdx, %rcx
-    ja      2f
-    and     $(SLOTS_PER_HISTORICAL_ROOT - 1), %eax
+    sub     $1, %rax
+    jmp     2f
+1:  xor     %eax, %eax
+2:  cmp     %rax, %rcx
+    jbe     3f
+    sub     %rax, %rcx
+    mov     $SLOTS_PER_HISTORICAL_ROOT, %esi
+    cmp     %rcx, %rsi
+    jb      3f
+    sub     $1, %rsi
+    and     %rsi, %rax
     shl     $5, %rax
-    lea     BeaconState_block_roots(%rbx,%rax), %rsi
-    lea     32(%r12), %rdi
-    COPY32  %rdi, %rsi
-2:  lea     BeaconState_genesis_validators_root(%rbx), %rsi
-    lea     64(%r12), %rdi
-    COPY32  %rdi, %rsi
+    add     %rdi, %rax
+    mov     BeaconState_block_roots(%rax), %r8
+    mov     (BeaconState_block_roots + 8)(%rax), %r9
+    mov     (BeaconState_block_roots + 16)(%rax), %r10
+    mov     (BeaconState_block_roots + 24)(%rax), %r11
+    jmp     4f
+3:  xor     %r8d, %r8d
+    xor     %r9d, %r9d
+    xor     %r10d, %r10d
+    xor     %r11d, %r11d
+4:  mov     BeaconState_genesis_validators_root(%rdi), %rax
+    mov     (BeaconState_genesis_validators_root + 8)(%rdi), %rcx
+    mov     (BeaconState_genesis_validators_root + 16)(%rdi), %rsi
+    mov     (BeaconState_genesis_validators_root + 24)(%rdi), %rdi
+    mov     %r8, 32(%rdx)
+    mov     %r9, 40(%rdx)
+    mov     %r10, 48(%rdx)
+    mov     %r11, 56(%rdx)
+    mov     %rax, 64(%rdx)
+    mov     %rcx, 72(%rdx)
+    mov     %rsi, 80(%rdx)
+    mov     %rdi, 88(%rdx)
     xor     %eax, %eax
-7:  LEAVE 16
+    ret
 END_FUNCTION lantern_committee_key
 
 /* Return the first row index matching valid, epoch and all three roots.
@@ -318,7 +325,16 @@ SPEC_FUNCTION get_committee_count_per_slot
     test    %r15, %r15
     jz      1f
     mov     %rbx, %rdi                      # an entry of the cache: its count
-    mov     (%rbp), %rsi
+    mov     %rbp, %rsi
+    lea     L(%rsp), %rdx
+    movl    $DOMAIN_BEACON_ATTESTER, 32(%rdx)
+    mov     %rdx, %rcx
+    add     $32, %rdx
+    call    lantern_get_seed
+    test    %rax, %rax
+    jnz     1f
+    mov     %rbx, %rdi
+    mov     %rbp, %rsi
     lea     L(%rsp), %rdx
     call    lantern_committee_key
     test    %rax, %rax
@@ -449,7 +465,16 @@ SPEC_FUNCTION get_beacon_committee
     cmpq    $0, S9(%rsp)
     je      20f
     mov     %rbx, %rdi                      # the cache's entry of the epoch
-    mov     L(%rsp), %rsi
+    lea     L(%rsp), %rsi
+    lea     (L + 72)(%rsp), %rdx
+    movl    $DOMAIN_BEACON_ATTESTER, 32(%rdx)
+    mov     %rdx, %rcx
+    add     $32, %rdx
+    call    lantern_get_seed
+    test    %rax, %rax
+    jnz     20f
+    mov     %rbx, %rdi
+    lea     L(%rsp), %rsi
     lea     (L + 72)(%rsp), %rdx
     call    lantern_committee_key
     test    %rax, %rax
@@ -1275,7 +1300,16 @@ LOCAL_FUNCTION lantern_attestation_key_sum
     shr     $LOG2_SLOTS_PER_EPOCH, %rax
     mov     %rax, L(%rsp)
     mov     %rbx, %rdi                      # the entry of the epoch
-    mov     %rax, %rsi
+    lea     L(%rsp), %rsi
+    lea     (L + 144)(%rsp), %rdx
+    movl    $DOMAIN_BEACON_ATTESTER, 32(%rdx)
+    mov     %rdx, %rcx
+    add     $32, %rdx
+    call    lantern_get_seed
+    test    %rax, %rax
+    jnz     90f
+    mov     %rbx, %rdi
+    lea     L(%rsp), %rsi
     lea     (L + 144)(%rsp), %rdx
     call    lantern_committee_key
     test    %rax, %rax
