@@ -8283,41 +8283,27 @@ LOCAL_FUNCTION lantern_node_max_payloads
     ret
 END_FUNCTION lantern_node_max_payloads
 
-/*
- * rax = 1 when a stream waits for room for its SERVE work, else 0: a SERVE work of the next
- * block of each stream in NODE_STREAM_SERVE, while the actions have room for it and 4096 bytes.
- * r12 a stream, r13 the streams left.
- */
+/* Find a stream in SERVE whose next request ID fits in its row. */
 LOCAL_FUNCTION lantern_node_serve
-    ENTER 0
-    PART    %r12, %r13, %rbx, Node_streams
-1:  test    %r13, %r13
-    jz      8f
-    cmpq    $NODE_STREAM_SERVE, NodeStream_state(%r12)
-    jne     2f
-    mov     (%r15), %rax
-    sub     8(%r15), %rax
-    sub     16(%r15), %rax
-    cmp     $(NODE_ACT_WORK_SIZE + 4096), %rax
-    jb      9f
-    movq    $NODE_STREAM_SERVING, NodeStream_state(%r12)
-    mov     NodeStream_next(%r12), %rax
-    mov     NodeStream_request(%r12,%rax,8), %rcx
-    mov     $NODE_WORK_SERVE, %edi
-    xor     %esi, %esi
-    xor     %edx, %edx
-    mov     NodeStream_handle(%r12), %r8
-    mov     NodeStream_method(%r12), %r9    # arg: the version + 256 * the method
-    shl     $8, %r9
-    add     NodeStream_version(%r12), %r9
-    call    lantern_node_work
-2:  add     Node_stream_bytes(%rbx), %r12
-    dec     %r13
+    UNWIND_END_PROLOGUE
+    xor     %eax, %eax
+1:  cmp     8(%rsi), %rax
+    jae     2f
+    mov     (%rsi), %rcx
+    cmp     8(%rdi), %rcx
+    mov     $0, %ecx
+    setb    %cl
+    mov     (%rdi), %r8
+    xor     $NODE_STREAM_SERVE, %r8
+    or      %r8, %rcx
+    je      3f
+    add     16(%rsi), %rdi
+    add     $(1), %rax
     jmp     1b
-8:  xor     %eax, %eax
-    LEAVE 0
-9:  mov     $1, %eax
-    LEAVE 0
+2:  mov     $-1, %rax
+3:  mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_serve
 
 /* ------------------------------------------------------------ gossip */
@@ -13372,7 +13358,64 @@ FUNCTION lantern_node_step
     cmpq    $0, (L + 16)(%rsp)              # the next block of each stream that serves, then libp2p again
     je      40f
     call    lantern_node_subscribe
+    /* Queue one request per ready stream while work records fit. */
+    mov     Node_stream_bytes(%rbx), %rax
+    mov     %rax, (L + 256)(%rsp)
+    sub     $(NodeStream_request + 8), %rax
+    jb      779f
+    shr     $3, %rax
+    mov     %rax, (L + 240)(%rsp)
+    mov     Node_streams(%rbx), %rdi
+    add     %rbx, %rdi
+    mov     (Node_streams + 8)(%rbx), %rax
+    mov     %rax, (L + 248)(%rsp)
+775:
+    cmpq    $0, (L + 248)(%rsp)
+    je      779f
+    mov     %rdi, (L + 272)(%rsp)
+    add     $NodeStream_state, %rdi
+    lea     (L + 240)(%rsp), %rsi
+    lea     (L + 264)(%rsp), %rdx
     call    lantern_node_serve
+    test    %rax, %rax
+    jnz     778f
+    mov     (L + 264)(%rsp), %rax
+    cmp     $-1, %rax
+    je      779f
+    sub     %rax, (L + 248)(%rsp)
+    decq    (L + 248)(%rsp)
+    imul    (L + 256)(%rsp), %rax
+    add     %rax, (L + 272)(%rsp)
+    mov     $NODE_ACT_WORK_SIZE, %edi
+    call    lantern_node_room
+    test    %rax, %rax
+    jz      778f
+    mov     (L + 272)(%rsp), %rax
+    mov     $NODE_WORK_SERVE, %edi
+    xor     %esi, %esi
+    xor     %edx, %edx
+    mov     (NodeStream_list + 16)(%rax), %r9
+    shr     $3, %r9
+    mov     NodeStream_next(%rax), %rcx
+    cmp     %r9, %rcx
+    jae     776f
+    mov     NodeStream_request(%rax,%rcx,8), %rcx
+    mov     NodeStream_handle(%rax), %r8
+    mov     NodeStream_method(%rax), %r9
+    shl     $8, %r9
+    add     NodeStream_version(%rax), %r9
+    call    lantern_node_work
+    mov     (L + 272)(%rsp), %rdi
+    movq    $NODE_STREAM_SERVING, NodeStream_state(%rdi)
+776: mov    (L + 272)(%rsp), %rdi
+    add     (L + 256)(%rsp), %rdi
+    jmp     775b
+778:
+    mov     $1, %eax
+    jmp     780f
+779:
+    xor     %eax, %eax
+780:
     mov     %rax, (L + 112)(%rsp)
     /* Queue due votes while work records fit. */
     mov     %rbp, %rdi

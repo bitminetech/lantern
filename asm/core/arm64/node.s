@@ -8170,46 +8170,31 @@ LOCAL_FUNCTION lantern_node_max_payloads
     ret
 END_FUNCTION lantern_node_max_payloads
 
-/*
- * x0 = 1 when a stream waits for room for its SERVE work, else 0: a SERVE work of the next
- * block of each stream in NODE_STREAM_SERVE, while the actions have room for it and 4096 bytes.
- * x21 a stream, x22 the streams left, x25 the stream bytes.
- */
+/* Find a stream in SERVE whose next request ID fits in its row. */
 LOCAL_FUNCTION lantern_node_serve
-    ENTER 0
-    PART    x21, x22, x19, Node_streams
-    ldr     x25, [x19, #Node_stream_bytes]
-1:  cbz     x22, 8f
-    ldr     x9, [x21, #NodeStream_state]
-    cmp     x9, #NODE_STREAM_SERVE
-    b.ne    2f
-    ldp     x9, x10, [x24, #8]
-    ldr     x11, [x24]
-    sub     x11, x11, x9
-    sub     x11, x11, x10
-    mov     x12, #(NODE_ACT_WORK_SIZE + 4096)
-    cmp     x11, x12
-    b.lo    9f
-    mov     x9, #NODE_STREAM_SERVING
-    str     x9, [x21, #NodeStream_state]
-    ldr     x9, [x21, #NodeStream_next]
-    add     x10, x21, #NodeStream_request
-    ldr     x3, [x10, x9, lsl #3]
-    mov     x0, #NODE_WORK_SERVE
-    mov     x1, #0
-    mov     x2, #0
-    ldr     x4, [x21, #NodeStream_handle]
-    ldr     x5, [x21, #NodeStream_version]  /* arg: the version + 256 * the method */
-    ldr     x9, [x21, #NodeStream_method]
-    add     x5, x5, x9, lsl #8
-    bl      lantern_node_work
-2:  add     x21, x21, x25
-    sub     x22, x22, #1
+    UNWIND_END_PROLOGUE
+    mov     x9, #0
+1:  ldr     x10, [x1, #8]
+    cmp     x9, x10
+    b.hs    2f
+    ldr     x10, [x0, #8]
+    ldr     x11, [x1]
+    cmp     x11, x10
+    cset    x10, lo
+    ldr     x11, [x0]
+    mov     x12, #NODE_STREAM_SERVE
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    cmp     x10, xzr
+    b.eq    3f
+    ldr     x10, [x1, #16]
+    add     x0, x0, x10
+    add     x9, x9, #1
     b       1b
-8:  mov     x0, #0
-    LEAVE 0
-9:  mov     x0, #1
-    LEAVE 0
+2:  mov     x9, #-1
+3:  str     x9, [x2]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_serve
 
 /* ------------------------------------------------------------ gossip */
@@ -13209,7 +13194,67 @@ FUNCTION lantern_node_step
     ldr     x9, [sp, #(L + 16)]             /* the next block of each stream that serves, then libp2p again */
     cbz     x9, 40f
     bl      lantern_node_subscribe
+    /* Queue one request per ready stream while work records fit. */
+    ldr     x9, [x19, #Node_stream_bytes]
+    str     x9, [sp, #(L + 224)]
+    subs    x9, x9, #(NodeStream_request + 8)
+    b.lo    779f
+    lsr     x9, x9, #3
+    str     x9, [sp, #(L + 208)]
+    ldp     x9, x10, [x19, #Node_streams]
+    add     x0, x19, x9
+    str     x10, [sp, #(L + 216)]
+775:
+    ldr     x10, [sp, #(L + 216)]
+    cbz     x10, 779f
+    str     x0, [sp, #(L + 240)]
+    add     x0, x0, #NodeStream_state
+    add     x1, sp, #(L + 208)
+    add     x2, sp, #(L + 232)
     bl      lantern_node_serve
+    cbnz    x0, 778f
+    ldr     x9, [sp, #(L + 232)]
+    cmn     x9, #1
+    b.eq    779f
+    ldr     x10, [sp, #(L + 216)]
+    sub     x10, x10, x9
+    sub     x10, x10, #1
+    str     x10, [sp, #(L + 216)]
+    ldr     x10, [sp, #(L + 240)]
+    ldr     x11, [sp, #(L + 224)]
+    madd    x10, x9, x11, x10
+    str     x10, [sp, #(L + 240)]
+    mov     x0, #NODE_ACT_WORK_SIZE
+    bl      lantern_node_room
+    cbz     x0, 778f
+    ldr     x9, [sp, #(L + 240)]
+    mov     x0, #NODE_WORK_SERVE
+    mov     x1, #0
+    mov     x2, #0
+    ldr     x10, [x9, #(NodeStream_list + 16)]
+    ldr     x11, [x9, #NodeStream_next]
+    cmp     x11, x10, lsr #3
+    b.hs    776f
+    add     x10, x9, x11, lsl #3
+    ldr     x3, [x10, #NodeStream_request]
+    ldr     x4, [x9, #NodeStream_handle]
+    ldr     x10, [x9, #NodeStream_method]
+    ldr     x5, [x9, #NodeStream_version]
+    add     x5, x5, x10, lsl #8
+    bl      lantern_node_work
+    ldr     x0, [sp, #(L + 240)]
+    mov     x9, #NODE_STREAM_SERVING
+    str     x9, [x0, #NodeStream_state]
+776: ldr    x0, [sp, #(L + 240)]
+    ldr     x9, [sp, #(L + 224)]
+    add     x0, x0, x9
+    b       775b
+778:
+    mov     x0, #1
+    b       780f
+779:
+    mov     x0, #0
+780:
     str     x0, [sp, #(L + 112)]
     /* Queue due votes while work records fit. */
     mov     x0, x20

@@ -8418,48 +8418,39 @@ LOCAL_FUNCTION lantern_node_max_payloads
     ret
 END_FUNCTION lantern_node_max_payloads
 
-/*
- * a0 = 1 when a stream waits for room for its SERVE work, else 0: a SERVE work of the next
- * block of each stream in NODE_STREAM_SERVE, while the actions have room for it and 4096 bytes.
- * s3 a stream, s4 the streams left.
- */
+/* Find a stream in SERVE whose next request ID fits in its row. */
 LOCAL_FUNCTION lantern_node_serve
-    ENTER 0
-    PART    s3, s4, s1, Node_streams
-1:  beqz    s4, 8f
-    ld      t0, NodeStream_state(s3)
-    li      t1, NODE_STREAM_SERVE
-    bne     t0, t1, 2f
-    ld      t0, 0(s6)
-    ld      t1, 8(s6)
-    ld      t2, 16(s6)
-    sub     t0, t0, t1
-    sub     t0, t0, t2
-    li      t1, NODE_ACT_WORK_SIZE + 4096
-    bltu    t0, t1, 9f
-    li      t0, NODE_STREAM_SERVING
-    sd      t0, NodeStream_state(s3)
-    ld      t0, NodeStream_next(s3)
-    slli    t0, t0, 3
-    add     t0, t0, s3
-    ld      a3, NodeStream_request(t0)
-    li      a0, NODE_WORK_SERVE
-    li      a1, 0
-    li      a2, 0
-    ld      a4, NodeStream_handle(s3)
-    ld      a5, NodeStream_method(s3)       # arg: the version + 256 * the method
-    slli    a5, a5, 8
-    ld      t0, NodeStream_version(s3)
-    add     a5, a5, t0
-    call    lantern_node_work
-2:  ld      t0, Node_stream_bytes(s1)
-    add     s3, s3, t0
-    addi    s4, s4, -1
-    j       1b
-8:  li      a0, 0
-    LEAVE 0
-9:  li      a0, 1
-    LEAVE 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    li      t0, 0
+1:  ld      t1, 8(a1)
+    bltu    t0, t1, 2f
+    li      t0, -1
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+2:  ld      t1, 8(a0)
+    ld      t2, 0(a1)
+    sltu    t1, t2, t1
+    ld      t2, 0(a0)
+    xori    t2, t2, NODE_STREAM_SERVE
+    or      t1, t1, t2
+    bne     t1, zero, 3f
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+3:  ld      t1, 16(a1)
+    add     a0, a0, t1
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_node_serve
 
 /* ------------------------------------------------------------ gossip */
@@ -13611,7 +13602,72 @@ FUNCTION lantern_node_step
     ld      t0, (L + 16)(sp)                # the next block of each stream that serves, then libp2p again
     beqz    t0, 40f
     call    lantern_node_subscribe
+    /* Queue one request per ready stream while work records fit. */
+    ld      t0, Node_stream_bytes(s1)
+    sd      t0, (L + 240)(sp)
+    li      t1, (NodeStream_request + 8)
+    bltu    t0, t1, 779f
+    sub     t0, t0, t1
+    srli    t0, t0, 3
+    sd      t0, (L + 224)(sp)
+    ld      t0, Node_streams(s1)
+    ld      t1, (Node_streams + 8)(s1)
+    add     a0, s1, t0
+    sd      t1, (L + 232)(sp)
+775:
+    ld      t1, (L + 232)(sp)
+    beqz    t1, 779f
+    sd      a0, (L + 256)(sp)
+    addi    a0, a0, NodeStream_state
+    addi    a1, sp, (L + 224)
+    addi    a2, sp, (L + 248)
     call    lantern_node_serve
+    bnez    a0, 778f
+    ld      t0, (L + 248)(sp)
+    li      t1, -1
+    beq     t0, t1, 779f
+    ld      t1, (L + 232)(sp)
+    sub     t1, t1, t0
+    addi    t1, t1, -1
+    sd      t1, (L + 232)(sp)
+    ld      t1, (L + 256)(sp)
+    ld      t2, (L + 240)(sp)
+    mul     t0, t0, t2
+    add     t1, t1, t0
+    sd      t1, (L + 256)(sp)
+    li      a0, NODE_ACT_WORK_SIZE
+    call    lantern_node_room
+    beqz    a0, 778f
+    ld      t0, (L + 256)(sp)
+    li      a0, NODE_WORK_SERVE
+    li      a1, 0
+    li      a2, 0
+    ld      t1, (NodeStream_list + 16)(t0)
+    srli    t1, t1, 3
+    ld      t2, NodeStream_next(t0)
+    bgeu    t2, t1, 776f
+    slli    t2, t2, 3
+    add     t2, t0, t2
+    ld      a3, NodeStream_request(t2)
+    ld      a4, NodeStream_handle(t0)
+    ld      t1, NodeStream_method(t0)
+    slli    t1, t1, 8
+    ld      a5, NodeStream_version(t0)
+    add     a5, a5, t1
+    call    lantern_node_work
+    ld      a0, (L + 256)(sp)
+    li      t0, NODE_STREAM_SERVING
+    sd      t0, NodeStream_state(a0)
+776: ld     a0, (L + 256)(sp)
+    ld      t0, (L + 240)(sp)
+    add     a0, a0, t0
+    j       775b
+778:
+    li      a0, 1
+    j       780f
+779:
+    li      a0, 0
+780:
     sd      a0, (L + 112)(sp)
     /* Queue due votes while work records fit. */
     mv      a0, s2

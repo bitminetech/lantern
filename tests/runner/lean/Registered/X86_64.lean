@@ -510,6 +510,8 @@ import Registered.X86_64.lantern_node_vote_due.Statement
 import Registered.X86_64.lantern_node_vote_due.Axioms
 import Registered.X86_64.lantern_node_serve_slot.Statement
 import Registered.X86_64.lantern_node_serve_slot.Axioms
+import Registered.X86_64.lantern_node_serve.Statement
+import Registered.X86_64.lantern_node_serve.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

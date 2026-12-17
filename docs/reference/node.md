@@ -228,7 +228,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_run_vote`](#function-lantern_node_run_vote): the BLOCK_ATTESTATION or BLOCK_SLASHING work of lantern_node_run.
 - [`lantern_node_sampled`](#function-lantern_node_sampled): whether the node samples a column.
 - [`lantern_node_seg_end`](#function-lantern_node_seg_end): the end of a block segment.
-- [`lantern_node_serve`](#function-lantern_node_serve): queues the SERVE works of the streams that serve.
+- [`lantern_node_serve`](#function-lantern_node_serve): finds the first ready stream with a cursor inside the bound.
 - [`lantern_node_serve_slot`](#function-lantern_node_serve_slot): the first slot a node must serve blocks of.
 - [`lantern_node_serving`](#function-lantern_node_serving): whether a stream that serves still lists a BufferId.
 - [`lantern_node_shed`](#function-lantern_node_shed): frees the post-states the node can rebuild.
@@ -892,6 +892,8 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 - Calls `libp2p_step` with the node's libp2p state: first with the libp2p events of the `NODE_EV_P2P` events and the events the node queued, then with the events the node queued in that step, up to `NODE_P2P_ROUNDS` times.
 - libp2p's actions go out in a `NODE_ACT_P2P_LIST` action. The shell does its shell requests in order; the node took its application notices.
 - Calls the functions of the fork of the block, the attestation, the state or the store's slot it works on: the fork of a slot is the last fork whose epoch in the node's config is at most the slot's epoch.
+- After subscribing, skip serving when the stream stride is below 96 bytes. Pass the maximum cursor for that stride to [lantern_node_serve](#function-lantern_node_serve) with each remaining stream suffix. Stop on failure or a missing index.
+- For each match, check room for a work action with 4096 bytes left in reserve. If full, report pending work. Check the cursor against the list length in words before reading the next ID. For a valid cursor, enqueue SERVE with the ID, stream handle and encoded method and version, then mark the stream `NODE_STREAM_SERVING`. Resume one row after the match.
 - After serving requests, read the store slot with [lantern_node_store_slot](#function-lantern_node_store_slot). Skip voting on failure or slot zero. Use the preceding slot as the inclusive limit for [lantern_node_vote_due](#function-lantern_node_vote_due). Check status and stop on a missing index.
 - For each match, check action space with [lantern_node_room](#function-lantern_node_room). If full, report pending work. Otherwise queue a GOSSIP_VOTE with the data ID and message handle via [lantern_node_work](#function-lantern_node_work), mark the row `NODE_MESSAGE_VOTING` and continue at the next row.
 
@@ -11615,34 +11617,56 @@ lantern_node_seg_end(query, current, backfill, end) -> status
 
 ## Function `lantern_node_serve`
 
-Queues the SERVE works of the streams that serve.
+Find the first stream ready to serve whose next request ID fits in its row.
 
 ### Signature
 
 ```
-lantern_node_serve() -> flag
+lantern_node_serve(table, query, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `table` | input | pointer to the first row's `state` |
+| `query` | input | pointer to three u64 words for the inclusive cursor limit, count and byte stride |
+| `out` | output | pointer to a u64 index relative to the suffix |
+
+### Returns
+
+- `LANTERN_OK` on every admitted call, including a search with no match.
+
+### Caller must
+
+- Supply 8-byte aligned, nonwrapping extents. Keep the 24-byte query and table readable and stable. Hold the 8-byte output exclusively, separate from both inputs, code and the return address. All data is public.
+- Obtain the count and stride from the owner of the table before writing the query. For a nonempty table the stride is a multiple of eight of at least 16 bytes and the extent from the first state is at least `(count - 1) * stride + 16` bytes. For an empty table supply a zero extent and an aligned stride.
+- For serving, use the stream owner's stride, at least 96 bytes. Supply the first state field and use `(stride - 96) / 8` rounded down as the limit. Check status before consuming the index.
 
 ### Function does
 
-- A SERVE work of the next block of each stream in `NODE_STREAM_SERVE`, while the actions have room for it and 4096 bytes.
-- Returns 1 when a stream waits for room, else 0.
+- Search in increasing index order. Select a stream if its state is `NODE_STREAM_SERVE` (3) and its `next` index at offset 8 is at most the limit. Write the first matching relative index, or 2^64 - 1 if none match.
 
 ### Function never
 
-- Makes an OS call.
+- Reads an empty table or prior output, retains pointers, queues work, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most `13 * count + 7` instructions on x86-64, `17 * count + 8` on ARM64 and `13 * count + 7` on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_serve`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [ETHLIB byte decoding, stream search and cursor bound](../../lean/Reference/LanternReference/NodeServe.lean), [guarded vectors](../../tests/generator/node_serve.py) and [linked stream and enqueue loop](../../tests/runner/check_node_serve_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_serve/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_serve/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_serve/Statement.lean).
 
 ## Function `lantern_node_serve_slot`
 
