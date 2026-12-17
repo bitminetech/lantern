@@ -168,6 +168,7 @@ import LanternModels.ARM64.lantern_kzg_commitment_to_versioned_hashImage
 import LanternModels.ARM64.lantern_max_compressed_lenImage
 import LanternModels.ARM64.lantern_max_message_sizeImage
 import LanternModels.ARM64.lantern_merkle_addImage
+import LanternModels.ARM64.lantern_merkle_zerosImage
 import LanternModels.ARM64.lantern_metrics_observeImage
 import LanternModels.ARM64.lantern_next_fork_epochImage
 import LanternModels.ARM64.lantern_node_aggregateImage
@@ -1057,6 +1058,7 @@ import LanternProofs.ARM64.lantern_merkle_add.Replay
 import LanternProofs.ARM64.lantern_merkle_add.Spec
 import LanternProofs.ARM64.lantern_merkle_add.Trace
 import LanternProofs.ARM64.lantern_merkle_add.Witness
+import LanternProofs.ARM64.lantern_merkle_zeros.Equal
 import LanternProofs.ARM64.lantern_metrics_observe.Equal
 import LanternProofs.ARM64.lantern_metrics_observe.Execution
 import LanternProofs.ARM64.lantern_metrics_observe.Finish

@@ -326,34 +326,64 @@ The zero hashes of the levels of a deposit tree.
 ### Signature
 
 ```
-lantern_merkle_zeros(zeros)
+lantern_merkle_zeros(table, zeros) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
+| `table` | input | first 40 zero roots in the read-only SSZ table |
 | `zeros` | output | `MERKLE_DEPTH` hashes of 32 bytes |
+
+### Caller must
+
+Both arguments point to disjoint 8-byte aligned regions of 1,280 bytes. The initializer supplies the linked zero-root table. The output need not be initialized.
 
 ### Function does
 
 - Writes the zero hash of each level 0 to `MERKLE_DEPTH` - 1.
 
+### Returns
+
+- `LANTERN_OK` after writing all 40 hashes in level order.
+
+### Effects
+
+- All data is public. Only the output may change.
+
 ### Function never
+
+- Reads the original output or calls another function.
 
 - Makes an OS call.
 - Keeps a pointer after it returns.
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_merkle_zeros`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `zeros`.
+- Argument order: `table`, `zeros`.
+
+
+### Reference
+
+The [contract](../../lean/Reference/LanternReference/MerkleZeros.lean) specifies each output byte using [ETHLIB zeroNode](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/DepositTree.lean) for levels 0 through 39. The [shared proof](../../lean/Proofs/LanternProofs/MerkleZeros.lean) reconstructs the hashes from the 160 word writes and proves that other memory is unchanged.
+
+### Proofs
+
+- Expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_merkle_zeros/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_merkle_zeros/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_merkle_zeros/Statement.lean) cover both Phase 0 presets.
+- The [linked checker](../../tests/runner/check_merkle_zeros_linked.py) verifies the body, the initializer's argument setup and continuation, and the relocated table address. It checks the read-only mapping and compares all 1,280 bytes against the SHA-256 recurrence starting with 32 zero bytes.
+- The [generator](../../tests/generator/merkle_zeros.py) computes the expected hashes. The [reference runner](../../tests/runner/merkle_zeros_reference.sh) checks them against ETHLIB. The [binary harness](../../tests/runner/merkle_zeros.c) checks status, register preservation, output bytes and guards.
+
+### Performance
+
+Reusing the SSZ table removes 39 SHA-256 calls. On Linux x86-64, mainnet Phase 0, the median time per call fell from 12,374.6 ns to 13.1 ns. Ten alternating pairs of 1,000 calls after a warm-up pair gave ranges of 12,324.9–12,535.3 ns and 12.8–13.4 ns, respectively, on logical CPU 12 of an AMD EPYC 4345P. These timings cover the warm-table workload on this processor.
 
 ## Test vectors
 

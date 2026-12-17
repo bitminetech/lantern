@@ -185,6 +185,7 @@ import LanternReference.MaxMessageSize
 import LanternReference.MergeTransitionBlock
 import LanternReference.MerkleAdd
 import LanternReference.MerkleAddEthLib
+import LanternReference.MerkleZeros
 import LanternReference.MetricsObserve
 import LanternReference.NextForkEpoch
 import LanternReference.NodeAggregate
@@ -355,6 +356,7 @@ import LanternProofs.GetCheckpointBlock
 import LanternProofs.GetPtc
 import LanternProofs.GetValidatorFromDeposit
 import LanternProofs.MergeTransitionBlock
+import LanternProofs.MerkleZeros
 import LanternProofs.MetricsObserve.Linked
 import LanternProofs.MetricsObserve.WitnessBytes
 import LanternProofs.NodeAggregateStores

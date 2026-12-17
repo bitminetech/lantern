@@ -110,31 +110,15 @@ LOCAL_FUNCTION lantern_merkle_root
     LEAVE 96
 END_FUNCTION lantern_merkle_root
 
-/* The zero hashes of levels 0 to MERKLE_DEPTH - 1 at rdi. rbx zeros, rbp level. Locals: L a pair (64). */
+/* Copy the first MERKLE_DEPTH roots of the read-only SSZ table to the genesis work area. */
 LOCAL_FUNCTION lantern_merkle_zeros
-    ENTER (64 + 16)
-    mov     %rdi, %rbx
-    mov     $32, %esi
-    ZERO_SPAN %rdi, %rsi, (L + 64)
-    mov     $1, %ebp
-1:  cmp     $MERKLE_DEPTH, %rbp
-    jae     2f
-    lea     -1(%rbp), %rax                  # zero_hashes[level] = hash(zero_hashes[level - 1] twice)
-    shl     $5, %rax
-    add     %rbx, %rax
-    lea     L(%rsp), %rcx
-    COPY32  %rcx, %rax
-    lea     (L + 32)(%rsp), %rcx
-    COPY32  %rcx, %rax
-    lea     L(%rsp), %rdi
-    ADDRESS %rsi, .Lsha256_length_64
-    mov     %rbp, %rdx
-    shl     $5, %rdx
-    add     %rbx, %rdx
-    call    lantern_sha256_short
-    inc     %rbp
-    jmp     1b
-2:  LEAVE (64 + 16)
+    UNWIND_END_PROLOGUE
+    mov     %rdi, %rax
+    mov     %rsi, %rdi
+    mov     %rax, %rsi
+    mov     $(ZEROS_BYTES / 8), %ecx
+    rep movsq
+    RETURN_OK
 END_FUNCTION lantern_merkle_zeros
 
 /* rcx = the bytes of an empty part of the genesis state with room rbp, for S7 deposits, rounded up to 8. */
@@ -277,7 +261,8 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
     STATE_PARTS GENESIS_WRITE_PART
     mov     S10(%rsp), %rdi                 # the deposit tree: no leaves
     movq    $0, (%rdi)
-    add     $TREE_BYTES, %rdi
+    lea     TREE_BYTES(%rdi), %rsi
+    ADDRESS %rdi, sr_zero_hashes
     call    lantern_merkle_zeros
     xor     %r15d, %r15d
 2:  cmp     S7(%rsp), %r15                  # for index, deposit in enumerate(deposits)

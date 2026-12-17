@@ -168,6 +168,7 @@ import LanternModels.RISCV64.lantern_kzg_commitment_to_versioned_hashImage
 import LanternModels.RISCV64.lantern_max_compressed_lenImage
 import LanternModels.RISCV64.lantern_max_message_sizeImage
 import LanternModels.RISCV64.lantern_merkle_addImage
+import LanternModels.RISCV64.lantern_merkle_zerosImage
 import LanternModels.RISCV64.lantern_metrics_observeImage
 import LanternModels.RISCV64.lantern_next_fork_epochImage
 import LanternModels.RISCV64.lantern_node_aggregateImage
@@ -1504,6 +1505,9 @@ import LanternProofs.RISCV64.lantern_merkle_add.ScalarSteps
 import LanternProofs.RISCV64.lantern_merkle_add.Setup
 import LanternProofs.RISCV64.lantern_merkle_add.Trace
 import LanternProofs.RISCV64.lantern_merkle_add.Witness
+import LanternProofs.RISCV64.lantern_merkle_zeros.Equal
+import LanternProofs.RISCV64.lantern_merkle_zeros.Program
+import LanternProofs.RISCV64.lantern_merkle_zeros.Replay
 import LanternProofs.RISCV64.lantern_metrics_observe.Decode
 import LanternProofs.RISCV64.lantern_metrics_observe.Equal
 import LanternProofs.RISCV64.lantern_metrics_observe.Execution
