@@ -1646,7 +1646,10 @@ lantern_is_in_inactivity_leak(state, out) -> status
 
 ## Function `lantern_get_eligible_validator_indices`
 
-The validators active in the previous epoch, or slashed and not yet withdrawable after it, ascending.
+Return indices in ascending order. A validator qualifies if active in the previous epoch or
+if slashed with a withdrawable epoch strictly greater than the previous epoch plus one.
+At genesis, the previous epoch is zero. The scan keeps both cursors in registers and checks
+capacity for the entire registry before writing the first index.
 
 ### Signature
 
@@ -1669,6 +1672,16 @@ lantern_get_eligible_validator_indices(state, out) -> status
 ### Caller must
 
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Pass separate eight-byte aligned buffers. Initialize the size word of `out` to its accessible capacity in bytes, at least eight.
+
+### Function does
+
+- For a registry of length `n`, require at least `24 + 8*n` bytes in `out`. If the capacity is smaller, return before writing anything.
+- On success preserve the size, set the offset to 24, set the count to the number of eligible validators, and write their 64-bit indices starting at that offset. Leave unused capacity untouched.
+
+### Effects
+
+The slot, registry and output capacity are public. The state is read-only. There are no callees.
 
 ### Function never
 
@@ -1677,7 +1690,7 @@ lantern_get_eligible_validator_indices(state, out) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
@@ -1685,6 +1698,29 @@ lantern_get_eligible_validator_indices(state, out) -> status
 - Symbol: `lantern_<fork>_get_eligible_validator_indices` in the object of every fork, with `_` before it on macOS; `lantern_get_eligible_validator_indices` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
+
+### Reference
+
+The [contract](../../lean/Reference/LanternReference/GetEligibleValidatorIndices.lean) and [shared proof](../../lean/Proofs/LanternProofs/GetEligibleValidatorIndices.lean) relate the stored list to [ETHLIB getEligibleValidatorIndices](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/EpochRewards.lean) for any state with the input slot and registry.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_get_eligible_validator_indices/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_get_eligible_validator_indices/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_get_eligible_validator_indices/Statement.lean) cover both presets from Phase 0 through Gloas.
+- The [linked checker](../../tests/runner/check_get_eligible_validator_indices_linked.py) verifies the bytes, call destinations, argument registers and status checks in the inactivity penalty and attestation component or flag index paths.
+- The [generator](../../tests/generator/get_eligible_validator_indices.py) supplies 2,048 cases to the [ETHLIB runner](../../tests/runner/get_eligible_validator_indices_reference.sh) and [binary harness](../../tests/runner/get_eligible_validator_indices.c).
+
+### Performance
+
+Ten alternating pairs after warmup on AMD EPYC 4345P core 12, Linux x86-64 mainnet Gloas, measured nanoseconds per call with `CLOCK_MONOTONIC_RAW`. The mixed workload exits every second validator at the previous epoch and marks every third validator slashed with a later withdrawal epoch. Each sample checks status and the ordered result.
+
+| Registry | Calls per sample | Previous median (range) | Leaf median (range) |
+|---|---|---|---|
+| Empty | 2,000,000 | 3.248 (3.236–3.269) | 0.766 (0.759–0.929) |
+| 16 active | 100,000 | 21.680 (21.447–21.830) | 7.471 (7.343–7.704) |
+| 1,024 active | 1,600 | 1,194.787 (1,187.261–1,200.523) | 420.058 (415.729–423.111) |
+| 1,024 mixed | 1,600 | 1,288.039 (1,281.531–1,295.588) | 499.056 (472.178–501.927) |
+
+Keeping the epoch and cursors in registers removes the previous 112-byte frame and the per-validator call. These timings apply to this CPU and workload.
 
 ## Function `lantern_get_unslashed_participating_indices`
 

@@ -523,6 +523,9 @@
 
 /* ------------------------------------------------------------ Lists of u64 (docs/reference/helpers.md, Type IndexList) */
 
+/* lantern_get_eligible_validator_indices(state, out), L1 on every fork.
+ * docs/reference/helpers.md#function-lantern_get_eligible_validator_indices
+ */
 .set LIST_SIZE, 0          /* total buffer size */
 .set LIST_OFFSET, 8        /* where the entries start: 24 */
 .set LIST_COUNT, 16        /* number of entries */

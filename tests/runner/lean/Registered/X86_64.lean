@@ -438,6 +438,8 @@ import Registered.X86_64.lantern_node_stream_list.Statement
 import Registered.X86_64.lantern_node_stream_list.Axioms
 import Registered.X86_64.lantern_node_column_count.Statement
 import Registered.X86_64.lantern_node_column_count.Axioms
+import Registered.X86_64.lantern_get_eligible_validator_indices.Statement
+import Registered.X86_64.lantern_get_eligible_validator_indices.Axioms
 import Registered.X86_64.lantern_apply_withdrawals.Statement
 import Registered.X86_64.lantern_apply_withdrawals.Axioms
 import Registered.X86_64.lantern_process_eth1_data.Statement

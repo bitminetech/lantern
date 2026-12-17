@@ -128,6 +128,7 @@ import LanternReference.GetConsolidationChurnLimit
 import LanternReference.GetCurrentEpoch
 import LanternReference.GetCurrentSlot
 import LanternReference.GetCurrentStoreEpoch
+import LanternReference.GetEligibleValidatorIndices
 import LanternReference.GetExitChurnLimit
 import LanternReference.GetFinalityDelay
 import LanternReference.GetIndexForNewBuilder
@@ -360,6 +361,7 @@ import LanternProofs.ExecutionEnabled
 import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public
 import LanternProofs.GetCheckpointBlock
+import LanternProofs.GetEligibleValidatorIndices
 import LanternProofs.GetPtc
 import LanternProofs.GetValidatorFromDeposit
 import LanternProofs.MergeTransitionBlock

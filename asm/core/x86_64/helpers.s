@@ -459,51 +459,43 @@ SPEC_FUNCTION is_in_inactivity_leak
     UNFRAME 16
 SPEC_END is_in_inactivity_leak
 
-/*
- * rbx state, rbp out, r12 validator, r13 validator count, r14 index, r15 out entries.
- * Locals: previous epoch at L, is_active_validator result at L + 8.
- */
-SPEC_FUNCTION get_eligible_validator_indices
-    ENTER 16
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    PART    %r12, %r13, %rbx, BeaconState_validators
-    lea     LIST_FIXED(,%r13,8), %rax
-    cmp     %rax, LIST_SIZE(%rbp)
+/* Section 9. Keep the previous epoch and both cursors in registers.
+ * Reserve room for all validators before publishing any index. */
+SPEC_LEAF get_eligible_validator_indices
+    mov     (BeaconState_validators+8)(%rdi), %rdx
+    lea     LIST_FIXED(,%rdx,8), %rax
+    cmp     %rax, LIST_SIZE(%rsi)
     jb      9f
-    mov     %rbx, %rdi
-    lea     L(%rsp), %rsi
-    call    lantern_get_previous_epoch
-    movq    $LIST_FIXED, LIST_OFFSET(%rbp)
-    lea     LIST_FIXED(%rbp), %r15
-    xor     %r14d, %r14d
-1:  cmp     %r13, %r14
-    jae     4f
-    mov     %r12, %rdi
-    lea     L(%rsp), %rsi
-    lea     (L + 8)(%rsp), %rdx
-    call    lantern_is_active_validator
-    cmpq    $0, (L + 8)(%rsp)
-    jne     2f
-    cmpb    $0, Validator_slashed(%r12)     # or slashed and previous_epoch + 1 < withdrawable_epoch
-    je      3f
-    mov     L(%rsp), %rax
-    inc     %rax
-    cmp     Validator_withdrawable_epoch(%r12), %rax
-    jae     3f
-2:  mov     %r14, (%r15)
-    add     $8, %r15
-3:  add     $Validator__mem, %r12
-    inc     %r14
-    jmp     1b
-4:  lea     LIST_FIXED(%rbp), %rax
-    sub     %rax, %r15
-    shr     $3, %r15
-    mov     %r15, LIST_COUNT(%rbp)
+    mov     BeaconState_slot(%rdi), %rcx
+    shr     $LOG2_SLOTS_PER_EPOCH, %rcx
+    test    %rcx, %rcx
+    jz      1f
+    sub     $1, %rcx
+1:  lea     1(%rcx), %r10
+    add     BeaconState_validators(%rdi), %rdi
+    xor     %r8d, %r8d
+    xor     %r9d, %r9d
+2:  cmp     %rdx, %r8
+    jae     6f
+    cmp     Validator_activation_epoch(%rdi), %rcx
+    jb      3f
+    cmp     Validator_exit_epoch(%rdi), %rcx
+    jb      4f
+3:  cmpb    $0, Validator_slashed(%rdi)
+    je      5f
+    cmp     Validator_withdrawable_epoch(%rdi), %r10
+    jae     5f
+4:  mov     %r8, LIST_FIXED(%rsi,%r9,8)
+    add     $1, %r9
+5:  add     $Validator__mem, %rdi
+    add     $1, %r8
+    jmp     2b
+6:  movq    $LIST_FIXED, LIST_OFFSET(%rsi)
+    mov     %r9, LIST_COUNT(%rsi)
     xor     %eax, %eax
-    LEAVE 16
+    ret
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 16
+    ret
 SPEC_END get_eligible_validator_indices
 
 .if FORK >= FORK_ALTAIR

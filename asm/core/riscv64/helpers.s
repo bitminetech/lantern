@@ -459,53 +459,52 @@ SPEC_FUNCTION is_in_inactivity_leak
     UNFRAME 16
 SPEC_END is_in_inactivity_leak
 
-/*
- * s1 state, s2 out, s3 validator, s4 validators left, s5 index, s6 out entries,
- * s7 previous epoch; locals: previous epoch at L, is_active_validator result at L + 8.
- */
-SPEC_FUNCTION get_eligible_validator_indices
-    ENTER 16
-    mv      s1, a0
-    mv      s2, a1
-    PART    s3, s4, s1, BeaconState_validators
-    ld      t0, LIST_SIZE(s2)
-    slli    t1, s4, 3
+/* Section 9. Keep the previous epoch and both cursors in registers.
+ * Reserve room for all validators before publishing any index. */
+SPEC_LEAF get_eligible_validator_indices
+    .option push
+    .option norvc
+    .set EL_VAL, (BeaconState_validators & 4095)
+    lui     t0, (BeaconState_validators >> 12)
+    add     t0, a0, t0
+    ld      a2, EL_VAL+8(t0)
+    slli    t1, a2, 3
     addi    t1, t1, LIST_FIXED
-    bltu    t0, t1, 9f
-    mv      a0, s1
-    addi    a1, sp, L
-    call    lantern_get_previous_epoch
-    ld      s7, L(sp)
-    li      t0, LIST_FIXED
-    sd      t0, LIST_OFFSET(s2)
-    addi    s6, s2, LIST_FIXED
-    li      s5, 0
-1:  beqz    s4, 4f
-    mv      a0, s3
-    addi    a1, sp, L
-    addi    a2, sp, (L + 8)
-    call    lantern_is_active_validator
-    ld      t0, (L + 8)(sp)
-    bnez    t0, 2f
-    lbu     t0, Validator_slashed(s3)       # or slashed and previous_epoch + 1 < withdrawable_epoch
-    beqz    t0, 3f
-    ld      t1, Validator_withdrawable_epoch(s3)
-    addi    t2, s7, 1
-    bgeu    t2, t1, 3f
-2:  sd      s5, 0(s6)
-    addi    s6, s6, 8
-3:  addi    s3, s3, Validator__mem
-    addi    s5, s5, 1
-    addi    s4, s4, -1
-    j       1b
-4:  addi    t0, s2, LIST_FIXED
-    sub     t0, s6, t0
-    srli    t0, t0, 3
-    sd      t0, LIST_COUNT(s2)
+    ld      t2, LIST_SIZE(a1)
+    bltu    t2, t1, 9f
+    ld      a3, BeaconState_slot(a0)
+    srli    a3, a3, LOG2_SLOTS_PER_EPOCH
+    beqz    a3, 1f
+    addi    a3, a3, -1
+1:  addi    a7, a3, 1
+    ld      a4, EL_VAL(t0)
+    add     a4, a0, a4
+    li      a5, 0
+    li      a6, 0
+2:  bgeu    a5, a2, 6f
+    ld      t1, Validator_activation_epoch(a4)
+    bltu    a3, t1, 3f
+    ld      t1, Validator_exit_epoch(a4)
+    bltu    a3, t1, 4f
+3:  lbu     t1, Validator_slashed(a4)
+    beqz    t1, 5f
+    ld      t1, Validator_withdrawable_epoch(a4)
+    bgeu    a7, t1, 5f
+4:  slli    t2, a6, 3
+    add     t2, a1, t2
+    sd      a5, LIST_FIXED(t2)
+    addi    a6, a6, 1
+5:  addi    a4, a4, Validator__mem
+    addi    a5, a5, 1
+    bgeu    zero, zero, 2b
+6:  li      t0, LIST_FIXED
+    sd      t0, LIST_OFFSET(a1)
+    sd      a6, LIST_COUNT(a1)
     li      a0, LANTERN_OK
-    LEAVE 16
+    ret
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    ret
+    .option pop
 SPEC_END get_eligible_validator_indices
 
 .if FORK >= FORK_ALTAIR

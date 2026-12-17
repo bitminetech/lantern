@@ -110,6 +110,7 @@ import LanternModels.ARM64.lantern_get_consolidation_churn_limitImage
 import LanternModels.ARM64.lantern_get_current_epochImage
 import LanternModels.ARM64.lantern_get_current_slotImage
 import LanternModels.ARM64.lantern_get_current_store_epochImage
+import LanternModels.ARM64.lantern_get_eligible_validator_indicesImage
 import LanternModels.ARM64.lantern_get_exit_churn_limitImage
 import LanternModels.ARM64.lantern_get_finality_delayImage
 import LanternModels.ARM64.lantern_get_index_for_new_builderImage
@@ -961,6 +962,7 @@ import LanternProofs.ARM64.lantern_get_consolidation_churn_limit.Equal
 import LanternProofs.ARM64.lantern_get_current_epoch.Equal
 import LanternProofs.ARM64.lantern_get_current_slot.Equal
 import LanternProofs.ARM64.lantern_get_current_store_epoch.Equal
+import LanternProofs.ARM64.lantern_get_eligible_validator_indices.Equal
 import LanternProofs.ARM64.lantern_get_exit_churn_limit.Equal
 import LanternProofs.ARM64.lantern_get_finality_delay.Equal
 import LanternProofs.ARM64.lantern_get_index_for_new_builder.Equal

@@ -449,54 +449,50 @@ SPEC_FUNCTION is_in_inactivity_leak
     UNFRAME 16
 SPEC_END is_in_inactivity_leak
 
-/*
- * x19 state, x20 out, x21 validator, x22 validators left, x23 index, x24 out entries,
- * x25 previous epoch; locals: previous epoch at L, is_active_validator result at L + 8.
- */
-SPEC_FUNCTION get_eligible_validator_indices
-    ENTER 16
-    mov     x19, x0
-    mov     x20, x1
-    PART    x21, x22, x19, BeaconState_validators
-    ldr     x9, [x20, #LIST_SIZE]
-    lsl     x10, x22, #3
-    add     x10, x10, #LIST_FIXED
-    cmp     x9, x10
+/* Section 9. Keep the previous epoch and both cursors in registers.
+ * Reserve room for all validators before publishing any index. */
+SPEC_LEAF get_eligible_validator_indices
+    add     x5, x0, #(BeaconState_validators >> 12), lsl #12
+    ldr     x2, [x5, #((BeaconState_validators+8) & 4095)]
+    mov     x11, #LIST_FIXED
+    add     x6, x11, x2, lsl #3
+    ldr     x7, [x1, #LIST_SIZE]
+    cmp     x7, x6
     b.lo    9f
-    mov     x0, x19
-    add     x1, sp, #L
-    bl      lantern_get_previous_epoch
-    ldr     x25, [sp, #L]
-    mov     x9, #LIST_FIXED
-    str     x9, [x20, #LIST_OFFSET]
-    add     x24, x20, #LIST_FIXED
-    mov     x23, #0
-1:  cbz     x22, 4f
-    mov     x0, x21
-    add     x1, sp, #L
-    add     x2, sp, #(L + 8)
-    bl      lantern_is_active_validator
-    ldr     x9, [sp, #(L + 8)]
-    cbnz    x9, 2f
-    ldrb    w9, [x21, #Validator_slashed]   /* or slashed and previous_epoch + 1 < withdrawable_epoch */
-    cbz     w9, 3f
-    ldr     x10, [x21, #Validator_withdrawable_epoch]
-    add     x11, x25, #1
-    cmp     x11, x10
-    b.hs    3f
-2:  str     x23, [x24], #8
-3:  add     x21, x21, #Validator__mem
-    add     x23, x23, #1
-    sub     x22, x22, #1
-    b       1b
-4:  add     x9, x20, #LIST_FIXED
-    sub     x9, x24, x9
-    lsr     x9, x9, #3
-    str     x9, [x20, #LIST_COUNT]
+    ldr     x3, [x0, #BeaconState_slot]
+    lsr     x3, x3, #LOG2_SLOTS_PER_EPOCH
+    cbz     x3, 1f
+    sub     x3, x3, #1
+1:  add     x10, x3, #1
+    ldr     x4, [x5, #(BeaconState_validators & 4095)]
+    add     x4, x0, x4
+    mov     x8, #0
+    mov     x9, #0
+2:  cmp     x8, x2
+    b.hs    6f
+    ldr     x6, [x4, #Validator_activation_epoch]
+    cmp     x3, x6
+    b.lo    3f
+    ldr     x6, [x4, #Validator_exit_epoch]
+    cmp     x3, x6
+    b.lo    4f
+3:  ldrb    w6, [x4, #Validator_slashed]
+    cbz     x6, 5f
+    ldr     x6, [x4, #Validator_withdrawable_epoch]
+    cmp     x10, x6
+    b.hs    5f
+4:  add     x7, x1, x9, lsl #3
+    str     x8, [x7, #LIST_FIXED]
+    add     x9, x9, #1
+5:  add     x4, x4, #Validator__mem
+    add     x8, x8, #1
+    b       2b
+6:  str     x11, [x1, #LIST_OFFSET]
+    str     x9, [x1, #LIST_COUNT]
     mov     x0, #LANTERN_OK
-    LEAVE 16
+    ret
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    ret
 SPEC_END get_eligible_validator_indices
 
 .if FORK >= FORK_ALTAIR
