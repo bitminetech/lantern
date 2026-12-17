@@ -240,7 +240,6 @@ import LanternModels.RISCV64.lantern_node_proposer_lookaheadImage
 import LanternModels.RISCV64.lantern_node_protocolImage
 import LanternModels.RISCV64.lantern_node_recon_countImage
 import LanternModels.RISCV64.lantern_node_reward_entryImage
-import LanternModels.RISCV64.lantern_node_sampledImage
 import LanternModels.RISCV64.lantern_node_seg_endImage
 import LanternModels.RISCV64.lantern_node_servingImage
 import LanternModels.RISCV64.lantern_node_side_endImage
@@ -1738,9 +1737,6 @@ import LanternProofs.RISCV64.lantern_node_protocol.Steps
 import LanternProofs.RISCV64.lantern_node_protocol.Witness
 import LanternProofs.RISCV64.lantern_node_recon_count.Equal
 import LanternProofs.RISCV64.lantern_node_reward_entry.Equal
-import LanternProofs.RISCV64.lantern_node_sampled.Equal
-import LanternProofs.RISCV64.lantern_node_sampled.Program
-import LanternProofs.RISCV64.lantern_node_sampled.Replay
 import LanternProofs.RISCV64.lantern_node_seg_end.Equal
 import LanternProofs.RISCV64.lantern_node_serving.Equal
 import LanternProofs.RISCV64.lantern_node_side_end.Equal

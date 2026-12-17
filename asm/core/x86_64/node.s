@@ -5133,22 +5133,20 @@ LOCAL_FUNCTION lantern_node_blobs_held
     ret
 END_FUNCTION lantern_node_blobs_held
 
-/* Test one column of the 128-bit SSZ sampling mask. Out-of-range indices yield zero. */
+/* rax = 1 when the node rbx samples the column rdi, else 0. A leaf; uses rcx. */
 LOCAL_FUNCTION lantern_node_sampled
     UNWIND_END_PROLOGUE
-    mov     (%rdi), %r8
-    mov     8(%rdi), %r9
-    mov     (%rsi), %rcx
     xor     %eax, %eax
-    cmp     $128, %rcx
-    cmovb   %r9, %rax
-    cmp     $64, %rcx
-    cmovb   %r8, %rax
-    shr     %cl, %rax
-    and     $1, %rax
-    mov     %rax, (%rdx)
-    xor     %eax, %eax
-    ret
+    cmp     $128, %rdi
+    jae     1f
+    mov     %rdi, %rcx
+    shr     $3, %rcx
+    movzbl  Node_columns(%rbx,%rcx), %eax
+    mov     %edi, %ecx
+    and     $7, %ecx
+    shr     %cl, %eax
+    and     $1, %eax
+1:  ret
 END_FUNCTION lantern_node_sampled
 
 /* Count the sampled columns in two u64 words and write the count to out. */
@@ -6330,13 +6328,9 @@ LOCAL_FUNCTION lantern_node_event
     je      643f
     cmpq    $GOSSIP_DATA_COLUMN_SIDECAR, NodeMessage_topic(%r13)  # a column sidecar: of a column the node samples
     jne     65f
-    lea     Node_columns(%rbx), %rdi
-    lea     NodeEvent_index(%r12), %rsi
-    lea     (L + 48)(%rsp), %rdx
+    mov     NodeEvent_index(%r12), %rdi
     call    lantern_node_sampled
     test    %rax, %rax
-    jnz     65f
-    cmpq    $0, (L + 48)(%rsp)
     jz      65f
 643: lea    NodeEvent_root(%r12), %rdi
     mov     NodeEvent_index(%r12), %rsi
@@ -6440,13 +6434,9 @@ LOCAL_FUNCTION lantern_node_event
     NODE_FORK (L + (48 + NODE_CURRENT_SLOT_BYTES))
     cmp     $FORK_FULU, %rax
     jb      771f
-    lea     Node_columns(%rbx), %rdi
-    lea     NodeBlob_index(%r13), %rsi
-    lea     (L + 48)(%rsp), %rdx
+    mov     NodeBlob_index(%r13), %rdi
     call    lantern_node_sampled
     test    %rax, %rax
-    jnz     78f
-    cmpq    $0, (L + 48)(%rsp)
     jz      78f
 771: lea    NodeEvent_root(%r12), %rdi      # valid, and not held yet: the entry takes the root
     mov     NodeBlob_index(%r13), %rsi
@@ -8857,10 +8847,10 @@ END_FUNCTION lantern_node_lookup
 /*
  * The gossip topics of the fork rdi at the ForkDigest rsi: an event of kind rdx (SUBSCRIBE or
  * UNSUBSCRIBE) for each. r12 the fork, r13 a subnet, S7 the subnets. Locals: L the digest, L+8 the
- * kind. L+16 the column, L+24 its sampling flag.
+ * kind.
  */
 LOCAL_FUNCTION lantern_node_topics
-    ENTER 32
+    ENTER 16
     mov     %rdi, %r12
     mov     %rsi, L(%rsp)
     mov     %rdx, (L + 8)(%rsp)
@@ -8959,14 +8949,9 @@ LOCAL_FUNCTION lantern_node_topics
     xor     %r13d, %r13d
 5:  cmp     $128, %r13
     jae     9f
-    lea     Node_columns(%rbx), %rdi
-    mov     %r13, (L + 16)(%rsp)
-    lea     (L + 16)(%rsp), %rsi
-    lea     (L + 24)(%rsp), %rdx
+    mov     %r13, %rdi
     call    lantern_node_sampled
     test    %rax, %rax
-    jnz     7f
-    cmpq    $0, (L + 24)(%rsp)
     jz      7f
     mov     %r13, %rax                      # compute_subnet_for_data_column_sidecar: column % DATA_COLUMN_SIDECAR_SUBNET_COUNT
     xor     %edx, %edx
@@ -8986,7 +8971,7 @@ LOCAL_FUNCTION lantern_node_topics
     call    lantern_node_sub
 7:  inc     %r13
     jmp     5b
-9:  LEAVE 32
+9:  LEAVE 16
 END_FUNCTION lantern_node_topics
 
 /*
