@@ -11415,62 +11415,31 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
     LEAVE (112 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_sidecar_ask
 
-/*
- * The Status refresh (node.md): the first peer with NODE_PEER_STATUS whose status_ms +
- * NODE_STATUS_REFRESH_SLOTS slots is at most time_ms gets a Status request (v2 from fulu, v1
- * before), when the streams part has room for it; its status_ms takes time_ms. x21 a peer, x22 the
- * peers left, x25 the refresh's time. Locals: L the Status (96).
- */
+/* First peer with a Status timestamp at or before the inclusive refresh cutoff. */
 LOCAL_FUNCTION lantern_node_status_refresh
-    ENTER (NODE_FORK_LOCALS + 96 + NODE_CURRENT_SLOT_BYTES)
-    ldr     x12, [x19, #Node_messages]      /* room for it */
-    ldr     x13, [x19, #Node_streams]
-    sub     x12, x12, x13
-    ldr     x13, [x19, #Node_stream_bytes]
-    udiv    x12, x12, x13
-    ldr     x11, [x19, #(Node_streams + 8)]
-    add     x11, x11, #1
-    cmp     x11, x12
-    b.hi    9f
-    LDQ     x9, x19, Node_config + CONFIG_SLOT_DURATION_MS
-    mov     x10, #NODE_STATUS_REFRESH_SLOTS
-    umulh   x11, x9, x10
-    cbnz    x11, 9f
-    mul     x25, x9, x10
-    PART    x21, x22, x19, Node_peers
-1:  cbz     x22, 9f
-    ldr     x9, [x21, #NodePeer_flags]
-    tbz     x9, #0, 2f                      /* NODE_PEER_STATUS */
-    ldr     x9, [x21, #NodePeer_status_ms]
-    adds    x9, x9, x25
-    b.cs    2f
-    ldr     x10, [x19, #Node_time_ms]
+    UNWIND_END_PROLOGUE
+    mov     x9, #0
+1:  ldr     x10, [x1, #8]
     cmp     x9, x10
-    b.ls    3f
-2:  add     x21, x21, #NodePeer__mem
-    sub     x22, x22, #1
+    b.hs    2f
+    ldr     x10, [x0, #(NodePeer_status_ms - NodePeer_flags)]
+    ldr     x11, [x1]
+    cmp     x11, x10
+    cset    x10, lo
+    ldr     x11, [x0]
+    mov     x12, #NODE_PEER_STATUS
+    bic     x11, x12, x11
+    orr     x10, x10, x11
+    cmp     x10, xzr
+    b.eq    3f
+    ldr     x10, [x1, #16]
+    add     x0, x0, x10
+    add     x9, x9, #1
     b       1b
-3:  add     x0, sp, #L
-    bl      lantern_node_status_bytes
-    mov     x0, x20
-    NODE_CURRENT_SLOT (L + 96)
-    add     x1, x19, #Node_config
-    NODE_FORK (L + (96 + NODE_CURRENT_SLOT_BYTES))
-    mov     x9, x0
-    mov     x1, #1
-    mov     x4, #84
-    cmp     x9, #FORK_FULU
-    b.lo    4f
-    mov     x1, #2
-    mov     x4, #92
-4:  mov     x0, #REQRESP_STATUS
-    ldr     x2, [x21, #NodePeer_handle]
-    add     x3, sp, #L
-    bl      lantern_node_open
-    cbz     x0, 9f
-    ldr     x9, [x19, #Node_time_ms]
-    str     x9, [x21, #NodePeer_status_ms]
-9:  LEAVE (NODE_FORK_LOCALS + 96 + NODE_CURRENT_SLOT_BYTES)
+2:  mov     x9, #-1
+3:  str     x9, [x2]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_status_refresh
 
 /*
@@ -12035,7 +12004,59 @@ LOCAL_FUNCTION lantern_node_sync
     ldr     x9, [sp, #(L + 96)]
     add     x9, x9, #1
     STQ     x9, x19, Node_status_peer
-9:  bl      lantern_node_status_refresh
+9:  /* A Status refresh uses the range request's expired workspace. */
+    ldr     x12, [x19, #Node_messages]      /* room for it */
+    ldr     x13, [x19, #Node_streams]
+    sub     x12, x12, x13
+    ldr     x13, [x19, #Node_stream_bytes]
+    udiv    x12, x12, x13
+    ldr     x11, [x19, #(Node_streams + 8)]
+    cmp     x11, x12
+    b.hs    989f
+    LDQ     x9, x19, Node_config + CONFIG_SLOT_DURATION_MS
+    mov     x10, #NODE_STATUS_REFRESH_SLOTS
+    umulh   x11, x9, x10
+    cbnz    x11, 989f
+    mul     x9, x9, x10
+    ldr     x10, [x19, #Node_time_ms]
+    subs    x10, x10, x9
+    b.lo    989f
+    str     x10, [sp, #L]
+    PART    x21, x22, x19, Node_peers
+    cbz     x22, 989f
+    mov     x9, #NodePeer__mem
+    stp     x22, x9, [sp, #(L + 8)]
+    add     x0, x21, #NodePeer_flags
+    add     x1, sp, #L
+    add     x2, sp, #(L + 24)
+    bl      lantern_node_status_refresh
+    cbnz    x0, 989f
+    ldr     x9, [sp, #(L + 24)]
+    cmn     x9, #1
+    b.eq    989f
+    mov     x10, #NodePeer__mem
+    madd    x21, x9, x10, x21
+    add     x0, sp, #L
+    bl      lantern_node_status_bytes
+    mov     x0, x20
+    NODE_CURRENT_SLOT (L + 112)
+    add     x1, x19, #Node_config
+    NODE_FORK (L + (112 + NODE_CURRENT_SLOT_BYTES))
+    mov     x9, x0
+    mov     x1, #1
+    mov     x4, #84
+    cmp     x9, #FORK_FULU
+    b.lo    984f
+    mov     x1, #2
+    mov     x4, #92
+984:  mov     x0, #REQRESP_STATUS
+    ldr     x2, [x21, #NodePeer_handle]
+    add     x3, sp, #L
+    bl      lantern_node_open
+    cbz     x0, 989f
+    ldr     x9, [x19, #Node_time_ms]
+    str     x9, [x21, #NodePeer_status_ms]
+989:
     bl      lantern_node_sidecar_retry
     bl      lantern_node_envelope_fetch
     bl      lantern_node_backfill_ask

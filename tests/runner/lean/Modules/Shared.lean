@@ -296,6 +296,7 @@ import LanternReference.NodeShortColumns
 import LanternReference.NodeSideEnd
 import LanternReference.NodeSize
 import LanternReference.NodeStateCheckpoints
+import LanternReference.NodeStatusRefresh
 import LanternReference.NodeStoreSlot
 import LanternReference.NodeStreamList
 import LanternReference.NodeSubnetTopics

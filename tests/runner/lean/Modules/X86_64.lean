@@ -272,6 +272,7 @@ import LanternModels.X86_64.lantern_node_short_columnsImage
 import LanternModels.X86_64.lantern_node_side_endImage
 import LanternModels.X86_64.lantern_node_sizeImage
 import LanternModels.X86_64.lantern_node_state_checkpointsImage
+import LanternModels.X86_64.lantern_node_status_refreshImage
 import LanternModels.X86_64.lantern_node_store_slotImage
 import LanternModels.X86_64.lantern_node_stream_listImage
 import LanternModels.X86_64.lantern_node_subnet_topicsImage
@@ -680,6 +681,7 @@ import LanternProofs.X86_64.NodeServe
 import LanternProofs.X86_64.NodeServeSlot
 import LanternProofs.X86_64.NodeServing
 import LanternProofs.X86_64.NodeStateCheckpoints
+import LanternProofs.X86_64.NodeStatusRefresh
 import LanternProofs.X86_64.NodeStreamList
 import LanternProofs.X86_64.NodeSubscriptions
 import LanternProofs.X86_64.NodeSubscriptions.Program
@@ -1380,6 +1382,7 @@ import LanternProofs.X86_64.lantern_node_size.Value
 import LanternProofs.X86_64.lantern_node_size.Variable
 import LanternProofs.X86_64.lantern_node_size.Widths
 import LanternProofs.X86_64.lantern_node_state_checkpoints.Equal
+import LanternProofs.X86_64.lantern_node_status_refresh.Equal
 import LanternProofs.X86_64.lantern_node_store_slot.Equal
 import LanternProofs.X86_64.lantern_node_store_slot.Model
 import LanternProofs.X86_64.lantern_node_store_slot.Placement

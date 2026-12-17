@@ -272,6 +272,7 @@ import LanternModels.ARM64.lantern_node_short_columnsImage
 import LanternModels.ARM64.lantern_node_side_endImage
 import LanternModels.ARM64.lantern_node_sizeImage
 import LanternModels.ARM64.lantern_node_state_checkpointsImage
+import LanternModels.ARM64.lantern_node_status_refreshImage
 import LanternModels.ARM64.lantern_node_store_slotImage
 import LanternModels.ARM64.lantern_node_stream_listImage
 import LanternModels.ARM64.lantern_node_subnet_topicsImage
@@ -629,6 +630,7 @@ import LanternProofs.ARM64.NodeServe
 import LanternProofs.ARM64.NodeServeSlot
 import LanternProofs.ARM64.NodeServing
 import LanternProofs.ARM64.NodeStateCheckpoints
+import LanternProofs.ARM64.NodeStatusRefresh
 import LanternProofs.ARM64.NodeStreamList
 import LanternProofs.ARM64.NodeSubscriptions
 import LanternProofs.ARM64.NodeSyncGap
@@ -1305,6 +1307,7 @@ import LanternProofs.ARM64.lantern_node_size.Steps
 import LanternProofs.ARM64.lantern_node_size.Value
 import LanternProofs.ARM64.lantern_node_size.Widths
 import LanternProofs.ARM64.lantern_node_state_checkpoints.Equal
+import LanternProofs.ARM64.lantern_node_status_refresh.Equal
 import LanternProofs.ARM64.lantern_node_store_slot.Equal
 import LanternProofs.ARM64.lantern_node_store_slot.Model
 import LanternProofs.ARM64.lantern_node_store_slot.Placement

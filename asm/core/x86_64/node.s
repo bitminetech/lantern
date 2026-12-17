@@ -11663,62 +11663,28 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
     LEAVE (112 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_sidecar_ask
 
-/*
- * The Status refresh (node.md): the first peer with NODE_PEER_STATUS whose status_ms +
- * NODE_STATUS_REFRESH_SLOTS slots is at most time_ms gets a Status request (v2 from fulu, v1
- * before), when the streams part has room for it; its status_ms takes time_ms. r12 a peer, r13 the
- * peers left. Locals: L the Status (96), L+96 the refresh's time.
- */
+/* First peer with a Status timestamp at or before the inclusive refresh cutoff. */
 LOCAL_FUNCTION lantern_node_status_refresh
-    ENTER (NODE_FORK_LOCALS + 112 + NODE_CURRENT_SLOT_BYTES)
-    mov     Node_messages(%rbx), %rax       # room for it
-    sub     Node_streams(%rbx), %rax
-    xor     %edx, %edx
-    divq    Node_stream_bytes(%rbx)
-    mov     (Node_streams + 8)(%rbx), %rcx
-    inc     %rcx
-    cmp     %rax, %rcx
-    ja      9f
-    mov     (Node_config + CONFIG_SLOT_DURATION_MS)(%rbx), %rax
-    mov     $NODE_STATUS_REFRESH_SLOTS, %ecx
-    mul     %rcx
-    jc      9f
-    mov     %rax, (L + 96)(%rsp)
-    PART    %r12, %r13, %rbx, Node_peers
-1:  test    %r13, %r13
-    jz      9f
-    testq   $NODE_PEER_STATUS, NodePeer_flags(%r12)
-    jz      2f
-    mov     NodePeer_status_ms(%r12), %rax
-    add     (L + 96)(%rsp), %rax
-    jc      2f
-    cmp     Node_time_ms(%rbx), %rax
-    jbe     3f
-2:  add     $NodePeer__mem, %r12
-    dec     %r13
+    UNWIND_END_PROLOGUE
+    xor     %eax, %eax
+1:  cmp     8(%rsi), %rax
+    jae     2f
+    mov     (%rsi), %rcx
+    cmp     (NodePeer_status_ms - NodePeer_flags)(%rdi), %rcx
+    mov     $0, %ecx
+    setb    %cl
+    mov     (%rdi), %r8
+    and     $NODE_PEER_STATUS, %r8
+    xor     $NODE_PEER_STATUS, %r8
+    or      %r8, %rcx
+    je      3f
+    add     16(%rsi), %rdi
+    add     $(1), %rax
     jmp     1b
-3:  lea     L(%rsp), %rdi
-    call    lantern_node_status_bytes
-    mov     %rbp, %rdi
-    NODE_CURRENT_SLOT (L + 112)
-    mov     %rax, %rdi
-    lea     Node_config(%rbx), %rsi
-    NODE_FORK (L + (112 + NODE_CURRENT_SLOT_BYTES))
-    mov     $1, %esi
-    mov     $84, %r8d
-    cmp     $FORK_FULU, %rax
-    jb      4f
-    mov     $2, %esi
-    mov     $92, %r8d
-4:  mov     $REQRESP_STATUS, %edi
-    mov     NodePeer_handle(%r12), %rdx
-    lea     L(%rsp), %rcx
-    call    lantern_node_open
-    test    %rax, %rax
-    jz      9f
-    mov     Node_time_ms(%rbx), %rax
-    mov     %rax, NodePeer_status_ms(%r12)
-9:  LEAVE (NODE_FORK_LOCALS + 112 + NODE_CURRENT_SLOT_BYTES)
+2:  mov     $-1, %rax
+3:  mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_status_refresh
 
 /*
@@ -12290,7 +12256,60 @@ LOCAL_FUNCTION lantern_node_sync
     mov     (L + 96)(%rsp), %rax
     inc     %rax
     mov     %rax, Node_status_peer(%rbx)
-9:  call    lantern_node_status_refresh
+9:  /* A Status refresh uses the range request's expired workspace. */
+    mov     Node_messages(%rbx), %rax       # room for it
+    sub     Node_streams(%rbx), %rax
+    xor     %edx, %edx
+    divq    Node_stream_bytes(%rbx)
+    mov     (Node_streams + 8)(%rbx), %rcx
+    cmp     %rax, %rcx
+    jae     989f
+    mov     (Node_config + CONFIG_SLOT_DURATION_MS)(%rbx), %rax
+    mov     $NODE_STATUS_REFRESH_SLOTS, %ecx
+    mul     %rcx
+    jc      989f
+    mov     Node_time_ms(%rbx), %rcx
+    sub     %rax, %rcx
+    jb      989f
+    mov     %rcx, L(%rsp)
+    PART    %r12, %r13, %rbx, Node_peers
+    test    %r13, %r13
+    jz      989f
+    mov     %r13, (L + 8)(%rsp)
+    movq    $NodePeer__mem, (L + 16)(%rsp)
+    lea     NodePeer_flags(%r12), %rdi
+    lea     L(%rsp), %rsi
+    lea     (L + 24)(%rsp), %rdx
+    call    lantern_node_status_refresh
+    test    %rax, %rax
+    jnz     989f
+    mov     (L + 24)(%rsp), %rax
+    cmp     $-1, %rax
+    je      989f
+    imul    $NodePeer__mem, %rax, %rax
+    add     %rax, %r12
+    lea     L(%rsp), %rdi
+    call    lantern_node_status_bytes
+    mov     %rbp, %rdi
+    NODE_CURRENT_SLOT (L + 112)
+    mov     %rax, %rdi
+    lea     Node_config(%rbx), %rsi
+    NODE_FORK (L + (112 + NODE_CURRENT_SLOT_BYTES))
+    mov     $1, %esi
+    mov     $84, %r8d
+    cmp     $FORK_FULU, %rax
+    jb      984f
+    mov     $2, %esi
+    mov     $92, %r8d
+984:  mov     $REQRESP_STATUS, %edi
+    mov     NodePeer_handle(%r12), %rdx
+    lea     L(%rsp), %rcx
+    call    lantern_node_open
+    test    %rax, %rax
+    jz      989f
+    mov     Node_time_ms(%rbx), %rax
+    mov     %rax, NodePeer_status_ms(%r12)
+989:
     call    lantern_node_sidecar_retry
     call    lantern_node_envelope_fetch
     call    lantern_node_backfill_ask

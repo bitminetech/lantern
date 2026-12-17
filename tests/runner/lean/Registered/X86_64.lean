@@ -546,6 +546,8 @@ import Registered.X86_64.lantern_node_sync_gap.Statement
 import Registered.X86_64.lantern_node_sync_gap.Axioms
 import Registered.X86_64.lantern_node_short_columns.Statement
 import Registered.X86_64.lantern_node_short_columns.Axioms
+import Registered.X86_64.lantern_node_status_refresh.Statement
+import Registered.X86_64.lantern_node_status_refresh.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

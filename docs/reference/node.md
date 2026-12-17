@@ -238,7 +238,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_sidecar_retry`](#function-lantern_node_sidecar_retry): asks again for the sidecars blocks wait for.
 - [`lantern_node_ssz_default`](#function-lantern_node_ssz_default): writes the SSZ default value of a type.
 - [`lantern_node_status_bytes`](#function-lantern_node_status_bytes): writes the node's Status.
-- [`lantern_node_status_refresh`](#function-lantern_node_status_refresh): sends the next Status refresh.
+- [`lantern_node_status_refresh`](#function-lantern_node_status_refresh): selects the first peer due for a Status refresh.
 - [`lantern_node_store_find`](#function-lantern_node_store_find): the store's node of a root.
 - [`lantern_node_store_slot`](#function-lantern_node_store_slot): the current slot of a store.
 - [`lantern_node_stream_list`](#function-lantern_node_stream_list): the ByteList that holds the bytes of a stream.
@@ -12423,34 +12423,56 @@ lantern_node_status_bytes(out)
 
 ## Function `lantern_node_status_refresh`
 
-Sends the next Status refresh.
+Select the first peer due for a Status refresh.
 
 ### Signature
 
 ```
-lantern_node_status_refresh()
+lantern_node_status_refresh(table, query, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `table` | input | Pointer to the first peer's flags |
+| `query` | input | Three little-endian u64 words containing the inclusive cutoff in milliseconds, peer count and byte stride |
+| `out` | output | Little-endian u64 index or 2^64 - 1 |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) on every admitted call, including a miss.
+
+### Caller must
+
+- Supply public, 8-byte aligned, nonwrapping buffers. Lend the table and 24-byte query for reading and the disjoint 8-byte output exclusively for writing.
+- Obtain count and stride from the table owner. For a nonempty table lend at least `(count - 1) * stride + 224` bytes from the first flags word. Supply a multiple of eight for the stride, at least 224 for nonempty tables. For an empty table lend zero bytes.
+- Use the 240-byte peer stride and subtract the refresh interval from the current time only if the interval has elapsed.
 
 ### Function does
 
-- The first peer with `NODE_PEER_STATUS` whose `status_ms` + `NODE_STATUS_REFRESH_SLOTS` slots is at most `time_ms` gets a Status request (v2 from fulu, v1 before), when the streams part has room for it (node.md, the Status refresh).
-- Its `status_ms` takes `time_ms`.
+- Scan in table order. Select the first peer with bit zero of its flags set and the u64 timestamp 216 bytes after its flags at or before the cutoff. Write its index or 2^64 - 1 if absent.
 
 ### Function never
 
-- Makes an OS call.
+- Reads an empty table or prior output, mutates peer state, retains pointers, invokes another function or performs I/O.
 
 ### Limits
 
-- Stack of its own: 272 bytes on x86-64 (return address included), 272 bytes on ARM64, 288 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
+- At most `14 * count + 7` instructions on x86-64 and RISC-V and `17 * count + 8` on ARM64.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_status_refresh`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the scratch in x23, r14, s5.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- L0, local to the core object. The section 6 argument order is `table`, `query`, `out`.
+
+### Reference
+
+- [ETHLIB word decoding and first-match search](../../lean/Reference/LanternReference/NodeStatusRefresh.lean). The theorem `cutoff` relates the inclusive bound to the mathematical deadline.
+
+### Proofs
+
+- The `equal` statements cover selection on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_status_refresh/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_status_refresh/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_status_refresh/Statement.lean). The [linked checks](../../tests/runner/check_node_status_refresh_linked.py) bind the caller's cutoff, version selection, open and timestamp write.
 
 ## Function `lantern_node_store_find`
 
@@ -12835,6 +12857,7 @@ lantern_node_sync() -> flag
 - Look up the head once. Skip the range request if the head is absent or its slot has no u64 successor. For a pending rewind set the sync slot to that successor. Start at the greater of the sync slot and the successor.
 - Then, with no BeaconBlocksByRange of the node open: one to a peer from `sync_peer` of the node's ForkDigest (from fulu, with its MetaData read) whose Status head_slot is at least the next slot, max(the head's slot + 1, `sync_slot`), of at most `NODE_SYNC_BATCH` slots (node.md).
 - Before it, with room for two streams: a BlobSidecarsByRange of the range's slots in the blob window before fulu; from fulu, a DataColumnSidecarsByRange of the range's slots in the column window to each peer whose custody holds sampled columns no earlier peer was asked for, with room for those and the blocks' request.
+- For a Status refresh check stream capacity and multiply `NODE_STATUS_REFRESH_SLOTS` by the slot duration in milliseconds. Skip on overflow or if the interval exceeds `time_ms`. Pass the remaining time as the cutoff to [lantern_node_status_refresh](#function-lantern_node_status_refresh). On success and a match, open a Status request for that peer, v2 from Fulu and v1 earlier. Set its `status_ms` to `time_ms` only after a successful open.
 - Then the sidecar retry and the backfill's request.
 - Returns 1 when a response waits for room, else 0.
 

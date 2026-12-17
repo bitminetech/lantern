@@ -39,14 +39,14 @@ MULTIPLE = {
     "node_drop_sidecars": 2, "node_lacks_sidecars": 2, "node_sidecar_ask": 2,
     "node_backfill_ask": 3, "node_event": 3, "node_request": 9,
     "node_status_bytes": 2, "node_subscribe": 2, "node_message": 2,
-    "node_sync": 3, "node_run": 5, "node_publish": 2, "node_api_event": 10,
+    "node_sync": 4, "node_run": 5, "node_publish": 2, "node_api_event": 10,
 }
 SINGLE = """
 node_sig_input node_pool_checks node_shed node_import_now
 node_engine_next node_engine_failed node_engine_read
 node_enr node_lookup node_head node_backfill_link
 node_attnets
-node_message_bytes node_message_run node_status_refresh
+node_message_bytes node_message_run
 node_sidecar_retry node_envelope_fetch node_notice node_run_vote node_api_view
 node_api_rewards_state node_api_state node_proposer_put node_registration_put
 node_eth1_next node_eth1_block_add metrics_node
