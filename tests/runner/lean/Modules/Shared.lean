@@ -86,6 +86,7 @@ import LanternReference.DbDiffer
 import LanternReference.DbDropSidecars
 import LanternReference.DbFind
 import LanternReference.DbFindRoot
+import LanternReference.DbInit
 import LanternReference.DbInsert
 import LanternReference.DbLayout
 import LanternReference.DbSize
@@ -357,6 +358,7 @@ import LanternProofs.Baseline
 import LanternProofs.BlockScratchStores
 import LanternProofs.CheckpointIs
 import LanternProofs.CommitteeCacheInitWrites
+import LanternProofs.DbInit
 import LanternProofs.DbLayout.Memory
 import LanternProofs.DbSize.Arithmetic
 import LanternProofs.E1AbiCheckStores

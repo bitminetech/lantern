@@ -146,29 +146,52 @@ LOCAL_FUNCTION lantern_db_rehash
 9:  LEAVE 48
 END_FUNCTION lantern_db_rehash
 
-/* (room, slot, db): no records; first_slot and end_slot the slot. x19 room, x20 the slot, x21 db. Locals: L the size. */
+/* Validate the exact Db size before writing. Initialise the six header words
+ * and clear the block count and both empty tables, preserving any extra room. */
 FUNCTION lantern_db_init
-    ENTER (16 + 16)
-    mov     x19, x0
-    ldr     x20, [x1]
-    mov     x21, x2
-    add     x1, sp, #L
-    bl      lantern_db_size
-    cbnz    x0, 9f
-    ldr     x9, [x21]
-    ldr     x10, [sp, #L]
-    cmp     x9, x10
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0, #DbRoom_roots]
+    cbz     x9, 9f
+    sub     x10, x9, #1
+    tst     x9, x10
+    b.ne    9f
+    lsr     x10, x9, #61
+    cbnz    x10, 9f
+    lsl     x12, x9, #3
+    ldr     x10, [x0, #DbRoom_slots]
+    mov     x11, #DbSlot__mem
+    umulh   x13, x10, x11
+    cbnz    x13, 9f
+    mul     x10, x10, x11
+    adds    x12, x12, x10
+    b.cs    9f
+    adds    x12, x12, #DB_FIXED
+    b.cs    9f
+    ldr     x13, [x2]
+    cmp     x13, x12
     b.lo    8f
-    add     x0, x21, #8
-    sub     x1, x10, #8
-    ZERO_SPAN x0, x1, (L + 16)
-    stp     x20, x20, [x21, #Db_first_slot]
-    mov     x0, x19
-    add     x1, x21, #Db_slots
-    bl      lantern_db_layout
-9:  LEAVE (16 + 16)
+    ldr     x13, [x1]
+    str     x13, [x2, #Db_first_slot]
+    str     x13, [x2, #Db_end_slot]
+    mov     x11, #DB_FIXED
+    str     x11, [x2, #Db_slots]
+    ldr     x13, [x0, #DbRoom_slots]
+    str     x13, [x2, #(Db_slots + 8)]
+    add     x10, x10, #DB_FIXED
+    str     x10, [x2, #Db_roots]
+    str     x9, [x2, #(Db_roots + 8)]
+    add     x10, x2, #Db_blocks
+    sub     x12, x12, #Db_blocks
+1:  str     xzr, [x10]
+    add     x10, x10, #8
+    sub     x12, x12, #8
+    cbnz    x12, 1b
+    mov     x0, #LANTERN_OK
+    ret
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE (16 + 16)
+    ret
+9:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
 END_FUNCTION lantern_db_init
 
 /*

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind each linked Db part-layout entry and the two direct calls into it."""
+"""Bind each linked Db part-layout entry and the direct copy call into it."""
 
 import argparse
 from functools import cache
@@ -18,11 +18,11 @@ from check_seen_size_linked import archive_object
 from check_sha256_short_linked import symbol_addresses
 
 FN = "lantern_db_layout"
-CALLERS = ("lantern_db_init", "lantern_db_copy")
+CALLERS = ("lantern_db_copy",)
 ARGS = {
-    "x86_64": (bytes.fromhex("48 89 df 49 8d 74 24 18"), bytes.fromhex("48 89 ef 49 8d 74 24 18")),
-    "arm64": (struct.pack("<II", 0xAA1303E0, 0x910062A1), struct.pack("<II", 0xAA1403E0, 0x910062A1)),
-    "riscv64": (bytes.fromhex("26 85 93 85 89 01"), bytes.fromhex("4a 85 93 85 89 01")),
+    "x86_64": (bytes.fromhex("48 89 ef 49 8d 74 24 18"),),
+    "arm64": (struct.pack("<II", 0xAA1403E0, 0x910062A1),),
+    "riscv64": (bytes.fromhex("4a 85 93 85 89 01"),),
 }
 
 
@@ -84,7 +84,7 @@ def bind(target, preset, binary, prefixes, nm, bodies=None):
             targets.add(destination)
             callers[caller] = dict(site=hex(site), resume=hex(resume), destination=hex(destination),
                                    argument_bytes=arguments.hex())
-        ac.require(len(targets) == 1, f"{binary}: the two {profile} callers must share their layout entry")
+        ac.require(len(targets) == 1, f"{binary}: missing or ambiguous {profile} layout entry")
         address = targets.pop()
         if os_name != "macos":
             ac.require(address in local, f"{binary}: unexpected caller target {address:#x}")

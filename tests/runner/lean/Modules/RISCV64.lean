@@ -73,6 +73,7 @@ import LanternModels.RISCV64.lantern_db_differImage
 import LanternModels.RISCV64.lantern_db_drop_sidecarsImage
 import LanternModels.RISCV64.lantern_db_findImage
 import LanternModels.RISCV64.lantern_db_find_rootImage
+import LanternModels.RISCV64.lantern_db_initImage
 import LanternModels.RISCV64.lantern_db_insertImage
 import LanternModels.RISCV64.lantern_db_layoutImage
 import LanternModels.RISCV64.lantern_db_sizeImage
@@ -1292,6 +1293,9 @@ import LanternProofs.RISCV64.lantern_db_differ.Equal
 import LanternProofs.RISCV64.lantern_db_drop_sidecars.Equal
 import LanternProofs.RISCV64.lantern_db_find.Equal
 import LanternProofs.RISCV64.lantern_db_find_root.Equal
+import LanternProofs.RISCV64.lantern_db_init.Equal
+import LanternProofs.RISCV64.lantern_db_init.Program
+import LanternProofs.RISCV64.lantern_db_init.Replay
 import LanternProofs.RISCV64.lantern_db_insert.Equal
 import LanternProofs.RISCV64.lantern_db_layout.Decode
 import LanternProofs.RISCV64.lantern_db_layout.Equal

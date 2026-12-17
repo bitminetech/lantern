@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the sizing leaf and its two direct callers in every linked target profile."""
+"""Check the sizing leaf and its direct copy caller in every linked target profile."""
 
 import argparse
 from functools import cache
@@ -15,7 +15,7 @@ import artifact_common as ac
 from check_sha256_short_linked import executable_text, symbol_addresses
 
 FN = "lantern_db_size"
-CALLERS = ("lantern_db_init", "lantern_db_copy")
+CALLERS = ("lantern_db_copy",)
 BRANCH_SITES = (4, 16, 24, 44, 56, 64)
 FAILURE = 76
 

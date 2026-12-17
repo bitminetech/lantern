@@ -100,12 +100,12 @@ lantern_db_size(room, size) -> status
 
 - The baseline `equal` statements cover the result, byte accesses and preservation, ABI, effects and execution bounds. The `publicTrace` statements compare the data access trace and step count of two executions with the same public room bytes and layout. The `controlTrace` statements compare every retired instruction address up to and including the return. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_db_size/Statement.lean), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_db_size/Statement.lean), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_db_size/Statement.lean).
 - The return conditions cover modeled floating-point state, including XMM, MXCSR and MMX on x86-64, vector registers and FPSR on ARM64, and the Sail floating-point registers under LP64D. The pinned x86-64 and ARM64 models omit the x87 control word and FPCR respectively.
-- The [linked-image check](../../tests/runner/check_db_size_linked.py) compares the complete function bodies in the target executables with the modeled bodies and checks the direct calls from `lantern_db_init` and `lantern_db_copy`. It checks scalar and LX symbols where available, for both presets, and checks the same leaf and caller transfers in the runners for each fork. The proof requires these code bytes at their runtime placement with the ISA's modeled entry permissions and alignment.
+- The [linked-image check](../../tests/runner/check_db_size_linked.py) compares the complete function bodies in the target executables with the modeled bodies and checks the remaining direct call from `lantern_db_copy`. The [initializer proof](#function-lantern_db_init) checks the inlined sizing code. It checks scalar and LX symbols where available, for both presets, and checks the same leaf and caller transfers in the runners for each fork. The proof requires these code bytes at their runtime placement with the ISA's modeled entry permissions and alignment.
 - The RISC-V Sail proof places the linked instructions and both complete buffer extents in readable scalar-board RAM at addresses in `[0x80000000, 0x100000000)`, with write permission for `size`. Its minimal Linux nonvacuity witness maps the linked entry `0x16a260` at `0x8016a260` with load bias `0x80000000`.
 
 ### Test vectors
 
-- The [independent vector generator](../../tests/generator/direct/db_size.py) covers root validation and all four arithmetic overflow checks, with neighboring successful and failing cases. The [direct runner](../../tests/runner/db_size.py) checks output bytes, guard words, retained registers, stack use and both direct callers. Mapped runs execute the exact audited leaf bodies under the corresponding Linux ISA. Native runs link the target ABI assembly and check both direct callers with success, invalid rooms and short output buffers.
+- The [independent vector generator](../../tests/generator/direct/db_size.py) covers root validation and all four arithmetic overflow checks, with neighboring successful and failing cases. The [direct runner](../../tests/runner/db_size.py) checks output bytes, guard words, retained registers, stack use and the copy and initialization paths. Mapped runs execute the exact audited leaf bodies under the corresponding Linux ISA. Native runs link the target ABI assembly and check both the copy and initialization paths with success, invalid rooms and short output buffers.
 
 ## Function `lantern_db_init`
 
@@ -125,28 +125,66 @@ lantern_db_init(room, slot, db) -> status
 | `slot` | input | u64 |
 | `db` | output | `Db`, its `size` set |
 
+### Caller must
+
+- Supply 16 readable bytes for `room` and eight readable bytes for `slot`. Both capacities and the starting slot may take any u64 value.
+- Give `db` an independently established readable and writable extent of at least eight bytes. Store that exact byte count in the first little-endian u64. The remaining bytes may be arbitrary.
+- Align the three pointers to eight bytes and keep all extents inside the address space. Keep the output disjoint from both inputs. Maintain exclusive access to the output and stable input bytes for the duration of the call.
+- Establish the core ABI and the recorded image, stack and return conditions for the target. These conditions also apply to the call from `lantern_node_init`.
+
 ### Returns
 
-- `LANTERN_OK`: `db` is written.
-- `LANTERN_BUFFER_TOO_SMALL`: `db` is smaller than lantern_db_size of `room`.
-- `LANTERN_INVALID_OVERFLOW`: as lantern_db_size.
+- `LANTERN_INVALID_OVERFLOW` if the root capacity is zero or is not a power of two, or if the required size exceeds the u64 range.
+- `LANTERN_BUFFER_TOO_SMALL` if the room is valid and the required size exceeds the output extent.
+- `LANTERN_OK` otherwise. Both failure statuses preserve every output byte.
+
+### Function does
+
+- Computes the required byte count `N = 64 + 104 * room.slots + 8 * room.roots` using the same checks as [database sizing](#function-lantern_db_size). Checks the output extent before writing.
+- Preserves the size word, sets both slot endpoints to the starting slot and writes both counts and offsets. The slots begin at 64 and the roots at `64 + 104 * room.slots`.
+- Clears bytes 56 through `N - 1` on success, including the block count and both tables. Preserves unused capacity beyond the tables.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
-- Reads a file.
+- Reads any previous output byte beyond the size word or changes the inputs.
+- Calls another function or the OS, retains a pointer or publishes an external effect.
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
+- Stack use is eight bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
+- The instruction bounds are `40 + (N - 56)` on x86-64 and `40 + 4 * ((N - 56) / 8)` on ARM64 and RISC-V, using mathematical integers. The x86-64 model counts each byte iteration and the final zero-count step.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_db_init`, with `_` before it on macOS.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `room`, `slot`, `db`.
+- Role L0, with core arguments `room`, `slot`, `db` in that order and a status return.
+- The entry is `lantern_db_init` or `lx_lantern_db_init` for the accelerated copy, with the platform symbol prefix on macOS.
+
+### Reference
+
+The [initializer contract](../../lean/Reference/LanternReference/DbInit.lean) uses the [checked sizing reference](../../lean/Reference/LanternReference/DbSize.lean) backed by pinned EthLib arithmetic and the [part layout](../../lean/Reference/LanternReference/DbLayout.lean). The output is a Lantern storage format. The slot, capacities, extent and addresses are public.
+
+### Proofs
+
+- The `equal` claims cover status, capacity, the empty index, preservation on failure, byte accesses, the ABI, execution bounds and effects. The expected statements also check non-vacuity, public data traces and instruction addresses for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_db_init/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_db_init/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_db_init/Statement.lean).
+- The [linked checker](../../tests/runner/check_db_init_linked.py) compares the complete leaf including the inlined size, layout and clearing operations, resolves local RISC-V branches and checks the call destination, argument setup and continuation in node initialization. The caller remains responsible for valid buffers. The loader must preserve the checked bytes and transfers.
+- The RISC-V Sail proof requires the code and three extents in scalar-board RAM. The ABI harness supplements the modeled register checks with the x87 control word and ARM64 FPCR. The traces make no hardware timing claim.
+
+### Test vectors
+
+The [generator](../../tests/generator/db_init.py) covers 1,604 cases including invalid roots, arithmetic overflow, exact and short buffers, excess capacity and extreme slots. The [reference runner](../../tests/runner/lean/DbInitVectors.lean) checks the expected status and size. The [binary harness](../../tests/runner/db_init.c) checks the ABI and compares guarded pages for both inputs and the entire output.
+
+### Performance
+
+On the dedicated Linux x86-64 server, core 12, the inlined leaf removed three calls and its local stack frame. The table reports median nanoseconds per call and the observed range over 12 warmed pairs in alternating order. Each sample used 500,000 calls except the largest case, which used 25,000. The comparison uses the prior scalar mainnet implementation at `2cfc7707` and the new linked scalar body. The other ISAs share the stack reduction. Their speed has not been measured.
+
+| Slots | Roots | Output bytes | Prior median (range) | Inline median (range) |
+|---:|---:|---:|---:|---:|
+| 0 | 1 | 72 | 3.594 (3.580–3.617) | 2.255 (2.243–2.258) |
+| 1 | 2 | 184 | 11.681 (11.664–11.697) | 9.852 (9.805–9.927) |
+| 16 | 32 | 1,984 | 14.121 (14.104–14.138) | 12.816 (12.798–12.845) |
+| 256 | 512 | 30,784 | 100.014 (99.918–100.262) | 94.677 (94.554–94.996) |
+| 16 | 32 | 16 | 2.080 (1.934–2.086) | 1.324 (1.320–1.329) |
+| 0 | 3 | 64 | 2.273 (1.896–2.275) | 1.136 (1.133–1.138) |
 
 ## Function `lantern_db_copy`
 
@@ -759,7 +797,7 @@ lantern_db_layout(room, layout) -> status
 
 ### Effects
 
-- `lantern_db_init` and `lantern_db_copy` check the enclosing extent and room before they clear and populate the Db. Initialization prepares an empty index. Copy prepares the slot range before this call and copies the live entries and rebuilds the root table afterward.
+- `lantern_db_init` and `lantern_db_copy` check the enclosing extent and room before they clear and populate the Db. Initialization computes the same layout inline and prepares an empty index. Copy prepares the slot range before calling this helper and copies the live entries and rebuilds the root table afterward.
 
 ### Limits
 

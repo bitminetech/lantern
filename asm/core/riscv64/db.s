@@ -157,29 +157,55 @@ LOCAL_FUNCTION lantern_db_rehash
 9:  LEAVE 48
 END_FUNCTION lantern_db_rehash
 
-# (room, slot, db): no records; first_slot and end_slot the slot. s1 room, s2 the slot, s3 db. Locals: L the size.
+/* Validate the exact Db size before writing. Initialise the six header words
+ * and clear the block count and both empty tables, preserving any extra room. */
 FUNCTION lantern_db_init
-    ENTER 16
-    mv      s1, a0
-    ld      s2, 0(a1)
-    mv      s3, a2
-    addi    a1, sp, L
-    call    lantern_db_size
-    bnez    a0, 9f
-    ld      t0, 0(s3)
-    ld      t1, L(sp)
-    bltu    t0, t1, 8f
-    addi    a0, s3, 8
-    addi    a1, t1, -8
-    ZERO_SPAN a0, a1, (88 + 16)
-    sd      s2, Db_first_slot(s3)
-    sd      s2, Db_end_slot(s3)
-    mv      a0, s1
-    addi    a1, s3, Db_slots
-    call    lantern_db_layout
-9:  LEAVE 16
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, DbRoom_roots(a0)
+    beqz    t0, 9f
+    addi    t1, t0, -1
+    and     t1, t1, t0
+    bnez    t1, 9f
+    srli    t1, t0, 61
+    bnez    t1, 9f
+    slli    t2, t0, 3
+    ld      t0, DbRoom_slots(a0)
+    li      t1, DbSlot__mem
+    mulhu   t3, t0, t1
+    bnez    t3, 9f
+    mul     t0, t0, t1
+    add     t3, t2, t0
+    bltu    t3, t2, 9f
+    addi    t2, t3, DB_FIXED
+    bltu    t2, t3, 9f
+    ld      t3, 0(a2)
+    bltu    t3, t2, 8f
+    ld      t3, 0(a1)
+    sd      t3, Db_first_slot(a2)
+    sd      t3, Db_end_slot(a2)
+    li      t1, DB_FIXED
+    sd      t1, Db_slots(a2)
+    ld      t3, DbRoom_slots(a0)
+    sd      t3, (Db_slots + 8)(a2)
+    addi    t0, t0, DB_FIXED
+    sd      t0, Db_roots(a2)
+    ld      t3, DbRoom_roots(a0)
+    sd      t3, (Db_roots + 8)(a2)
+    addi    t0, a2, Db_blocks
+    addi    t2, t2, -Db_blocks
+1:  sd      zero, 0(t0)
+    addi    t0, t0, 8
+    addi    t2, t2, -8
+    bnez    t2, 1b
+    li      a0, LANTERN_OK
+    ret
 8:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    ret
+9:  li      a0, LANTERN_INVALID_OVERFLOW
+    ret
+    .option pop
 END_FUNCTION lantern_db_init
 
 # (db, room, out): the index in out with the capacities of room. s1 db, s2 room, s3 out, s4 the

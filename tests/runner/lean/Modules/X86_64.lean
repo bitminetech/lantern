@@ -73,6 +73,7 @@ import LanternModels.X86_64.lantern_db_differImage
 import LanternModels.X86_64.lantern_db_drop_sidecarsImage
 import LanternModels.X86_64.lantern_db_findImage
 import LanternModels.X86_64.lantern_db_find_rootImage
+import LanternModels.X86_64.lantern_db_initImage
 import LanternModels.X86_64.lantern_db_insertImage
 import LanternModels.X86_64.lantern_db_layoutImage
 import LanternModels.X86_64.lantern_db_sizeImage
@@ -971,6 +972,7 @@ import LanternProofs.X86_64.lantern_db_differ.Equal
 import LanternProofs.X86_64.lantern_db_drop_sidecars.Equal
 import LanternProofs.X86_64.lantern_db_find.Equal
 import LanternProofs.X86_64.lantern_db_find_root.Equal
+import LanternProofs.X86_64.lantern_db_init.Equal
 import LanternProofs.X86_64.lantern_db_insert.Equal
 import LanternProofs.X86_64.lantern_db_layout.Equal
 import LanternProofs.X86_64.lantern_db_layout.Execution

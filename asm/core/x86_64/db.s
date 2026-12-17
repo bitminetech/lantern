@@ -145,30 +145,50 @@ LOCAL_FUNCTION lantern_db_rehash
 9:  LEAVE 48
 END_FUNCTION lantern_db_rehash
 
-# (room, slot, db): no records; first_slot and end_slot the slot. rbx room, rbp the slot, r12 db. Locals: L the size.
+/* Validate the exact Db size before writing. Initialise the six header words
+ * and clear the block count and both empty tables, preserving any extra room. */
 FUNCTION lantern_db_init
-    ENTER (16 + 16)
-    mov     %rdi, %rbx
-    mov     (%rsi), %rbp
-    mov     %rdx, %r12
-    lea     L(%rsp), %rsi
-    call    lantern_db_size
+    UNWIND_END_PROLOGUE
+    mov     %rdx, %r9
+    mov     DbRoom_roots(%rdi), %rax
     test    %rax, %rax
+    jz      9f
+    lea     -1(%rax), %rcx
+    test    %rcx, %rax
     jnz     9f
-    mov     L(%rsp), %rax
-    cmp     %rax, (%r12)
+    mov     %rax, %rcx
+    shr     $61, %rcx
+    jnz     9f
+    lea     (,%rax,8), %r8
+    mov     DbRoom_slots(%rdi), %rax
+    mov     $DbSlot__mem, %ecx
+    mul     %rcx
+    jc      9f
+    add     %rax, %r8
+    jc      9f
+    add     $DB_FIXED, %r8
+    jc      9f
+    cmp     %r8, (%r9)
     jb      8f
-    lea     8(%r12), %rdi
-    lea     -8(%rax), %rsi
-    ZERO_SPAN %rdi, %rsi, (L + 16)
-    mov     %rbp, Db_first_slot(%r12)
-    mov     %rbp, Db_end_slot(%r12)
-    mov     %rbx, %rdi
-    lea     Db_slots(%r12), %rsi
-    call    lantern_db_layout
-9:  LEAVE (16 + 16)
+    mov     (%rsi), %rcx
+    mov     %rcx, Db_first_slot(%r9)
+    mov     %rcx, Db_end_slot(%r9)
+    movq    $DB_FIXED, Db_slots(%r9)
+    mov     DbRoom_slots(%rdi), %rcx
+    mov     %rcx, (Db_slots + 8)(%r9)
+    add     $DB_FIXED, %rax
+    mov     %rax, Db_roots(%r9)
+    mov     DbRoom_roots(%rdi), %rcx
+    mov     %rcx, (Db_roots + 8)(%r9)
+    lea     Db_blocks(%r9), %rdi
+    lea     -Db_blocks(%r8), %rcx
+    xor     %eax, %eax
+    rep stosb
+    ret
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE (16 + 16)
+    ret
+9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
 END_FUNCTION lantern_db_init
 
 # (db, room, out): the index in out with the capacities of room. rbx db, rbp room, r12 out, r13 the
