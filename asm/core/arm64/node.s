@@ -4598,19 +4598,20 @@ LOCAL_FUNCTION lantern_node_blobs_held
     ret
 END_FUNCTION lantern_node_blobs_held
 
-/* x0 = 1 when the node x19 samples the column x0, else 0. A leaf; uses x9, x10. */
+/* Test one column of the 128-bit SSZ sampling mask. Out-of-range indices yield zero. */
 LOCAL_FUNCTION lantern_node_sampled
     UNWIND_END_PROLOGUE
-    cmp     x0, #128
-    b.hs    1f
-    lsr     x9, x0, #3
-    add     x9, x9, #Node_columns
-    ldrb    w9, [x19, x9]
-    and     x10, x0, #7
-    lsr     x9, x9, x10
-    and     x0, x9, #1
-    ret
-1:  mov     x0, #0
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    ldr     x11, [x1]
+    cmp     x11, #128
+    csel    x10, x10, xzr, lo
+    cmp     x11, #64
+    csel    x9, x9, x10, lo
+    lsr     x9, x9, x11
+    and     x9, x9, #1
+    str     x9, [x2]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_sampled
 
@@ -6228,9 +6229,13 @@ LOCAL_FUNCTION lantern_node_event
     b.eq    643f
     cmp     x9, #GOSSIP_DATA_COLUMN_SIDECAR    /* a column sidecar: of a column the node samples */
     b.ne    65f
-    ldr     x0, [x21, #NodeEvent_index]
+    add     x0, x19, #Node_columns
+    add     x1, x21, #NodeEvent_index
+    add     x2, sp, #(L + 48)
     bl      lantern_node_sampled
-    cbz     x0, 65f
+    cbnz    x0, 65f
+    ldr     x9, [sp, #(L + 48)]
+    cbz     x9, 65f
 643: add    x0, x21, #NodeEvent_root
     ldr     x1, [x21, #NodeEvent_index]
     NODE_BLOB_LOOKUP (L + 48)
@@ -6336,9 +6341,13 @@ LOCAL_FUNCTION lantern_node_event
     NODE_FORK (L + (48 + NODE_CURRENT_SLOT_BYTES))
     cmp     x0, #FORK_FULU
     b.lo    771f
-    ldr     x0, [x22, #NodeBlob_index]
+    add     x0, x19, #Node_columns
+    add     x1, x22, #NodeBlob_index
+    add     x2, sp, #(L + 48)
     bl      lantern_node_sampled
-    cbz     x0, 78f
+    cbnz    x0, 78f
+    ldr     x9, [sp, #(L + 48)]
+    cbz     x9, 78f
 771: add    x0, x21, #NodeEvent_root           /* valid, and not held yet: the entry takes the root */
     ldr     x1, [x22, #NodeBlob_index]
     NODE_BLOB_LOOKUP (L + 48)
@@ -8579,10 +8588,10 @@ END_FUNCTION lantern_node_lookup
 /*
  * The gossip topics of the fork x0 at the ForkDigest x1: an event of kind x2 (SUBSCRIBE or
  * UNSUBSCRIBE) for each. x21 the fork, x22 a subnet, x25 the subnets. Locals: L the digest, L+8
- * the kind.
+ * the kind. L+16 the column, L+24 its sampling flag.
  */
 LOCAL_FUNCTION lantern_node_topics
-    ENTER 16
+    ENTER 32
     mov     x21, x0
     stp     x1, x2, [sp, #L]
     .irp name, GOSSIP_BEACON_BLOCK, GOSSIP_BEACON_AGGREGATE_AND_PROOF, GOSSIP_VOLUNTARY_EXIT, GOSSIP_PROPOSER_SLASHING, GOSSIP_ATTESTER_SLASHING
@@ -8668,9 +8677,14 @@ LOCAL_FUNCTION lantern_node_topics
     mov     x22, #0
 5:  cmp     x22, #128
     b.hs    9f
-    mov     x0, x22
+    add     x0, x19, #Node_columns
+    str     x22, [sp, #(L + 16)]
+    add     x1, sp, #(L + 16)
+    add     x2, sp, #(L + 24)
     bl      lantern_node_sampled
-    cbz     x0, 7f
+    cbnz    x0, 7f
+    ldr     x9, [sp, #(L + 24)]
+    cbz     x9, 7f
     udiv    x9, x22, x25                    /* compute_subnet_for_data_column_sidecar: column % DATA_COLUMN_SIDECAR_SUBNET_COUNT */
     msub    x1, x9, x25, x22
     mov     x10, #1
@@ -8689,7 +8703,7 @@ LOCAL_FUNCTION lantern_node_topics
     bl      lantern_node_sub
 7:  add     x22, x22, #1
     b       5b
-9:  LEAVE 16
+9:  LEAVE 32
 END_FUNCTION lantern_node_topics
 
 /*

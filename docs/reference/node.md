@@ -7305,6 +7305,8 @@ lantern_node_event(event)
 
 ### Function does
 
+- Pass the column from the event or the pending blob entry. Check [lantern_node_sampled](#function-lantern_node_sampled) status before testing the output flag.
+
 - Does what node.md says the step does for the event's kind.
 
 ### Function never
@@ -11276,42 +11278,54 @@ lantern_node_run_vote(work, event) -> status
 
 ## Function `lantern_node_sampled`
 
-Whether the node samples a column.
+Test one column of the node's sampling mask.
 
 ### Signature
 
 ```
-lantern_node_sampled(column) -> flag
+lantern_node_sampled(columns, index, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `column` | input | u64 in a register |
+| `columns` | input | pointer to the 16-byte SSZ sampling mask |
+| `index` | input | pointer to the u64 column number |
+| `out` | output | pointer to a u64 Boolean |
+
+### Returns
+
+- `LANTERN_OK` for every index, including indices outside the mask.
+
+### Caller must
+
+- Provide 8-byte aligned non-wrapping ranges of 16, 8 and 8 bytes. Establish their lengths independently. Keep both inputs readable and stable. Keep the writable output separate from both inputs, code and the callee's return address. All fields are public.
 
 ### Function does
 
-- Returns 1 when the node samples the column, else 0.
+- Write one if the index is below 128 and its bit is set, else zero. Column zero occupies the low bit of byte zero. Both halves of the mask are read for every index.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Writes to the mask or index, calls another function, retains a pointer or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 13 modeled instructions on x86-64, 12 on ARM64 and 15 on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_sampled`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9, x10; rax, rcx; a0, t0, t1.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `column`.
+- Argument order: `columns`, `index`, `out`.
+
+### Reference
+
+- [ETHLIB decoding and SSZ bit selection](../../lean/Reference/LanternReference/NodeSampled.lean), [guarded vectors](../../tests/generator/node_sampled.py) and [linked caller checks](../../tests/runner/check_node_sampled_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_sampled/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_sampled/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_sampled/Statement.lean).
 
 ## Function `lantern_node_seg_end`
 
@@ -12388,6 +12402,8 @@ lantern_node_topics(fork, digest, kind)
 
 ### Function does
 
+- Pass the column from the subscription loop in a separate stack word. Check [lantern_node_sampled](#function-lantern_node_sampled) status before testing the output flag.
+
 - Queues an event of `kind` for each gossip topic of the fork at the ForkDigest.
 
 ### Function never
@@ -12396,7 +12412,7 @@ lantern_node_topics(fork, digest, kind)
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 

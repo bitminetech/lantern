@@ -466,6 +466,8 @@ import Registered.X86_64.lantern_node_free_envelope.Statement
 import Registered.X86_64.lantern_node_free_envelope.Axioms
 import Registered.X86_64.lantern_node_free_block.Statement
 import Registered.X86_64.lantern_node_free_block.Axioms
+import Registered.X86_64.lantern_node_sampled.Statement
+import Registered.X86_64.lantern_node_sampled.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

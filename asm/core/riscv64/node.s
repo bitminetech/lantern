@@ -5134,20 +5134,27 @@ LOCAL_FUNCTION lantern_node_blobs_held
     .option pop
 END_FUNCTION lantern_node_blobs_held
 
-/* a0 = 1 when the node s1 samples the column a0, else 0. A leaf; uses t0, t1. */
+/* Test one column of the 128-bit SSZ sampling mask. Out-of-range indices yield zero. */
 LOCAL_FUNCTION lantern_node_sampled
     UNWIND_END_PROLOGUE
-    li      t0, 128
-    bgeu    a0, t0, 1f
-    srli    t0, a0, 3
-    add     t0, t0, s1
-    lbu     t0, Node_columns(t0)
-    andi    t1, a0, 7
-    srl     t0, t0, t1
-    andi    a0, t0, 1
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    ld      t2, 0(a1)
+    sltiu   t3, t2, 64
+    sltiu   t4, t2, 128
+    sub     t4, t3, t4
+    sub     t3, zero, t3
+    and     t0, t0, t3
+    and     t1, t1, t4
+    or      t0, t0, t1
+    srl     t0, t0, t2
+    andi    t0, t0, 1
+    sd      t0, 0(a2)
+    li      a0, 0
     ret
-1:  li      a0, 0
-    ret
+    .option pop
 END_FUNCTION lantern_node_sampled
 
 /* Count the sampled columns in two u64 words and write the count to out. */
@@ -6323,9 +6330,13 @@ LOCAL_FUNCTION lantern_node_event
     beq     t0, t1, 643f
     li      t1, GOSSIP_DATA_COLUMN_SIDECAR  # a column sidecar: of a column the node samples
     bne     t0, t1, 65f
-    ld      a0, NodeEvent_index(s3)
+    addi    a0, s1, Node_columns
+    addi    a1, s3, NodeEvent_index
+    addi    a2, sp, L + 48
     call    lantern_node_sampled
-    beqz    a0, 65f
+    bnez    a0, 65f
+    ld      t0, (L + 48)(sp)
+    beqz    t0, 65f
 643: addi   a0, s3, NodeEvent_root
     ld      a1, NodeEvent_index(s3)
     NODE_BLOB_LOOKUP (48)
@@ -6430,9 +6441,13 @@ LOCAL_FUNCTION lantern_node_event
     NODE_FORK (L + (48 + NODE_CURRENT_SLOT_BYTES))
     li      t0, FORK_FULU
     bltu    a0, t0, 771f
-    ld      a0, NodeBlob_index(s4)
+    addi    a0, s1, Node_columns
+    addi    a1, s4, NodeBlob_index
+    addi    a2, sp, L + 48
     call    lantern_node_sampled
-    beqz    a0, 78f
+    bnez    a0, 78f
+    ld      t0, (L + 48)(sp)
+    beqz    t0, 78f
 771: addi   a0, s3, NodeEvent_root          # valid, and not held yet: the entry takes the root
     ld      a1, NodeBlob_index(s4)
     NODE_BLOB_LOOKUP (48)
@@ -8754,10 +8769,10 @@ END_FUNCTION lantern_node_lookup
 /*
  * The gossip topics of the fork a0 at the ForkDigest a1: an event of kind a2 (SUBSCRIBE or
  * UNSUBSCRIBE) for each. s3 the fork, s4 a subnet, s7 the subnets. Locals: L the digest, L+8 the
- * kind.
+ * kind. L+16 the column, L+24 its sampling flag.
  */
 LOCAL_FUNCTION lantern_node_topics
-    ENTER 16
+    ENTER 32
     mv      s3, a0
     sd      a1, L(sp)
     sd      a2, (L + 8)(sp)
@@ -8854,9 +8869,14 @@ LOCAL_FUNCTION lantern_node_topics
     li      s4, 0
 5:  li      t0, 128
     bgeu    s4, t0, 9f
-    mv      a0, s4
+    addi    a0, s1, Node_columns
+    sd      s4, (L + 16)(sp)
+    addi    a1, sp, L + 16
+    addi    a2, sp, L + 24
     call    lantern_node_sampled
-    beqz    a0, 7f
+    bnez    a0, 7f
+    ld      t0, (L + 24)(sp)
+    beqz    t0, 7f
     remu    a1, s4, s7                      # compute_subnet_for_data_column_sidecar: column % DATA_COLUMN_SIDECAR_SUBNET_COUNT
     li      t0, 1
     sll     t0, t0, a1
@@ -8875,7 +8895,7 @@ LOCAL_FUNCTION lantern_node_topics
     call    lantern_node_sub
 7:  addi    s4, s4, 1
     j       5b
-9:  LEAVE 16
+9:  LEAVE 32
 END_FUNCTION lantern_node_topics
 
 /*
