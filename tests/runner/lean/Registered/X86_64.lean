@@ -524,6 +524,8 @@ import Registered.X86_64.lantern_node_reorg_count.Statement
 import Registered.X86_64.lantern_node_reorg_count.Axioms
 import Registered.X86_64.lantern_node_eth1_check_due.Statement
 import Registered.X86_64.lantern_node_eth1_check_due.Axioms
+import Registered.X86_64.lantern_node_archive_queue.Statement
+import Registered.X86_64.lantern_node_archive_queue.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

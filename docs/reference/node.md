@@ -81,7 +81,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_archive`](#function-lantern_node_archive): moves the finalized chain into the Db.
 - [`lantern_node_archive_base`](#function-lantern_node_archive_base): the base of a replay among the Db's state records.
 - [`lantern_node_archive_done`](#function-lantern_node_archive_done): publishes the archive cursor after a successful database insertion.
-- [`lantern_node_archive_queue`](#function-lantern_node_archive_queue): queues the archive of a finalized block's post-state.
+- [`lantern_node_archive_queue`](#function-lantern_node_archive_queue): fills the payload of a reserved state archive action.
 - [`lantern_node_archive_state`](#function-lantern_node_archive_state): the BeaconState of an archive record's SSZ bytes.
 - [`lantern_node_attnets`](#function-lantern_node_attnets): the attestation subnets of the node at an epoch.
 - [`lantern_node_attnets_set`](#function-lantern_node_attnets_set): sets the node's attestation subnets of an epoch.
@@ -4517,6 +4517,8 @@ lantern_node_archive(block)
 
 ### Function does
 
+- For a finalized block with a state ID, require a nonzero archive interval and a clear busy flag. Reserve a 120-byte `NODE_ACT_DB_ARCHIVE` when the previous slot is 2^64 − 1 or the new slot divided by the interval exceeds the previous slot divided by the interval. Pass the block and cursor data to [lantern_node_archive_queue](#function-lantern_node_archive_queue) with the reserved payload at offset 16. Set `archive_busy` after the payload is complete.
+
 - When freeing an envelope, pass its ID, status and length as a single descriptor to [lantern_node_free_envelope](#function-lantern_node_free_envelope). Check status before reading the released ID. Hand a nonzero ID directly to lantern_node_ids for BYTES_FREE.
 
 - With `NODE_FLAG_DB`: the canonical blocks from `db_next_slot` to the finalized block and their sidecars go to the Db in slot order: a record of each in the index and in a DB_APPEND action, then their bytes and entries go.
@@ -4637,41 +4639,58 @@ lantern_node_archive_done(view, out) -> status
 
 ## Function `lantern_node_archive_queue`
 
-Queues the archive of a finalized block's post-state.
+Fills the payload of a reserved state archive action.
 
 ### Signature
 
 ```
-lantern_node_archive_queue(block, slot)
+lantern_node_archive_queue(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `block` | input | the finalized `NodeBlock` |
-| `slot` | input | u64 in a register |
+| `view` | input | Slot, state ID, previous archive segment and end as four little-endian u64 words, followed by the 32-byte block root |
+| `out` | output | 104-byte payload following the 16-byte `NODE_ACT_DB_ARCHIVE` header |
+
+### Returns
+
+- Returns `OK` (0).
+
+### Caller must
+
+- Lend a public, readable 64-byte view and an exclusively writable, disjoint 104-byte payload for the call. Align both to 8 bytes.
+- For a queued action, provide the finalized block’s slot, live state ID and root and the current archive cursor. The computation accepts every bit pattern.
 
 ### Function does
 
-- With `archive_slots` not 0, a post-state, `archive_busy` 0, and `archive_slot` 2^64 - 1 or below `slot` by a run of `archive_slots`: queues a NODE_ACT_DB_ARCHIVE of the post-state (node.md, the archive).
+- Write the state ID and the segment number (slot divided by 8192). Use the previous end as the record offset for a matching segment and zero otherwise.
+- Set the record kind to `DB_STATE` (4) at offset zero or `DB_STATE_DIFF` (5) elsewhere. Write the slot, a zero index, the complete root and three zero words for the pending data header. All words use little-endian encoding.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the old output, modifies the input, retains either pointer, calls another function or submits I/O.
+
+### Effects
+
+- Writes exactly the thirteen payload words. No OS effects.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Uses 8 stack bytes on x86-64 including the return address and none on ARM64 or RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_archive_queue`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `block`, `slot`.
+- L0, local to the core object. The section 6 argument order is `view`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodeArchiveQueue.ref` uses ETHLIB slots and little-endian decoding. The theorem `rootCopied` establishes equality of the two ETHLIB roots across the input and final memories.
+
+### Proofs
+
+- `Lantern.<ISA>.lantern_node_archive_queue.equal` covers all payload bytes. The linked checks bind eligibility, reservation, view construction and publication of the busy flag in the archive caller. That caller owns the interval policy and the action reservation.
 
 ## Function `lantern_node_archive_state`
 

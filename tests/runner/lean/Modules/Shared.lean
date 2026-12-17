@@ -209,6 +209,7 @@ import LanternReference.MetricsObserve
 import LanternReference.NextForkEpoch
 import LanternReference.NodeAggregate
 import LanternReference.NodeArchiveDone
+import LanternReference.NodeArchiveQueue
 import LanternReference.NodeAttnetsSet
 import LanternReference.NodeAwait
 import LanternReference.NodeBlobHeld

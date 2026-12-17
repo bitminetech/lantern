@@ -3188,55 +3188,40 @@ LOCAL_FUNCTION lantern_node_archive_base
     ret
 END_FUNCTION lantern_node_archive_base
 
-/*
- * The archive (node.md) of the finalized NodeBlock x0 at slot x1, in the Db: with
- * archive_slots not 0, a post-state, archive_busy 0, and archive_slot 2^64 - 1 or below the slot
- * by a run of archive_slots, a NODE_ACT_DB_ARCHIVE of its post-state. x20 the block, x21 the slot.
- */
+/* Fill the 104-byte state archive payload after reserving the action header. */
 LOCAL_FUNCTION lantern_node_archive_queue
-    ENTER 0
-    mov     x20, x0
-    mov     x21, x1
-    LDQ     x9, x19, Node_archive_slots
-    cbz     x9, 9f
-    ldr     x10, [x20, #NodeBlock_state_id]
-    cbz     x10, 9f
-    LDQ     x10, x19, Node_archive_busy
-    cbnz    x10, 9f
-    LDQ     x10, x19, Node_archive_slot
-    cmn     x10, #1
-    b.eq    1f
-    udiv    x11, x21, x9
-    udiv    x12, x10, x9
-    cmp     x11, x12
-    b.ls    9f
-1:  mov     x0, #NODE_ACT_DB_ARCHIVE
-    mov     x1, #NODE_ACT_DB_ARCHIVE_SIZE
-    bl      lantern_node_act
-    ldr     x9, [x20, #NodeBlock_state_id]
-    lsr     x10, x21, #DB_SEGMENT_SHIFT
-    stp     x9, x10, [x0, #16]
-    LDQ     x11, x19, Node_archive_segment  /* at the end of its state segment, or a new one */
-    mov     x12, #0
-    cmp     x11, x10
-    b.ne    2f
-    LDQ     x12, x19, Node_archive_end
-2:  str     x12, [x0, #32]
-    add     x13, x0, #40                    /* the DbRecord: a full state at offset 0, else a diff */
-    mov     x9, #DB_STATE
-    mov     x10, #DB_STATE_DIFF
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    ldr     x11, [x0, #16]
+    ldr     x12, [x0, #24]
+    str     x10, [x1]
+    lsr     x10, x9, #DB_SEGMENT_SHIFT
+    cmp     x10, x11
+    csel    x12, x12, xzr, eq
+    str     x10, [x1, #8]
+    str     x12, [x1, #16]
+    mov     x10, #DB_STATE
+    mov     x11, #DB_STATE_DIFF
     cmp     x12, #0
-    csel    x9, x9, x10, eq
-    stp     x9, x21, [x13, #DbRecord_kind]
-    str     xzr, [x13, #DbRecord_index]
-    add     x9, x20, #NodeBlock_root
-    add     x10, x13, #DbRecord_root
-    COPY32  x10, x9
-    stp     xzr, xzr, [x13, #DbRecord_bytes]
-    str     xzr, [x13, #DbRecord_length]
-    mov     x9, #1
-    STQ     x9, x19, Node_archive_busy
-9:  LEAVE 0
+    csel    x10, x10, x11, eq
+    str     x10, [x1, #24]
+    str     x9, [x1, #32]
+    mov     x10, #0
+    str     x10, [x1, #40]
+    ldr     x9, [x0, #32]
+    str     x9, [x1, #48]
+    ldr     x9, [x0, #40]
+    str     x9, [x1, #56]
+    ldr     x9, [x0, #48]
+    str     x9, [x1, #64]
+    ldr     x9, [x0, #56]
+    str     x9, [x1, #72]
+    str     x10, [x1, #80]
+    str     x10, [x1, #88]
+    str     x10, [x1, #96]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_archive_queue
 
 /* After db_add accepts the record, publish the slot, earliest slot,
@@ -4279,9 +4264,35 @@ LOCAL_FUNCTION lantern_node_archive
     LDQ     x9, x19, Node_custody_count
     LDQ     x10, x19, Node_custody_slot
     stp     x9, x10, [x0, #40]
-    mov     x0, x26                         /* and the archive's state record */
-    mov     x1, x28
+    /* Reserve a state action only on the first eligible finalized slot in a new interval. */
+    LDQ     x9, x19, Node_archive_slots
+    cbz     x9, 21f
+    ldr     x10, [x26, #NodeBlock_state_id]
+    cbz     x10, 21f
+    LDQ     x10, x19, Node_archive_busy
+    cbnz    x10, 21f
+    LDQ     x10, x19, Node_archive_slot
+    cmn     x10, #1
+    b.eq    815f
+    udiv    x11, x28, x9
+    udiv    x12, x10, x9
+    cmp     x11, x12
+    b.ls    21f
+815:mov     x0, #NODE_ACT_DB_ARCHIVE
+    mov     x1, #NODE_ACT_DB_ARCHIVE_SIZE
+    bl      lantern_node_act
+    add     x1, x0, #16
+    ldr     x9, [x26, #NodeBlock_state_id]
+    stp     x28, x9, [sp, #L]
+    LDQ     x9, x19, Node_archive_segment
+    LDQ     x10, x19, Node_archive_end
+    stp     x9, x10, [sp, #(L + 16)]
+    add     x9, sp, #(L + 32)
+    COPY32  x9, x26
+    add     x0, sp, #L
     bl      lantern_node_archive_queue
+    mov     x9, #1
+    STQ     x9, x19, Node_archive_busy
 21: mov     x0, x26                         /* the block's bytes go, unless a stream sends them or its envelope */
     mov     x2, x0
     ldr     x0, [x19, #Node_streams]

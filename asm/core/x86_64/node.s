@@ -3665,62 +3665,41 @@ LOCAL_FUNCTION lantern_node_archive_base
     ret
 END_FUNCTION lantern_node_archive_base
 
-/*
- * The archive (node.md) of the finalized NodeBlock rdi at slot rsi, in the Db: with archive_slots
- * not 0, a post-state, archive_busy 0, and archive_slot 2^64 - 1 or below the slot by a run of
- * archive_slots, a NODE_ACT_DB_ARCHIVE of its post-state. r12 the block, r13 the slot.
- */
+/* Fill the 104-byte state archive payload after reserving the action header. */
 LOCAL_FUNCTION lantern_node_archive_queue
-    ENTER 0
-    mov     %rdi, %r12
-    mov     %rsi, %r13
-    mov     Node_archive_slots(%rbx), %rcx
-    test    %rcx, %rcx
-    jz      9f
-    cmpq    $0, NodeBlock_state_id(%r12)
-    je      9f
-    cmpq    $0, Node_archive_busy(%rbx)
-    jne     9f
-    mov     Node_archive_slot(%rbx), %r8
-    cmp     $-1, %r8
-    je      1f
-    mov     %r13, %rax
-    xor     %edx, %edx
-    div     %rcx
-    mov     %rax, %r9
-    mov     %r8, %rax
-    xor     %edx, %edx
-    div     %rcx
-    cmp     %rax, %r9
-    jbe     9f
-1:  mov     $NODE_ACT_DB_ARCHIVE, %edi
-    mov     $NODE_ACT_DB_ARCHIVE_SIZE, %esi
-    call    lantern_node_act
-    mov     NodeBlock_state_id(%r12), %rcx
-    mov     %rcx, 16(%rax)
-    mov     %r13, %rcx
-    shr     $DB_SEGMENT_SHIFT, %rcx
-    mov     %rcx, 24(%rax)
-    xor     %edx, %edx                      # at the end of its state segment, or a new one
-    cmp     Node_archive_segment(%rbx), %rcx
-    jne     2f
-    mov     Node_archive_end(%rbx), %rdx
-2:  mov     %rdx, 32(%rax)
-    mov     $DB_STATE, %ecx                 # the DbRecord: a full state at offset 0, else a diff
-    mov     $DB_STATE_DIFF, %r8d
-    test    %rdx, %rdx
-    cmovnz  %r8, %rcx
-    mov     %rcx, (40 + DbRecord_kind)(%rax)
-    mov     %r13, (40 + DbRecord_slot)(%rax)
-    movq    $0, (40 + DbRecord_index)(%rax)
-    lea     (40 + DbRecord_root)(%rax), %rdi
-    lea     NodeBlock_root(%r12), %rsi
-    COPY32  %rdi, %rsi
-    movq    $0, (40 + DbRecord_bytes)(%rax)
-    movq    $0, (40 + DbRecord_bytes + 8)(%rax)
-    movq    $0, (40 + DbRecord_length)(%rax)
-    movq    $1, Node_archive_busy(%rbx)
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     8(%rdi), %r9
+    mov     16(%rdi), %rcx
+    mov     24(%rdi), %r8
+    mov     %r9, (%rsi)
+    xor     %r9d, %r9d
+    shr     $DB_SEGMENT_SHIFT, %rax
+    cmp     %rcx, %rax
+    cmovne  %r9, %r8
+    mov     %rax, 8(%rsi)
+    mov     %r8, 16(%rsi)
+    mov     $DB_STATE, %eax
+    mov     $DB_STATE_DIFF, %ecx
+    test    %r8, %r8
+    cmovne  %rcx, %rax
+    mov     %rax, 24(%rsi)
+    mov     (%rdi), %rax
+    mov     %rax, 32(%rsi)
+    mov     %r9, 40(%rsi)
+    mov     32(%rdi), %rax
+    mov     %rax, 48(%rsi)
+    mov     40(%rdi), %rax
+    mov     %rax, 56(%rsi)
+    mov     48(%rdi), %rax
+    mov     %rax, 64(%rsi)
+    mov     56(%rdi), %rax
+    mov     %rax, 72(%rsi)
+    mov     %r9, 80(%rsi)
+    mov     %r9, 88(%rsi)
+    mov     %r9, 96(%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_archive_queue
 
 /* After db_add accepts the record, publish the slot, earliest slot,
@@ -4782,9 +4761,45 @@ LOCAL_FUNCTION lantern_node_archive
     mov     %rcx, 40(%rax)
     mov     Node_custody_slot(%rbx), %rcx
     mov     %rcx, 48(%rax)
-    mov     S8(%rsp), %rdi                  # and the archive's state record
-    mov     S10(%rsp), %rsi
+    /* Reserve a state action only on the first eligible finalized slot in a new interval. */
+    mov     S8(%rsp), %rdi
+    mov     Node_archive_slots(%rbx), %rcx
+    test    %rcx, %rcx
+    jz      21f
+    cmpq    $0, NodeBlock_state_id(%rdi)
+    je      21f
+    cmpq    $0, Node_archive_busy(%rbx)
+    jne     21f
+    mov     Node_archive_slot(%rbx), %r8
+    cmp     $-1, %r8
+    je      815f
+    mov     S10(%rsp), %rax
+    xor     %edx, %edx
+    div     %rcx
+    mov     %rax, %r9
+    mov     %r8, %rax
+    xor     %edx, %edx
+    div     %rcx
+    cmp     %rax, %r9
+    jbe     21f
+815:mov     $NODE_ACT_DB_ARCHIVE, %edi
+    mov     $NODE_ACT_DB_ARCHIVE_SIZE, %esi
+    call    lantern_node_act
+    lea     16(%rax), %rsi
+    mov     S8(%rsp), %rdx
+    mov     S10(%rsp), %rax
+    mov     %rax, L(%rsp)
+    mov     NodeBlock_state_id(%rdx), %rax
+    mov     %rax, (L + 8)(%rsp)
+    mov     Node_archive_segment(%rbx), %rax
+    mov     %rax, (L + 16)(%rsp)
+    mov     Node_archive_end(%rbx), %rax
+    mov     %rax, (L + 24)(%rsp)
+    lea     (L + 32)(%rsp), %rdi
+    COPY32  %rdi, %rdx
+    lea     L(%rsp), %rdi
     call    lantern_node_archive_queue
+    movq    $1, Node_archive_busy(%rbx)
 21: mov     S8(%rsp), %rdi                  # the block's bytes go, unless a stream sends them or its envelope
     mov     %rdi, %rdx
     mov     Node_streams(%rbx), %rdi

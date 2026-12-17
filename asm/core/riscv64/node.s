@@ -3813,54 +3813,43 @@ LOCAL_FUNCTION lantern_node_archive_base
     ret
 END_FUNCTION lantern_node_archive_base
 
-/*
- * The archive (node.md) of the finalized NodeBlock a0 at slot a1, in the Db: with archive_slots
- * not 0, a post-state, archive_busy 0, and archive_slot 2^64 - 1 or below the slot by a run of
- * archive_slots, a NODE_ACT_DB_ARCHIVE of its post-state. s7 the block, s8 the slot.
- */
+/* Fill the 104-byte state archive payload after reserving the action header. */
 LOCAL_FUNCTION lantern_node_archive_queue
-    ENTER 0
-    mv      s7, a0
-    mv      s8, a1
-    LDQ     t0, s1, Node_archive_slots
-    beqz    t0, 9f
-    ld      t1, NodeBlock_state_id(s7)
-    beqz    t1, 9f
-    LDQ     t1, s1, Node_archive_busy
-    bnez    t1, 9f
-    LDQ     t1, s1, Node_archive_slot
-    li      t2, -1
-    beq     t1, t2, 1f
-    divu    t2, s8, t0
-    divu    t3, t1, t0
-    bleu    t2, t3, 9f
-1:  li      a0, NODE_ACT_DB_ARCHIVE
-    li      a1, NODE_ACT_DB_ARCHIVE_SIZE
-    call    lantern_node_act
-    ld      t0, NodeBlock_state_id(s7)
-    sd      t0, 16(a0)
-    srli    t1, s8, DB_SEGMENT_SHIFT
-    sd      t1, 24(a0)
-    li      t2, 0                           # at the end of its state segment, or a new one
-    LDQ     t3, s1, Node_archive_segment
-    bne     t3, t1, 2f
-    LDQ     t2, s1, Node_archive_end
-2:  sd      t2, 32(a0)
-    li      t0, DB_STATE                    # the DbRecord: a full state at offset 0, else a diff
-    beqz    t2, 3f
-    li      t0, DB_STATE_DIFF
-3:  sd      t0, (40 + DbRecord_kind)(a0)
-    sd      s8, (40 + DbRecord_slot)(a0)
-    sd      zero, (40 + DbRecord_index)(a0)
-    addi    t0, a0, 40 + DbRecord_root
-    addi    t1, s7, NodeBlock_root
-    COPY32  t0, t1
-    sd      zero, (40 + DbRecord_bytes)(a0)
-    sd      zero, (40 + DbRecord_bytes + 8)(a0)
-    sd      zero, (40 + DbRecord_length)(a0)
-    li      t0, 1
-    STQ     t0, s1, Node_archive_busy
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    ld      t2, 16(a0)
+    ld      t3, 24(a0)
+    sd      t1, 0(a1)
+    srli    t1, t0, DB_SEGMENT_SHIFT
+    xor     t2, t2, t1
+    sltiu   t2, t2, 1
+    sub     t2, zero, t2
+    and     t3, t3, t2
+    sd      t1, 8(a1)
+    sd      t3, 16(a1)
+    sltu    t2, zero, t3
+    addi    t2, t2, DB_STATE
+    sd      t2, 24(a1)
+    sd      t0, 32(a1)
+    li      t1, 0
+    sd      t1, 40(a1)
+    ld      t0, 32(a0)
+    sd      t0, 48(a1)
+    ld      t0, 40(a0)
+    sd      t0, 56(a1)
+    ld      t0, 48(a0)
+    sd      t0, 64(a1)
+    ld      t0, 56(a0)
+    sd      t0, 72(a1)
+    sd      t1, 80(a1)
+    sd      t1, 88(a1)
+    sd      t1, 96(a1)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_node_archive_queue
 
 /* After db_add accepts the record, publish the slot, earliest slot,
@@ -4940,9 +4929,36 @@ LOCAL_FUNCTION lantern_node_archive
     sd      t0, 40(t2)
     LDQ     t0, s1, Node_custody_slot
     sd      t0, 48(t2)
-    mv      a0, s8                          # and the archive's state record
-    mv      a1, s10
+    /* Reserve a state action only on the first eligible finalized slot in a new interval. */
+    LDQ     t0, s1, Node_archive_slots
+    beqz    t0, 21f
+    ld      t1, NodeBlock_state_id(s8)
+    beqz    t1, 21f
+    LDQ     t1, s1, Node_archive_busy
+    bnez    t1, 21f
+    LDQ     t1, s1, Node_archive_slot
+    li      t2, -1
+    beq     t1, t2, 815f
+    divu    t2, s10, t0
+    divu    t3, t1, t0
+    bleu    t2, t3, 21f
+815:li      a0, NODE_ACT_DB_ARCHIVE
+    li      a1, NODE_ACT_DB_ARCHIVE_SIZE
+    call    lantern_node_act
+    addi    a1, a0, 16
+    sd      s10, L(sp)
+    ld      t0, NodeBlock_state_id(s8)
+    sd      t0, (L + 8)(sp)
+    LDQ     t0, s1, Node_archive_segment
+    sd      t0, (L + 16)(sp)
+    LDQ     t0, s1, Node_archive_end
+    sd      t0, (L + 24)(sp)
+    addi    t0, sp, (L + 32)
+    COPY32  t0, s8
+    addi    a0, sp, L
     call    lantern_node_archive_queue
+    li      t0, 1
+    STQ     t0, s1, Node_archive_busy
 21: mv      a0, s8                          # the block's bytes go, unless a stream sends them or its envelope
     mv      a2, a0
     ld      a0, Node_streams(s1)
