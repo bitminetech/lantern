@@ -72,7 +72,7 @@ The binary: options, startup and the loop.
 - [`lantern_app_fork`](#function-lantern_app_fork): the fork of a slot.
 - [`lantern_app_grow`](#function-lantern_app_grow): moves the node, the store or the Seen to new memory with more room.
 - [`lantern_app_hex_digit`](#function-lantern_app_hex_digit): the value of a hex digit.
-- [`lantern_app_identity_put`](#function-lantern_app_identity_put): queues the identity's texts for the next node step.
+- [`lantern_app_identity_put`](#function-lantern_app_identity_put): completes the identity event in place.
 - [`lantern_app_ipv4`](#function-lantern_app_ipv4): reads an IPv4 address of an option.
 - [`lantern_app_key`](#function-lantern_app_key): makes the node's secp256k1 key.
 - [`lantern_app_key_job`](#function-lantern_app_key_job): a job of lantern_app_pool: the keys of a range of validators checked.
@@ -747,7 +747,7 @@ lantern_app_api_start() -> status
 ### Function does
 
 - Opens a shell context with `--http-max-connections` slots that listens on `--http-address` and `--http-port`, and the slots' buffers.
-- Writes the identity's texts, the peer id, the addresses and the version, and the build's commit, in a NODE_EV_API_IDENTITY.
+- Writes the identity's texts, the peer id, the addresses and the version, and the build's commit, in a NODE_EV_API_IDENTITY. Complete the record with [lantern_app_identity_put](#function-lantern_app_identity_put) and pass all 984 bytes to lantern_app_event_put only on success.
 
 ### Function never
 
@@ -2209,7 +2209,7 @@ lantern_app_discv5()
 ### Function does
 
 - Runs discv5_step when it has events or its WAKEUP is due.
-- Then does its actions: SEND as the shell's SEND_DATAGRAM, NODE_FOUND as a NODE_EV_ENR of the next node step, RECORD as a log line, WAKEUP as the next time.
+- Then does its actions: SEND as the shell's SEND_DATAGRAM, NODE_FOUND as a NODE_EV_ENR of the next node step, RECORD as a log line, WAKEUP as the next time. For a new record, update the identity texts. Complete the record with [lantern_app_identity_put](#function-lantern_app_identity_put) and pass all 984 bytes to lantern_app_event_put only on success.
 
 ### Function never
 
@@ -3041,32 +3041,54 @@ lantern_app_hex_digit(view, out) -> status
 
 ## Function `lantern_app_identity_put`
 
-Queues the identity's texts for the next node step.
+Complete a `NODE_EV_API_IDENTITY` record in place for the next node step.
 
 ### Signature
 
 ```
-lantern_app_identity_put()
+lantern_app_identity_put(event) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `event` | state | 984 bytes, 48 bytes of header followed by the 936-byte identity |
+
+### Returns
+
+- `LANTERN_OK` with the header complete and the identity unchanged.
+
+### Caller must
+
+- Provide exclusive access to 984 bytes at an 8-byte aligned, non-wrapping address, disjoint from the code and stack. Establish that extent independently. All bytes are public.
+- Fill the identity before submitting the event to the node. The proof covers arbitrary initial bytes, including the header. The caller owns publication and the validity of the identity texts.
 
 ### Function does
 
-- The identity's texts go to the next step in a NODE_EV_API_IDENTITY.
+- Write six little-endian words. The first three give the event size 984, kind 12 and reserved word 0. The ByteList header gives the extent 960, offset 24 and byte count 936.
+- Preserve every payload byte at offsets 48 through 983.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the payload, accesses the queue, calls another function, retains a pointer or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- 8 modeled instructions on x86-64 and 14 on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_identity_put`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
+- Argument order: `event`.
+
+### Reference
+
+- [ETHLIB header encoding and payload preservation](../../lean/Reference/LanternReference/AppIdentityPut.lean), [guarded vectors](../../tests/generator/app_identity_put.py) and [linked caller checks](../../tests/runner/check_app_identity_put_linked.py).
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_identity_put/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_identity_put/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_identity_put/Statement.lean).
 
 ## Function `lantern_app_ipv4`
 

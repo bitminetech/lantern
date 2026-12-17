@@ -5676,7 +5676,13 @@ LOCAL_FUNCTION lantern_app_discv5
     li      t0, 512
     sd      t0, 0(a1)
     call    lantern_app_line_to
-    call    lantern_app_identity_put                # the node's identity: the new record
+    LDQ     a0, s1, APP_IDENTITY
+    call    lantern_app_identity_put
+    bnez    a0, 981f
+    LDQ     a0, s1, APP_IDENTITY
+    li      a1, (48 + API_IDENTITY_SIZE)
+    call    lantern_app_event_put
+981:
     ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # record enr:<lantern_base64url>
     ADDRESS a0, app_m_record
@@ -6005,7 +6011,13 @@ LOCAL_FUNCTION lantern_app_api_start
     LDQ     a1, s1, APP_IDENTITY
     addi    a1, a1, (48 + ApiIdentity_discovery_address)
     call    lantern_app_multiaddr
+    LDQ     a0, s1, APP_IDENTITY
     call    lantern_app_identity_put
+    bnez    a0, 981f
+    LDQ     a0, s1, APP_IDENTITY
+    li      a1, (48 + API_IDENTITY_SIZE)
+    call    lantern_app_event_put
+981:
     ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # Beacon API on TCP <address>:<port>, peer id <id>
     ADDRESS a0, app_m_api
@@ -6059,24 +6071,26 @@ LOCAL_FUNCTION lantern_app_api_start
     LEAVE 208
 END_FUNCTION lantern_app_api_start
 
-/* The identity's texts go to the next step in a NODE_EV_API_IDENTITY. */
+/* Finish a fixed NODE_EV_API_IDENTITY in place. The caller owns publication. */
 LOCAL_FUNCTION lantern_app_identity_put
-    FRAME 0
-    LDQ     a0, s1, APP_IDENTITY
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
     li      t0, (48 + API_IDENTITY_SIZE)
     sd      t0, 0(a0)
     li      t0, NODE_EV_API_IDENTITY
     sd      t0, 8(a0)
-    sd      zero, 16(a0)
+    li      t0, 0
+    sd      t0, 16(a0)
     li      t0, (24 + API_IDENTITY_SIZE)
     sd      t0, 24(a0)
     li      t0, 24
     sd      t0, 32(a0)
     li      t0, API_IDENTITY_SIZE
     sd      t0, 40(a0)
-    li      a1, (48 + API_IDENTITY_SIZE)
-    call    lantern_app_event_put
-    UNFRAME 0
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_app_identity_put
 
 /* The caller resolves a relative offset only after a successful lookup. */

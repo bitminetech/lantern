@@ -26,6 +26,7 @@ import LanternReference.AppEngineHandle
 import LanternReference.AppFork
 import LanternReference.AppHandle
 import LanternReference.AppHexDigit
+import LanternReference.AppIdentityPut
 import LanternReference.AppIpv4
 import LanternReference.AppLineClear
 import LanternReference.AppLineHex

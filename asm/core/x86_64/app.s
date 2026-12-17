@@ -5556,7 +5556,14 @@ LOCAL_FUNCTION lantern_app_discv5
     lea     -32(%rdi), %rsi
     movq    $512, (%rsi)
     call    lantern_app_line_to
-    call    lantern_app_identity_put                # the node's identity: the new record
+    mov     APP_IDENTITY(%rbx), %rdi
+    call    lantern_app_identity_put
+    test    %rax, %rax
+    jnz     981f
+    mov     APP_IDENTITY(%rbx), %rdi
+    mov     $(48 + API_IDENTITY_SIZE), %esi
+    call    lantern_app_event_put
+981:
     lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # record enr:<lantern_base64url>
     ADDRESS %rdi, app_m_record
@@ -5878,7 +5885,14 @@ LOCAL_FUNCTION lantern_app_api_start
     mov     APP_IDENTITY(%rbx), %rsi
     add     $(48 + ApiIdentity_discovery_address), %rsi
     call    lantern_app_multiaddr
+    mov     APP_IDENTITY(%rbx), %rdi
     call    lantern_app_identity_put
+    test    %rax, %rax
+    jnz     981f
+    mov     APP_IDENTITY(%rbx), %rdi
+    mov     $(48 + API_IDENTITY_SIZE), %esi
+    call    lantern_app_event_put
+981:
     lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # Beacon API on TCP <address>:<port>, peer id <id>
     ADDRESS %rdi, app_m_api
@@ -5932,19 +5946,17 @@ LOCAL_FUNCTION lantern_app_api_start
     LEAVE 208
 END_FUNCTION lantern_app_api_start
 
-/* The identity's texts go to the next step in a NODE_EV_API_IDENTITY. */
+/* Finish a fixed NODE_EV_API_IDENTITY in place. The caller owns publication. */
 LOCAL_FUNCTION lantern_app_identity_put
-    FRAME 0
-    mov     APP_IDENTITY(%rbx), %rdi
-    movq    $(48 + API_IDENTITY_SIZE), (%rdi)
+    UNWIND_END_PROLOGUE
+    movq    $(48 + API_IDENTITY_SIZE), 0(%rdi)
     movq    $NODE_EV_API_IDENTITY, 8(%rdi)
     movq    $0, 16(%rdi)
     movq    $(24 + API_IDENTITY_SIZE), 24(%rdi)
     movq    $24, 32(%rdi)
     movq    $API_IDENTITY_SIZE, 40(%rdi)
-    mov     $(48 + API_IDENTITY_SIZE), %esi
-    call    lantern_app_event_put
-    UNFRAME 0
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_identity_put
 
 /* The caller resolves a relative offset only after a successful lookup. */

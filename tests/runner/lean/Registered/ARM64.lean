@@ -460,6 +460,8 @@ import Registered.ARM64.lantern_sig_find_indexed.Statement
 import Registered.ARM64.lantern_sig_find_indexed.Axioms
 import Registered.ARM64.lantern_app_builder_fail.Statement
 import Registered.ARM64.lantern_app_builder_fail.Axioms
+import Registered.ARM64.lantern_app_identity_put.Statement
+import Registered.ARM64.lantern_app_identity_put.Axioms
 import Registered.ARM64.lantern_seen_init.Statement
 import Registered.ARM64.lantern_seen_init.Axioms
 import Registered.ARM64.lantern_db_init.Statement
