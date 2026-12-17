@@ -532,6 +532,9 @@
 /* lantern_get_matching_target_attestations(state, epoch, out), L1 on phase0.
  * docs/reference/epoch-processing.md#function-lantern_get_matching_target_attestations
  */
+/* lantern_get_matching_head_attestations(state, epoch, out), L1 on phase0.
+ * docs/reference/epoch-processing.md#function-lantern_get_matching_head_attestations
+ */
 .set LIST_SIZE, 0          /* total buffer size */
 .set LIST_OFFSET, 8        /* where the entries start: 24 */
 .set LIST_COUNT, 16        /* number of entries */

@@ -165,38 +165,112 @@ SPEC_LEAF get_matching_target_attestations
     ret
 SPEC_END get_matching_target_attestations
 
-/* x19 state, x20 epoch, x21 out, x22 cursor, x23 kept, x24 end, x25 the attestation, x26 its ref. Locals: L root (32). */
-SPEC_FUNCTION get_matching_head_attestations
-    ENTER 32
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-    bl      lantern_get_matching_target_attestations
-    cbnz    x0, 7f
-    add     x22, x21, #LIST_FIXED
-    mov     x23, x22
-    ldr     x9, [x21, #LIST_COUNT]
-    add     x24, x22, x9, lsl #3
-1:  cmp     x22, x24
+/* Check the head slot only after matching the epoch target. A failed
+ * accessor leaves the list unpublished. Only the output can change. */
+.if (PendingAttestation_data + AttestationData_slot != 24) || (PendingAttestation_data + AttestationData_beacon_block_root != 40)
+.error "unexpected Phase 0 attestation offsets"
+.endif
+SPEC_LEAF get_matching_head_attestations
+    ldr     x3, [x0, #BeaconState_slot]
+    lsr     x3, x3, #LOG2_SLOTS_PER_EPOCH
+    ldr     x6, [x1]
+    add     x4, x0, #(BeaconState_current_epoch_attestations >> 12), lsl #12
+    add     x4, x4, #(BeaconState_current_epoch_attestations & 4095)
+    cmp     x6, x3
+    b.eq    1f
+    b.hi    8f
+    sub     x3, x3, #1
+    cmp     x6, x3
+    b.ne    8f
+    sub     x4, x4, #16
+1:  ldr     x5, [x4, #8]
+    mov     x11, #LIST_FIXED
+    add     x12, x11, x5, lsl #3
+    ldr     x7, [x2, #LIST_SIZE]
+    cmp     x7, x12
+    b.lo    9f
+    mov     x10, #0
+    cbz     x5, 3f
+    lsl     x6, x6, #LOG2_SLOTS_PER_EPOCH
+    ldr     x7, [x0, #BeaconState_slot]
+    cmp     x6, x7
+    b.hs    6f
+    mov     x12, #SLOTS_PER_HISTORICAL_ROOT
+    add     x13, x6, x12
+    cmp     x13, x6
+    b.lo    7f
+    and     x6, x6, #(SLOTS_PER_HISTORICAL_ROOT - 1)
+    add     x12, x0, #BeaconState_block_roots
+    add     x12, x12, x6, lsl #5
+    ldr     x8, [x4]
+    mov     x9, #0
+2:  cmp     x9, x5
     b.hs    3f
-    ldr     x26, [x22], #8
-    add     x25, x19, x26
-    mov     x0, x19                         /* a.data.beacon_block_root == get_block_root_at_slot(state, a.data.slot) */
-    add     x1, x25, #(PendingAttestation_data + AttestationData_slot)
-    add     x2, sp, #L
-    bl      lantern_get_block_root_at_slot
-    cbnz    x0, 7f
-    add     x14, x25, #(PendingAttestation_data + AttestationData_beacon_block_root)
-    add     x15, sp, #L
-    NE32    x14, x15, 1b
-    str     x26, [x23], #8
-    b       1b
-3:  sub     x9, x23, x21
-    sub     x9, x9, #LIST_FIXED
-    lsr     x9, x9, #3
-    str     x9, [x21, #LIST_COUNT]
+    add     x7, x0, x8
+    ldr     x13, [x7, #120]
+    ldr     x14, [x12, #0]
+    cmp     x13, x14
+    b.ne    5f
+    ldr     x13, [x7, #128]
+    ldr     x14, [x12, #8]
+    cmp     x13, x14
+    b.ne    5f
+    ldr     x13, [x7, #136]
+    ldr     x14, [x12, #16]
+    cmp     x13, x14
+    b.ne    5f
+    ldr     x13, [x7, #144]
+    ldr     x14, [x12, #24]
+    cmp     x13, x14
+    b.ne    5f
+    ldr     x6, [x7, #24]
+    ldr     x13, [x0, #BeaconState_slot]
+    cmp     x6, x13
+    b.hs    6f
+    mov     x14, #SLOTS_PER_HISTORICAL_ROOT
+    add     x14, x6, x14
+    cmp     x14, x6
+    b.lo    7f
+    cmp     x14, x13
+    b.lo    6f
+    and     x6, x6, #(SLOTS_PER_HISTORICAL_ROOT - 1)
+    add     x15, x0, #BeaconState_block_roots
+    add     x15, x15, x6, lsl #5
+    ldr     x13, [x7, #40]
+    ldr     x14, [x15, #0]
+    cmp     x13, x14
+    b.ne    5f
+    ldr     x13, [x7, #48]
+    ldr     x14, [x15, #8]
+    cmp     x13, x14
+    b.ne    5f
+    ldr     x13, [x7, #56]
+    ldr     x14, [x15, #16]
+    cmp     x13, x14
+    b.ne    5f
+    ldr     x13, [x7, #64]
+    ldr     x14, [x15, #24]
+    cmp     x13, x14
+    b.ne    5f
+    add     x6, x2, x10, lsl #3
+    str     x8, [x6, #LIST_FIXED]
+    add     x10, x10, #1
+5:  ldr     x6, [x7]
+    add     x8, x8, x6
+    add     x9, x9, #1
+    b       2b
+3:  str     x11, [x2, #LIST_OFFSET]
+    str     x10, [x2, #LIST_COUNT]
     mov     x0, #LANTERN_OK
-7:  LEAVE 32
+    ret
+6:  mov     x0, #LANTERN_INVALID_BLOCK_ROOT_SLOT
+    ret
+7:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
+8:  mov     x0, #LANTERN_INVALID_PARTICIPATION_EPOCH
+    ret
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    ret
 SPEC_END get_matching_head_attestations
 
 /* ---------------------------------------------------------------- Attesting indices and balance */

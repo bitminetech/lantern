@@ -148,45 +148,99 @@ SPEC_LEAF get_matching_target_attestations
     ret
 SPEC_END get_matching_target_attestations
 
-/* rbx state, rbp out, r12 epoch, r13 cursor, r14 kept, r15 end, S7 the attestation's ref. Locals: L root (32). */
-SPEC_FUNCTION get_matching_head_attestations
-    ENTER 32
-    mov     %rdi, %rbx
-    mov     %rsi, %r12
-    mov     %rdx, %rbp
-    call    lantern_get_matching_target_attestations
-    test    %rax, %rax
-    jnz     7f
-    lea     LIST_FIXED(%rbp), %r13
-    mov     %r13, %r14
-    mov     LIST_COUNT(%rbp), %rcx
-    lea     (%r13,%rcx,8), %r15
-1:  cmp     %r15, %r13
+/* Check the head slot only after matching the epoch target. A failed
+ * accessor leaves the list unpublished. Only the output can change. */
+.if (PendingAttestation_data + AttestationData_slot != 24) || (PendingAttestation_data + AttestationData_beacon_block_root != 40)
+.error "unexpected Phase 0 attestation offsets"
+.endif
+SPEC_LEAF get_matching_head_attestations
+    mov     BeaconState_slot(%rdi), %rcx
+    shr     $LOG2_SLOTS_PER_EPOCH, %rcx
+    mov     (%rsi), %rax
+    lea     BeaconState_current_epoch_attestations(%rdi), %r8
+    cmp     %rcx, %rax
+    je      1f
+    ja      8f
+    sub     $1, %rcx
+    cmp     %rcx, %rax
+    jne     8f
+    sub     $16, %r8
+1:  mov     8(%r8), %rsi
+    lea     LIST_FIXED(,%rsi,8), %r11
+    cmp     %r11, LIST_SIZE(%rdx)
+    jb      9f
+    xor     %r10d, %r10d
+    test    %rsi, %rsi
+    jz      3f
+    shl     $LOG2_SLOTS_PER_EPOCH, %rax
+    cmp     BeaconState_slot(%rdi), %rax
+    jae     6f
+    mov     $-SLOTS_PER_HISTORICAL_ROOT, %r11
+    cmp     %r11, %rax
+    jae     7f
+    mov     $(SLOTS_PER_HISTORICAL_ROOT - 1), %r11d
+    and     %r11, %rax
+    shl     $5, %rax
+    lea     BeaconState_block_roots(%rdi,%rax), %rcx
+    mov     (%r8), %r8
+    xor     %r9d, %r9d
+2:  cmp     %rsi, %r9
     jae     3f
-    mov     (%r13), %rax
-    add     $8, %r13
-    mov     %rax, S7(%rsp)
-    mov     %rbx, %rdi                      # a.data.beacon_block_root == get_block_root_at_slot(state, a.data.slot)
-    lea     (PendingAttestation_data + AttestationData_slot)(%rbx,%rax), %rsi
-    lea     L(%rsp), %rdx
-    call    lantern_get_block_root_at_slot
-    test    %rax, %rax
-    jnz     7f
-    mov     S7(%rsp), %rax
-    lea     (PendingAttestation_data + AttestationData_beacon_block_root)(%rbx,%rax), %rcx
-    lea     L(%rsp), %rdx
-    NE32    %rcx, %rdx, 1b
-    mov     S7(%rsp), %rax
-    mov     %rax, (%r14)
-    add     $8, %r14
-    jmp     1b
-3:  mov     %r14, %rax
-    sub     %rbp, %rax
-    sub     $LIST_FIXED, %rax
-    shr     $3, %rax
-    mov     %rax, LIST_COUNT(%rbp)
+    mov     120(%rdi,%r8), %rax
+    cmp     0(%rcx), %rax
+    jne     5f
+    mov     128(%rdi,%r8), %rax
+    cmp     8(%rcx), %rax
+    jne     5f
+    mov     136(%rdi,%r8), %rax
+    cmp     16(%rcx), %rax
+    jne     5f
+    mov     144(%rdi,%r8), %rax
+    cmp     24(%rcx), %rax
+    jne     5f
+    mov     24(%rdi,%r8), %rax
+    cmp     BeaconState_slot(%rdi), %rax
+    jae     6f
+    mov     $-SLOTS_PER_HISTORICAL_ROOT, %r11
+    cmp     %r11, %rax
+    jae     7f
+    mov     $SLOTS_PER_HISTORICAL_ROOT, %r11d
+    add     %rax, %r11
+    cmp     BeaconState_slot(%rdi), %r11
+    jb      6f
+    mov     $(SLOTS_PER_HISTORICAL_ROOT - 1), %r11d
+    and     %rax, %r11
+    shl     $5, %r11
+    lea     BeaconState_block_roots(%rdi,%r11), %r11
+    mov     40(%rdi,%r8), %rax
+    cmp     0(%r11), %rax
+    jne     5f
+    mov     48(%rdi,%r8), %rax
+    cmp     8(%r11), %rax
+    jne     5f
+    mov     56(%rdi,%r8), %rax
+    cmp     16(%r11), %rax
+    jne     5f
+    mov     64(%rdi,%r8), %rax
+    cmp     24(%r11), %rax
+    jne     5f
+    mov     %r8, LIST_FIXED(%rdx,%r10,8)
+    add     $1, %r10
+5:  add     (%rdi,%r8), %r8
+    add     $1, %r9
+    jmp     2b
+3:  movq    $LIST_FIXED, LIST_OFFSET(%rdx)
+    mov     %r10, LIST_COUNT(%rdx)
     xor     %eax, %eax
-7:  LEAVE 32
+    ret
+6:  mov     $LANTERN_INVALID_BLOCK_ROOT_SLOT, %eax
+    ret
+7:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
+8:  mov     $LANTERN_INVALID_PARTICIPATION_EPOCH, %eax
+    ret
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    ret
 SPEC_END get_matching_head_attestations
 
 /* ---------------------------------------------------------------- Attesting indices and balance */

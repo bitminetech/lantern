@@ -133,6 +133,7 @@ import LanternReference.GetExitChurnLimit
 import LanternReference.GetFinalityDelay
 import LanternReference.GetIndexForNewBuilder
 import LanternReference.GetIndexForNewValidator
+import LanternReference.GetMatchingHeadAttestations
 import LanternReference.GetMatchingSourceAttestations
 import LanternReference.GetMatchingTargetAttestations
 import LanternReference.GetMaxEffectiveBalance
@@ -364,10 +365,12 @@ import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public
 import LanternProofs.GetCheckpointBlock
 import LanternProofs.GetEligibleValidatorIndices
+import LanternProofs.GetMatchingHeadAttestations
 import LanternProofs.GetMatchingSourceAttestations
 import LanternProofs.GetMatchingTargetAttestations
 import LanternProofs.GetPtc
 import LanternProofs.GetValidatorFromDeposit
+import LanternProofs.MatchingHeadArithmetic
 import LanternProofs.MatchingTargetArithmetic
 import LanternProofs.MergeTransitionBlock
 import LanternProofs.MerkleZeros

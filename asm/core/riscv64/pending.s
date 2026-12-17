@@ -168,40 +168,108 @@ SPEC_LEAF get_matching_target_attestations
     .option pop
 SPEC_END get_matching_target_attestations
 
-/* s1 state, s2 out, s3 epoch, s4 cursor, s5 kept, s6 end, s7 the attestation, s8 its ref. Locals: L root (32). */
-SPEC_FUNCTION get_matching_head_attestations
-    ENTER 32
-    mv      s1, a0
-    mv      s3, a1
-    mv      s2, a2
-    call    lantern_get_matching_target_attestations
-    bnez    a0, 7f
-    addi    s4, s2, LIST_FIXED
-    mv      s5, s4
-    ld      t0, LIST_COUNT(s2)
-    slli    t0, t0, 3
-    add     s6, s4, t0
-1:  bgeu    s4, s6, 3f
-    ld      s8, 0(s4)
-    addi    s4, s4, 8
-    add     s7, s1, s8
-    mv      a0, s1                          # a.data.beacon_block_root == get_block_root_at_slot(state, a.data.slot)
-    addi    a1, s7, (PendingAttestation_data + AttestationData_slot)
-    addi    a2, sp, L
-    call    lantern_get_block_root_at_slot
-    bnez    a0, 7f
-    addi    t0, s7, (PendingAttestation_data + AttestationData_beacon_block_root)
-    addi    t1, sp, L
-    NE32    t0, t1, 1b
-    sd      s8, 0(s5)
-    addi    s5, s5, 8
-    j       1b
-3:  sub     t0, s5, s2
-    addi    t0, t0, -LIST_FIXED
-    srli    t0, t0, 3
-    sd      t0, LIST_COUNT(s2)
+/* Check the head slot only after matching the epoch target. A failed
+ * accessor leaves the list unpublished. Only the output can change. */
+.if (PendingAttestation_data + AttestationData_slot != 24) || (PendingAttestation_data + AttestationData_beacon_block_root != 40)
+.error "unexpected Phase 0 attestation offsets"
+.endif
+SPEC_LEAF get_matching_head_attestations
+    .option push
+    .option norvc
+    .set MH_HIGH, ((BeaconState_current_epoch_attestations+2048) >> 12)
+    ld      a3, BeaconState_slot(a0)
+    srli    a3, a3, LOG2_SLOTS_PER_EPOCH
+    ld      t1, 0(a1)
+    lui     a4, MH_HIGH
+    addi    a4, a4, (BeaconState_current_epoch_attestations - (MH_HIGH << 12))
+    add     a4, a0, a4
+    beq     t1, a3, 1f
+    bltu    a3, t1, 8f
+    addi    a3, a3, -1
+    bne     t1, a3, 8f
+    addi    a4, a4, -16
+1:  ld      a5, 8(a4)
+    slli    t0, a5, 3
+    addi    t0, t0, LIST_FIXED
+    ld      t2, LIST_SIZE(a2)
+    bltu    t2, t0, 9f
+    li      t3, 0
+    beq     a5, zero, 3f
+    slli    t1, t1, LOG2_SLOTS_PER_EPOCH
+    ld      t2, BeaconState_slot(a0)
+    bgeu    t1, t2, 6f
+    li      t0, 1
+    slli    t0, t0, MT_BITS
+    add     t0, t1, t0
+    bltu    t0, t1, 7f
+    slli    t1, t1, (64-MT_BITS)
+    srli    t1, t1, (64-MT_BITS)
+    slli    t1, t1, 5
+    addi    t4, a0, BeaconState_block_roots
+    add     t4, t4, t1
+    ld      a6, 0(a4)
+    li      a7, 0
+2:  bgeu    a7, a5, 3f
+    add     t2, a0, a6
+    ld      t5, 120(t2)
+    ld      t6, 0(t4)
+    bne     t5, t6, 5f
+    ld      t5, 128(t2)
+    ld      t6, 8(t4)
+    bne     t5, t6, 5f
+    ld      t5, 136(t2)
+    ld      t6, 16(t4)
+    bne     t5, t6, 5f
+    ld      t5, 144(t2)
+    ld      t6, 24(t4)
+    bne     t5, t6, 5f
+    ld      t1, 24(t2)
+    ld      t5, BeaconState_slot(a0)
+    bgeu    t1, t5, 6f
+    li      t0, 1
+    slli    t0, t0, MT_BITS
+    add     t0, t1, t0
+    bltu    t0, t1, 7f
+    bltu    t0, t5, 6f
+    slli    t1, t1, (64-MT_BITS)
+    srli    t1, t1, (64-MT_BITS)
+    slli    t1, t1, 5
+    addi    t0, a0, BeaconState_block_roots
+    add     t0, t0, t1
+    ld      t5, 40(t2)
+    ld      t6, 0(t0)
+    bne     t5, t6, 5f
+    ld      t5, 48(t2)
+    ld      t6, 8(t0)
+    bne     t5, t6, 5f
+    ld      t5, 56(t2)
+    ld      t6, 16(t0)
+    bne     t5, t6, 5f
+    ld      t5, 64(t2)
+    ld      t6, 24(t0)
+    bne     t5, t6, 5f
+    slli    t1, t3, 3
+    add     t1, a2, t1
+    sd      a6, LIST_FIXED(t1)
+    addi    t3, t3, 1
+5:  ld      t1, 0(t2)
+    add     a6, a6, t1
+    addi    a7, a7, 1
+    bgeu    zero, zero, 2b
+3:  li      t0, LIST_FIXED
+    sd      t0, LIST_OFFSET(a2)
+    sd      t3, LIST_COUNT(a2)
     li      a0, LANTERN_OK
-7:  LEAVE 32
+    ret
+6:  li      a0, LANTERN_INVALID_BLOCK_ROOT_SLOT
+    ret
+7:  li      a0, LANTERN_INVALID_OVERFLOW
+    ret
+8:  li      a0, LANTERN_INVALID_PARTICIPATION_EPOCH
+    ret
+9:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    ret
+    .option pop
 SPEC_END get_matching_head_attestations
 
 /* ---------------------------------------------------------------- Attesting indices and balance */

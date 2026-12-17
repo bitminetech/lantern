@@ -195,7 +195,7 @@ for every Phase 0 state with the input slot and pending lists. Each referenced r
 ### Proofs
 
 - The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_get_matching_source_attestations/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_get_matching_source_attestations/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_get_matching_source_attestations/Statement.lean) cover both Phase 0 presets.
-- The [linked checker](../../tests/runner/check_get_matching_source_attestations_linked.py) verifies the bytes, argument setup, call destinations and status checks in all five calling functions.
+- The [linked checker](../../tests/runner/check_get_matching_source_attestations_linked.py) verifies the bytes, argument setup, call destinations and status checks in all four calling functions.
 - The [generator](../../tests/generator/get_matching_source_attestations.py) supplies 512 cases to the [ETHLIB runner](../../tests/runner/get_matching_source_attestations_reference.sh) and [binary harness](../../tests/runner/get_matching_source_attestations.c).
 
 ### Performance
@@ -248,7 +248,6 @@ Errors leave the entire output unchanged. Checks run in order of epoch, capacity
 
 - Validate the queried epoch against ETHLIB's current and previous epochs.
 - For a selected list of length `n`, require `24 + 8*n` bytes of capacity. On success write the list header and the state-relative offset of each matching pending attestation, leaving spare capacity untouched.
-
 - Skip the root lookup when the list is empty. Otherwise use the first slot modulo the length of the historical root ring.
 
 ### Effects
@@ -281,7 +280,7 @@ for every Phase 0 state with the input slot, circular block roots and pending li
 ### Proofs
 
 - The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_get_matching_target_attestations/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_get_matching_target_attestations/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_get_matching_target_attestations/Statement.lean) cover both Phase 0 presets.
-- The [linked checker](../../tests/runner/check_get_matching_target_attestations_linked.py) verifies the bytes, argument setup, call destinations and status checks in all five calling functions.
+- The [linked checker](../../tests/runner/check_get_matching_target_attestations_linked.py) verifies the bytes, argument setup, call destinations and status checks at seven call sites across five functions.
 - The [generator](../../tests/generator/get_matching_target_attestations.py) supplies 1,024 cases to the [ETHLIB runner](../../tests/runner/get_matching_target_attestations_reference.sh) and [binary harness](../../tests/runner/get_matching_target_attestations.c).
 
 ### Performance
@@ -297,7 +296,9 @@ Ten alternating pairs after warmup on AMD EPYC 4345P core 12, Linux x86-64 mainn
 
 ## Function `lantern_get_matching_head_attestations`
 
-The matching target attestations of epoch whose beacon_block_root is get_block_root_at_slot of their slot.
+On phase0, return the offsets of matching target attestations whose beacon block
+root matches the block root at the attestation slot. Keep the original order and
+skip the head lookup for records that fail the target test.
 
 ### Signature
 
@@ -311,16 +312,32 @@ lantern_get_matching_head_attestations(state, epoch, out) -> status
 |---|---|---|
 | `state` | input | `BeaconState` |
 | `epoch` | input | u64 |
-| `out` | output | [`IndexList`](helpers.md#type-indexlist) of offsets of PendingAttestation values |
+| `out` | output | `IndexList` of offsets of PendingAttestation values |
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the attestations.
-- The statuses of lantern_get_matching_target_attestations and lantern_get_block_root_at_slot.
+- `LANTERN_OK`: `out` retains its capacity and holds the offset 24, the count, and the ordered u64 offsets.
+- `LANTERN_INVALID_PARTICIPATION_EPOCH`: epoch is neither the previous nor the current epoch.
+- `LANTERN_BUFFER_TOO_SMALL`: `out` has no room for the list's entries. Capacity is checked against the full source list before filtering.
+- `LANTERN_INVALID_BLOCK_ROOT_SLOT` when a required root is at or after the state slot or older than the historical window.
+- `LANTERN_INVALID_OVERFLOW` when adding the historical window to an earlier start slot overflows u64.
+
+Check the epoch and room first. A nonempty list needs the epoch root, then each target match needs its own head root in source order. For each root, reject a slot at or after the state slot before testing for overflow and then the lower bound. Discard output on failure. An error during filtering may leave earlier offsets in the entries area. The header changes only on success.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- `state` is a valid `BeaconState` value (include/types.inc) with in-range part references and aligned, size-prefixed pending attestations.
+- All pointers are 8-byte aligned. The output is disjoint from both inputs and its initialized size word gives the available capacity of at least 8 bytes.
+
+### Function does
+
+- Validate the queried epoch against ETHLIB's current and previous epochs.
+- For a selected list of length `n`, require `24 + 8*n` bytes of capacity. On success write the list header and the state-relative offset of each matching head attestation, leaving spare capacity untouched.
+- Skip the root lookup when the list is empty. Otherwise use each requested slot modulo the length of the historical root ring. Compare each root as four little-endian words.
+
+### Effects
+
+Both inputs are read-only. The slot, queried epoch, list headers, record sizes, attestation slots, beacon block roots, target roots, block roots and output capacity are public. There are no callees.
 
 ### Function never
 
@@ -329,7 +346,7 @@ lantern_get_matching_head_attestations(state, epoch, out) -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
@@ -337,6 +354,30 @@ lantern_get_matching_head_attestations(state, epoch, out) -> status
 - Symbol: `lantern_<fork>_get_matching_head_attestations` in the object of phase0, with `_` before it on macOS; `lantern_get_matching_head_attestations` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `epoch`, `out`.
+
+### Reference
+
+The [contract](../../lean/Reference/LanternReference/GetMatchingHeadAttestations.lean) and
+[shared proof](../../lean/Proofs/LanternProofs/GetMatchingHeadAttestations.lean) relate the ordered offsets to
+[ETHLIB getMatchingHeadAttestations](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/EpochJustification.lean)
+for every Phase 0 state with the input slot, circular block roots and pending lists. Each referenced record includes its packed committee bits, attestation data, inclusion delay and proposer index.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_get_matching_head_attestations/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_get_matching_head_attestations/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_get_matching_head_attestations/Statement.lean) cover both Phase 0 presets.
+- The [linked checker](../../tests/runner/check_get_matching_head_attestations_linked.py) verifies the bytes, argument setup, call destinations and status checks in all three calling functions.
+- The [generator](../../tests/generator/get_matching_head_attestations.py) supplies 1,536 cases to the [ETHLIB runner](../../tests/runner/get_matching_head_attestations_reference.sh) and [binary harness](../../tests/runner/get_matching_head_attestations.c).
+
+### Performance
+
+Ten alternating pairs after warmup on AMD EPYC 4345P core 12, Linux x86-64 mainnet Phase 0, measured nanoseconds per call using `CLOCK_MONOTONIC_RAW`. Record sizes cycle from 176 to 424 bytes in eight-byte increments. Each sample checks status, count and every returned offset.
+
+| List | Calls per sample | Previous median (range) | Leaf median (range) |
+|---|---|---|---|
+| Empty current | 2,000,000 | 3.533 (3.510–3.548) | 1.836 (1.778–1.907) |
+| 16 current, all match | 100,000 | 69.946 (69.389–71.194) | 40.479 (40.099–42.224) |
+| 1,024 current, all match | 1,600 | 6202.568 (6194.378–6212.105) | 3588.606 (3576.727–3615.657) |
+| 1,024 previous, alternating target matches | 1,600 | 4715.209 (4710.757–4734.081) | 3409.301 (3405.356–3414.274) |
 
 ## Function `lantern_get_unslashed_attesting_indices`
 

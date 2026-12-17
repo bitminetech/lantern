@@ -26,11 +26,7 @@ FIXED = {"mainnet": 0x2901e8, "minimal": 0x1be8}
 
 def check_adapter(isa, caller, site, index, name, fork, path):
     nxt = site + slot.CALL_BYTES[isa]
-    # The head-filter caller saves its three incoming arguments in place.
-    # The delta routines use the stack epoch. Node hooks use saved pointers.
-    if name == "get_matching_head_attestations":
-        args = ("4889fb4989f44889d5", "f30300aaf40301aaf50302aa", "aa84ae893289")
-    elif name == "process_justification_and_finalization" and index == 0:
+    if name == "process_justification_and_finalization" and index == 0:
         args = ("4889df488d7424284c89f2", "e00313aae1a30191e20317aa", "26852c005686")
     elif name in ("get_target_deltas", "get_inactivity_penalty_deltas",
                   "process_justification_and_finalization"):
@@ -120,7 +116,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 if isa == "riscv64":
                     ac.require(0x80000000 <= leaf+bias <= 0x100000000-len(code), f"{path}: Sail RAM")
                 calls = []
-                callers = ["get_matching_head_attestations", "get_target_deltas",
+                callers = ["get_target_deltas",
                            "get_inactivity_penalty_deltas", "process_justification_and_finalization",
                            "node_reward_totals", "node_attestation_rewards"]
                 for name in callers:
