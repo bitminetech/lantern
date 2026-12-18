@@ -586,6 +586,8 @@ import Registered.X86_64.lantern_sort_u64.Statement
 import Registered.X86_64.lantern_sort_u64.Axioms
 import Registered.X86_64.lantern_sort_by_eligibility.Statement
 import Registered.X86_64.lantern_sort_by_eligibility.Axioms
+import Registered.X86_64.lantern_store_justified_checkpoint_state.Statement
+import Registered.X86_64.lantern_store_justified_checkpoint_state.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

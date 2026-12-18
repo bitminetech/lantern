@@ -285,6 +285,7 @@ lantern_store_justified_checkpoint_state(store, state) -> status
 
 - Pass the state of store_target_checkpoint_state for `store.justified_checkpoint`, or the anchor state for the anchor checkpoint.
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Supply separate, 8-byte-aligned store and state mappings with independently known extents matching the encoded sizes. The store entries and validator registry follow their fixed headers and fit inside those mappings.
 
 ### Function does
 
@@ -307,6 +308,16 @@ lantern_store_justified_checkpoint_state(store, state) -> status
 - Symbol: `lantern_<fork>_store_justified_checkpoint_state` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_store_justified_checkpoint_state` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `store`, `state`.
+
+### Reference
+
+The [reference](../../lean/Reference/LanternReference/StoreJustifiedCheckpointState.lean) uses ETHLIB's [epoch calculation](../../lean/Imports/ethlib/EthLib/Consensus/Time.lean) and [active validator predicate and marked sum](../../lean/Imports/ethlib/EthLib/Consensus/Accessors.lean). It sums in unbounded arithmetic to detect overflow before applying the preset's minimum balance. The [generator](../../tests/generator/store_justified_checkpoint_state.py), [Lean replay](../../tests/runner/lean/StoreJustifiedCheckpointStateVectors.lean) and [guarded runner](../../tests/runner/store_justified_checkpoint_state.c) cover both presets.
+
+### Proofs
+
+The [shared proof](../../lean/Proofs/LanternProofs/StoreJustifiedCheckpointState.lean) tracks the validation pass, the per-entry writes, and the five checkpoint words. The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_store_justified_checkpoint_state/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_store_justified_checkpoint_state/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_store_justified_checkpoint_state/Statement.lean) cover status, rollback, memory, the modeled ABI, termination, and traces for public inputs.
+
+The [linked checker](../../tests/runner/check_store_justified_checkpoint_state_linked.py) binds each fork's body and checks the resolved calls from `lantern_get_forkchoice_store` and `lantern_node_run`. Callers remain responsible for supplying the correct checkpoint and valid extents. The environment supplies the mappings. The x86-64 and ARM64 models omit the x87 control word and FPCR respectively. The RISC-V proof assumes scalar Sail RAM.
 
 ## Function `lantern_get_current_slot`
 

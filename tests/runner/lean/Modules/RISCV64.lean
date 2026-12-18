@@ -360,6 +360,7 @@ import LanternModels.RISCV64.lantern_sort_by_eligibilityImage
 import LanternModels.RISCV64.lantern_sort_u64Image
 import LanternModels.RISCV64.lantern_sr_cleanImage
 import LanternModels.RISCV64.lantern_sr_levels_usedImage
+import LanternModels.RISCV64.lantern_store_justified_checkpoint_stateImage
 import LanternModels.RISCV64.lantern_store_payload_statusImage
 import LanternModels.RISCV64.lantern_store_sizeImage
 import LanternModels.RISCV64.lantern_switch_to_compounding_validatorImage
@@ -1158,6 +1159,9 @@ import LanternProofs.RISCV64.SrClean
 import LanternProofs.RISCV64.SrClean.Program
 import LanternProofs.RISCV64.SrClean.Replay
 import LanternProofs.RISCV64.SszCall
+import LanternProofs.RISCV64.StoreJustifiedCheckpointState
+import LanternProofs.RISCV64.StoreJustifiedCheckpointState.Program
+import LanternProofs.RISCV64.StoreJustifiedCheckpointState.Replay
 import LanternProofs.RISCV64.UpgradeBuilderCount
 import LanternProofs.RISCV64.UpgradeBuilderCount.Program
 import LanternProofs.RISCV64.UpgradeBuilderCount.Replay
@@ -2244,6 +2248,7 @@ import LanternProofs.RISCV64.lantern_sr_clean.Equal
 import LanternProofs.RISCV64.lantern_sr_levels_used.Equal
 import LanternProofs.RISCV64.lantern_sr_levels_used.Program
 import LanternProofs.RISCV64.lantern_sr_levels_used.Replay
+import LanternProofs.RISCV64.lantern_store_justified_checkpoint_state.Equal
 import LanternProofs.RISCV64.lantern_store_payload_status.Equal
 import LanternProofs.RISCV64.lantern_store_payload_status.Program
 import LanternProofs.RISCV64.lantern_store_payload_status.Replay

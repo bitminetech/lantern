@@ -360,6 +360,7 @@ import LanternModels.X86_64.lantern_sort_by_eligibilityImage
 import LanternModels.X86_64.lantern_sort_u64Image
 import LanternModels.X86_64.lantern_sr_cleanImage
 import LanternModels.X86_64.lantern_sr_levels_usedImage
+import LanternModels.X86_64.lantern_store_justified_checkpoint_stateImage
 import LanternModels.X86_64.lantern_store_payload_statusImage
 import LanternModels.X86_64.lantern_store_sizeImage
 import LanternModels.X86_64.lantern_switch_to_compounding_validatorImage
@@ -897,6 +898,14 @@ import LanternProofs.X86_64.SortByEligibility
 import LanternProofs.X86_64.SortU64
 import LanternProofs.X86_64.SrClean
 import LanternProofs.X86_64.SszCall
+import LanternProofs.X86_64.StoreJustifiedCheckpointState
+import LanternProofs.X86_64.StoreJustifiedCheckpointState.Leave
+import LanternProofs.X86_64.StoreJustifiedCheckpointState.Log
+import LanternProofs.X86_64.StoreJustifiedCheckpointState.Program
+import LanternProofs.X86_64.StoreJustifiedCheckpointState.Replay
+import LanternProofs.X86_64.StoreJustifiedCheckpointState.Scalar
+import LanternProofs.X86_64.StoreJustifiedCheckpointState.Stack
+import LanternProofs.X86_64.StoreJustifiedCheckpointState.Support
 import LanternProofs.X86_64.UpgradeBuilderCount
 import LanternProofs.X86_64.UpgradeDepositCount
 import LanternProofs.X86_64.UpgradeEmptyHeader
@@ -1618,6 +1627,7 @@ import LanternProofs.X86_64.lantern_sort_by_eligibility.Equal
 import LanternProofs.X86_64.lantern_sort_u64.Equal
 import LanternProofs.X86_64.lantern_sr_clean.Equal
 import LanternProofs.X86_64.lantern_sr_levels_used.Equal
+import LanternProofs.X86_64.lantern_store_justified_checkpoint_state.Equal
 import LanternProofs.X86_64.lantern_store_payload_status.Equal
 import LanternProofs.X86_64.lantern_store_size.Equal
 import LanternProofs.X86_64.lantern_store_size.Execution

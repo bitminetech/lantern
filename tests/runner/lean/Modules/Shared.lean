@@ -394,6 +394,7 @@ import LanternReference.SortByEligibility
 import LanternReference.SortU64
 import LanternReference.SrClean
 import LanternReference.SrLevelsUsed
+import LanternReference.StoreJustifiedCheckpointState
 import LanternReference.StorePayloadStatus
 import LanternReference.StoreSize
 import LanternReference.SwitchToCompoundingValidator
@@ -505,6 +506,7 @@ import LanternProofs.SigFindIndexed
 import LanternProofs.SmokeCheck
 import LanternProofs.SortByEligibility
 import LanternProofs.SortU64
+import LanternProofs.StoreJustifiedCheckpointState
 import LanternProofs.StorePayloadStatus
 import LanternProofs.StoreSize.Arithmetic
 import LanternProofs.StoreSlotDivision
