@@ -130,7 +130,7 @@ theorem equal : spec.Equal .x86_64 stepBound machine := by
   have hrun := execution e m a he ha
   have len : (trace e a).length ≤ stepBound m a := lengthBound e m a he
   generalize trace e a = tr at hrun len
-  obtain ⟨f,hr,hcl,habi,hs,mem,hacc,hc,hsp⟩ := hrun
+  obtain ⟨f,hr,hcl,habi,_,hs,mem,hacc,hc,hsp⟩ := hrun
   refine ⟨⟨f,project e f tr,⟨tr,hr,hcl,rfl⟩⟩,?_⟩
   intro f' run ⟨tr',hr',hcl',hrun'⟩
   obtain ⟨rfl,rfl⟩ := closes_unique hr hcl hr' hcl'
@@ -178,8 +178,8 @@ theorem publicTrace : contract.PublicTrace (machine) := by
   generalize trace e₂ a = t₂ at v ht
   generalize accesses e₁ a = x₁ at u hd
   generalize accesses e₂ a = x₂ at v hd
-  obtain ⟨_,hw₁,hcl₁,_,_,_,hacc₁,hc₁,_⟩ := u
-  obtain ⟨_,hw₂,hcl₂,_,_,_,hacc₂,hc₂,_⟩ := v
+  obtain ⟨_,hw₁,hcl₁,_,_,_,_,hacc₁,hc₁,_⟩ := u
+  obtain ⟨_,hw₂,hcl₂,_,_,_,_,hacc₂,hc₂,_⟩ := v
   obtain ⟨l₁, hr₁, hclose₁, hp₁⟩ := hx₁
   obtain ⟨l₂, hr₂, hclose₂, hp₂⟩ := hx₂
   obtain ⟨rfl, rfl⟩ := closes_unique hw₁ hcl₁ hr₁ hclose₁

@@ -362,6 +362,7 @@ import LanternModels.ARM64.lantern_sort_u64Image
 import LanternModels.ARM64.lantern_sr_cleanImage
 import LanternModels.ARM64.lantern_sr_layoutImage
 import LanternModels.ARM64.lantern_sr_levels_usedImage
+import LanternModels.ARM64.lantern_state_cache_sizeImage
 import LanternModels.ARM64.lantern_store_justified_checkpoint_stateImage
 import LanternModels.ARM64.lantern_store_payload_statusImage
 import LanternModels.ARM64.lantern_store_sizeImage
@@ -849,6 +850,13 @@ import LanternProofs.ARM64.SrLayout.Start
 import LanternProofs.ARM64.SrLayout.Steps
 import LanternProofs.ARM64.SrLayout.Tail
 import LanternProofs.ARM64.SszCall
+import LanternProofs.ARM64.StateCacheSize
+import LanternProofs.ARM64.StateCacheSize.Call
+import LanternProofs.ARM64.StateCacheSize.Equal
+import LanternProofs.ARM64.StateCacheSize.Frame
+import LanternProofs.ARM64.StateCacheSize.Program
+import LanternProofs.ARM64.StateCacheSize.Start
+import LanternProofs.ARM64.StateCacheSize.Walk
 import LanternProofs.ARM64.StoreJustifiedCheckpointState
 import LanternProofs.ARM64.UpgradeBuilderCount
 import LanternProofs.ARM64.UpgradeDepositCount
@@ -1575,6 +1583,7 @@ import LanternProofs.ARM64.lantern_sort_u64.Equal
 import LanternProofs.ARM64.lantern_sr_clean.Equal
 import LanternProofs.ARM64.lantern_sr_layout.Equal
 import LanternProofs.ARM64.lantern_sr_levels_used.Equal
+import LanternProofs.ARM64.lantern_state_cache_size.Equal
 import LanternProofs.ARM64.lantern_store_justified_checkpoint_state.Equal
 import LanternProofs.ARM64.lantern_store_payload_status.Equal
 import LanternProofs.ARM64.lantern_store_size.Equal

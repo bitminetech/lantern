@@ -237,6 +237,17 @@ lantern_state_cache_size(validators, size) -> status
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `validators`, `size`.
 
+### Reference
+
+The [sizing reference](../../lean/Reference/LanternReference/StateCacheSize.lean) uses ETHLIB's validator bound and the selected fork and preset. It counts bytes using Lantern's [cache layout](../../lean/Reference/LanternReference/SrLayout.lean). The table address comes from linked code. The caller supplies only the two pointers in the signature.
+
+### Proofs
+
+- The [shared proof](../../lean/Proofs/LanternProofs/StateCacheSize.lean) establishes the input and output obligations of [`lantern_sr_layout`](#function-lantern_sr_layout) with a null tree pointer. The wrapper returns the helper's status and writes only the size outside its stack.
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_state_cache_size/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_state_cache_size/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_state_cache_size/Statement.lean) include the nested execution, register preservation, access and control traces and total stack bounds. Including the helper, the limits are 128 bytes on x86-64 and 32 on ARM64 and RISC-V.
+- The caller provides valid public arguments, execution authority and a separate stack. The loader provides the checked code and read-only descriptor table. The x86-64 and ARM64 models omit the x87 control word and FPCR respectively. Scalar RISC-V Sail requires a readable 32-byte fetch window for the 30-byte function.
+- The [linked checker](../../tests/runner/check_state_cache_size_linked.py) resolves the table reference and call in each binary. The [guarded vectors](../../tests/runner/state_cache_size.c) exercise the wrapper and helper together using the [layout cases](../../tests/generator/sr_layout.py).
+
 ## Function `lantern_state_cache_init`
 
 Lays out an empty `StateCache` for a number of validators.

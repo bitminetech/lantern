@@ -31,7 +31,7 @@ theorem encodedFetch {e : Env} {s : Cpu} {off : Nat} {i : Instr}
 abbrev Log := List (Val × Instr)
 
 def Runs (e : Env) (m : Memory) (a : Args) (s : Cpu) (tr : Log) (acc : List DataAccess) : Prop :=
-  ∃ f, Run e.fetch s tr f ∧ closes 0 tr = true ∧ machine.returned e f ∧
+  ∃ f, Run e.fetch s tr f ∧ closes 0 tr = true ∧ machine.returned e f ∧ f.ms = none ∧
     contract.result m a (f.regs.get .rax).toNat f.mem.read ∧
     (∀ q, ¬Writable a q → ¬stack e q → f.mem.read q = m q) ∧
     accessList (observe s (tr.map Prod.snd)) = acc ∧ calls e (observe s (tr.map Prod.snd)) = [] ∧
@@ -52,11 +52,11 @@ theorem prepend {e : Env} {m : Memory} {a : Args} (ha : admitted e m a)
     (height : (e.cpu.regs.get .rsp+8-s.regs.get .rsp).toNat ≤ 96) :
     Fragment e m a s t i op items := by
   intro rest remaining tail
-  obtain ⟨f,walk,closed,abi,status,frame,data,callsTail,sp⟩ := tail
+  obtain ⟨f,walk,closed,abi,liveF,status,frame,data,callsTail,sp⟩ := tail
   have obs : observe s (((e.base+addr i,op)::rest).map Prod.snd) =
       (s,op)::observe t (rest.map Prod.snd) := by
     rw [ht]; rfl
-  refine ⟨f,?_,?_,abi,status,frame,?_,?_,?_⟩
+  refine ⟨f,?_,?_,abi,liveF,status,frame,?_,?_,?_⟩
   · rw [← pc]
     refine .step live (encodedFetch ha.1 bytes pc found (by rw [bodySize]; exact fits)) ?_
     rw [← ht]; exact walk

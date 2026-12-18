@@ -10515,6 +10515,42 @@
           ]
         }
       },
+      "lantern_state_cache_size": {
+        "contract": "Lantern.Reference.StateCacheSize",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_state_cache_size.equal",
+          "step_bound": "Lantern.X86_64.lantern_state_cache_size.stepBound",
+          "machine": "Lantern.X86_64.lantern_state_cache_size.machine",
+          "public_trace": "Lantern.X86_64.lantern_state_cache_size.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_state_cache_size.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_state_cache_size.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_state_cache_size.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_state_cache_size.equal",
+          "step_bound": "Lantern.ARM64.lantern_state_cache_size.stepBound",
+          "machine": "Lantern.ARM64.lantern_state_cache_size.machine",
+          "public_trace": "Lantern.ARM64.lantern_state_cache_size.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_state_cache_size.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_state_cache_size.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_state_cache_size.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_state_cache_size.equal",
+          "step_bound": "Lantern.RISCV64.lantern_state_cache_size.stepBound",
+          "machine": "Lantern.RISCV64.lantern_state_cache_size.machine",
+          "public_trace": "Lantern.RISCV64.lantern_state_cache_size.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_state_cache_size.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_state_cache_size.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_state_cache_size.Equal"
+          ]
+        }
+      },
       "lantern_sr_layout": {
         "contract": "Lantern.Reference.SrLayout",
         "x86_64": {

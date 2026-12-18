@@ -19,7 +19,8 @@ variable {e : Env} {m : Lantern.Reference.Memory} {a : Args} {s t : State}
 private def Runs (e : Env) (m : Lantern.Reference.Memory) (a : Args) (s : State) (log : List Event) :=
   ∃ f, DWalk e.prog e.mkEvent 0 s f log ∧ (machine).returned e f ∧
     (spec).result m a (get f 0).toNat f.mem.read8 ∧
-    (∀ p, ¬Writable a p → f.mem.read8 p = m p)
+    (∀ p, ¬Writable a p → f.mem.read8 p = m p) ∧
+    (∀ q, ¬Writable a q → f.mem.cells q = e.state.mem.cells q)
 
 private theorem apartReg {k j : Nat} (lo : 18 ≤ k) (hi : k ≤ 30) (small : j < 18) :
     BitVec.ofNat 5 k ≠ BitVec.ofNat 5 j := by
@@ -39,12 +40,13 @@ private theorem done (ha : admitted e m a) (i : Nat) (status : BitVec 16) (hi : 
     (rd : ∀ p, Readable a p → s.mem.canRead p 1 = true)
     (wr : ∀ p, Writable a p → s.mem.canWrite p 1 = true)
     (post : result m a (status.zeroExtend 64).toNat s.mem.read8 ∧
-      (∀ p, ¬Writable a p → s.mem.read8 p = m p)) :
+      (∀ p, ¬Writable a p → s.mem.read8 p = m p) ∧
+      (∀ q, ¬Writable a q → s.mem.cells q = e.state.mem.cells q)) :
     Runs e m a s [quiet e i,quiet e (i+1)] := by
   let d := (put s 0 (status.zeroExtend 64)).advancePC
   let f := d.setPC (ret e)
   have pd : d.pc = pcAt e (i+1) := advancePcAt (s := put s 0 (status.zeroExtend 64)) ps
-  have w := one (i:=i) (s:=s) (t:=d) ha ⟨ps,run,sp,fp,saved,hc,rd,wr,post.2⟩ (by omega) hz rfl rfl
+  have w := one (i:=i) (s:=s) (t:=d) ha ⟨ps,run,sp,fp,saved,hc,rd,wr,post.2.1,post.2.2⟩ (by omega) hz rfl rfl
     (movZStep ..) .none (Event.mk.injEq .. |>.mpr ⟨ps,sp,rfl,rfl⟩)
   have keep (j : Nat) (lo : 18 ≤ j) (up : j ≤ 30) : get d j = get e.state j := by
     unfold d
@@ -76,13 +78,13 @@ theorem execution (ha : machine.admissible e m a) (he : Entry m a) :
   have h := ha.2
   have start : (backend e m a).start e.state :=
     ⟨⟨by simpa only [pcAt,ha.1.offset] using h.pc,h.running,rfl,rfl,fun _ _ _ => rfl,
-      h.loaded,h.readPerm,fun q hq => (h.writePerm q hq).2,fun q _ => h.memory q⟩,
+      h.loaded,h.readPerm,fun q hq => (h.writePerm q hq).2,fun q _ => h.memory q,fun _ _ => rfl⟩,
       h.argRegs 0 (by simp [argsList]),h.argRegs 1 (by simp [argsList]),h.argRegs 2 (by simp [argsList]),h.argRegs 3 (by simp [argsList]),
       funext h.memory⟩
   obtain ⟨t,ht,res,seg⟩ := (blocks ha he).run he start
   change Ready e m a 58 t at ht
   obtain ⟨f,walk,rest⟩ := done ha 58 0 (by decide) rfl rfl t ht.pc ht.running ht.sp ht.fp
-    ht.saved ht.loaded ht.read ht.write ⟨res,ht.outside⟩
+    ht.saved ht.loaded ht.read ht.write ⟨res,ht.outside,ht.cells⟩
   rw [footprint,routeLog,List.map_append]
   exact ⟨f,seg walk,rest⟩
 
@@ -146,7 +148,7 @@ attribute [local irreducible] footprint
 
 theorem equal : (spec).Equal .arm64 stepBound (machine) := by
   intro e m a he ha
-  obtain ⟨t, walk, retOk, postOk, frame⟩ := execution ha he
+  obtain ⟨t, walk, retOk, postOk, frame, _⟩ := execution ha he
   refine ⟨⟨t, project e t (footprint e a), footprint e a, walk, rfl⟩, ?_⟩
   intro f run ex
   obtain ⟨trace, hw, rfl⟩ := ex

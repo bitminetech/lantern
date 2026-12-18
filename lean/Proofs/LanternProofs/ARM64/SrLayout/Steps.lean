@@ -81,6 +81,19 @@ theorem Prefix.join {u : State} {xs ys : List Tick}
   rw [List.map_append,List.append_assoc]
   exact x (y w)
 
+private theorem cells_write8_ne (m : Arm64.Memory) (a p : BitVec 64) (v : BitVec 8) (h : p ≠ a) :
+    (m.write8 a v).cells p = m.cells p := by
+  simp [Arm64.Memory.write8, h]
+
+private theorem cells_write64_outside (m : Arm64.Memory) (a p : BitVec 64) (v : BitVec 64)
+    (h : ∀ j < 8, p ≠ a + BitVec.ofNat 64 j) :
+    (m.write64 a v).cells p = m.cells p := by
+  simp only [Arm64.Memory.write64]
+  rw [cells_write8_ne _ _ _ _ (h 7 (by omega)), cells_write8_ne _ _ _ _ (h 6 (by omega)),
+    cells_write8_ne _ _ _ _ (h 5 (by omega)), cells_write8_ne _ _ _ _ (h 4 (by omega)),
+    cells_write8_ne _ _ _ _ (h 3 (by omega)), cells_write8_ne _ _ _ _ (h 2 (by omega)),
+    cells_write8_ne _ _ _ _ (h 1 (by omega)), cells_write8_ne _ _ _ _ (by simpa using h 0 (by omega))]
+
 structure Ready (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     (i : Nat) (s : State) : Prop where
   pc : s.pc = pcAt e i
@@ -92,6 +105,7 @@ structure Ready (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   read : ∀ p, Readable a p → s.mem.canRead p 1 = true
   write : ∀ p, Writable a p → s.mem.canWrite p 1 = true
   outside : ∀ q, ¬Writable a q → s.mem.read8 q = m q
+  cells : ∀ q, ¬Writable a q → s.mem.cells q = e.state.mem.cells q
 
 theorem one (ha : admitted e m a) (h : Ready e m a i s) (hi : i < 60)
     {op : Instr} (code : instrs[i]! = op) (nr : isReturn op = false) (nc : isCall op = false)
@@ -121,7 +135,7 @@ theorem register (ha : admitted e m a) (h : Ready e m a i s) (hi : i < 60)
       omega
     rw [getNext,getPutOther _ _ _ _ ne]
   refine ⟨_,⟨advancePcAt (s := put s j v) h.pc,h.running,h.sp,h.fp,?_,h.loaded,
-    h.read,h.write,h.outside⟩,one ha h hi code nr nc cpu kind obs,?_,same,rfl⟩
+    h.read,h.write,h.outside,h.cells⟩,one ha h hi code nr nc cpu kind obs,?_,same,rfl⟩
   · intro r l u
     exact (same r (by omega) (by omega)).trans (h.saved r l u)
   · rw [getNext,getPutSame _ _ _ (by intro hh;have := congrArg BitVec.toNat hh;simp only [BitVec.toNat_ofNat] at this;omega)]
@@ -158,7 +172,7 @@ theorem writeAt (ha : admitted e m a) (h : Ready e m a i s) (hi : i < 60)
     rw [storeStep _ _ _ _ _ perm,loc,val]
   have same := read8_write64_outside s.mem p g.fits (addr v)
   refine ⟨t,⟨advancePcAt (s := s.setMem post) h.pc,h.running,h.sp,h.fp,h.saved,
-    codeAfterStore ha.1 g.fits _ (fun q hq => ha.2.dataApart q (g.inside q hq)) h.loaded,?_,?_,?_⟩,
+    codeAfterStore ha.1 g.fits _ (fun q hq => ha.2.dataApart q (g.inside q hq)) h.loaded,?_,?_,?_,?_⟩,
     one ha h hi code rfl rfl cpu _ (Event.mk.injEq .. |>.mpr ⟨h.pc,h.sp,
       congrArg (fun q => [DataAccess.mk true q 8]) loc,rfl⟩),
     fun _ => rfl,⟨g,⟨hv,(readLE_write64 s.mem _ (addr v) g.fits).trans (Nat.mod_eq_of_lt hv)⟩,fun q _ => same q⟩⟩
@@ -175,5 +189,11 @@ theorem writeAt (ha : admitted e m a) (h : Ready e m a i s) (hi : i < 60)
     simpa only [post,Arm64.Memory.canWrite,Arm64.Memory.allPerm,perm_write64] using h.write q hp
   · intro q hw
     exact (same q (fun hq => hw (g.inside q hq))).trans (h.outside q hw)
+
+  · intro q hw
+    refine (cells_write64_outside _ (addr p) q (addr v) ?_).trans (h.cells q hw)
+    intro j hj eq
+    subst q
+    exact hw (g.byte hj)
 
 end Lantern.ARM64.SrLayout

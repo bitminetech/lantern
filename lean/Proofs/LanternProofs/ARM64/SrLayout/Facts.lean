@@ -24,21 +24,21 @@ abbrev flags (s : State) (x y : BitVec 64) :=
 
 theorem Ready.flags (h : Ready e m a i s) (x y : BitVec 64) :
     Ready e m a (i+1) (SrLayout.flags s x y) :=
-  ⟨advancePcAt (s := s.setPState _) h.pc,h.running,h.sp,h.fp,h.saved,h.loaded,h.read,h.write,h.outside⟩
+  ⟨advancePcAt (s := s.setPState _) h.pc,h.running,h.sp,h.fp,h.saved,h.loaded,h.read,h.write,h.outside,h.cells⟩
 
 theorem Ready.hop (h : Ready e m a i s) (off : BitVec 64) {j : Nat}
     (hj : addr (4*i) + off = addr (4*j)) :
     Ready e m a j (s.setPC (s.pc+off)) :=
   ⟨by change s.pc + off = _;rw [h.pc,pcAt,pcAt,BitVec.add_assoc,hj],
-    h.running,h.sp,h.fp,h.saved,h.loaded,h.read,h.write,h.outside⟩
+    h.running,h.sp,h.fp,h.saved,h.loaded,h.read,h.write,h.outside,h.cells⟩
 
 theorem Ready.inc (h : Ready e m a i s) : Ready e m a (i+1) s.advancePC :=
-  ⟨advancePcAt (s := s) h.pc,h.running,h.sp,h.fp,h.saved,h.loaded,h.read,h.write,h.outside⟩
+  ⟨advancePcAt (s := s) h.pc,h.running,h.sp,h.fp,h.saved,h.loaded,h.read,h.write,h.outside,h.cells⟩
 
 theorem Ready.subs (h : Ready e m a i s) (x y : BitVec 64) :
     Ready e m a (i+1) (SrLayout.flags (put s 7 (x-y)) x y) := by
   refine ⟨advancePcAt (s := (put s 7 (x-y)).setPState _) h.pc,h.running,h.sp,h.fp,?_,
-    h.loaded,h.read,h.write,h.outside⟩
+    h.loaded,h.read,h.write,h.outside,h.cells⟩
   intro k lo hi
   change get (put s 7 (x-y)) k = _
   rw [getPutOther _ _ _ _ (by

@@ -26,6 +26,8 @@ structure Replay (e : Env) (m : Lantern.Reference.Memory) (a : Args) where
   returnAbi : Returned e final ∧ SystemRegistersAgree e.sail final.sail
   written : (spec).result m a (final.cpu.reg 10).toNat final.cpu.mem
   frame : ∀ q, ¬(spec).writable m a q → final.cpu.mem q = m q
+  board : ScalarBoard final.sail
+  agree : StateAgrees e.canRead final.sail final.cpu
 
 
 
@@ -64,7 +66,7 @@ theorem replay (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     rw [← ev]
     exact .last rfl step rfl ag
   change Prefix e _ _ _ at seg
-  refine ⟨⟨f,?_,⟨⟨?_,?_⟩,seg.2.trans (w.2.trans sys)⟩,?_,hs.memory⟩⟩
+  refine ⟨⟨f,?_,⟨⟨?_,?_⟩,seg.2.trans (w.2.trans sys)⟩,?_,hs.memory,bd,ag⟩⟩
   · rw [footprint,routeLog,List.map_append]
     exact seg.1 (w.1 last)
   · change s.reg 1 &&& ~~~(1#64) = e.cpu.reg 1

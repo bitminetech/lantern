@@ -590,6 +590,8 @@ import Registered.RISCV64.lantern_store_justified_checkpoint_state.Statement
 import Registered.RISCV64.lantern_store_justified_checkpoint_state.Axioms
 import Registered.RISCV64.lantern_produce_slashed.Statement
 import Registered.RISCV64.lantern_produce_slashed.Axioms
+import Registered.RISCV64.lantern_state_cache_size.Statement
+import Registered.RISCV64.lantern_state_cache_size.Axioms
 import Registered.RISCV64.lantern_sr_layout.Statement
 import Registered.RISCV64.lantern_sr_layout.Axioms
 import Registered.RISCV64.lantern_seen_init.Statement

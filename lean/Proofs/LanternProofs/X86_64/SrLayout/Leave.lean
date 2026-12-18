@@ -160,7 +160,7 @@ theorem depart (ha : admitted e m a) (h : At e s i mem)
   have value : final.regs.get .rax = v := (setRegOther _ _ _ _ (by decide)).trans hp.status
   have memory : final.mem = mem := hp.memory
   have last : Runs e m a pre [(e.base + addr (i+14),i80)] [⟨false,slot e 0,8⟩] := by
-    refine ⟨final,?_,rfl,preserved,?_,?_,?_,rfl,?_⟩
+    refine ⟨final,?_,rfl,preserved,hp.live,?_,?_,?_,rfl,?_⟩
     · rw [← pc, ← step]
       exact .step hp.live (encodedFetch ha.1 hp.code pc f7
         (by rw [bodySize]; change i+14+1 ≤ 261; omega)) (.nil _)

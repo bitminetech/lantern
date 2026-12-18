@@ -362,6 +362,7 @@ import LanternModels.RISCV64.lantern_sort_u64Image
 import LanternModels.RISCV64.lantern_sr_cleanImage
 import LanternModels.RISCV64.lantern_sr_layoutImage
 import LanternModels.RISCV64.lantern_sr_levels_usedImage
+import LanternModels.RISCV64.lantern_state_cache_sizeImage
 import LanternModels.RISCV64.lantern_store_justified_checkpoint_stateImage
 import LanternModels.RISCV64.lantern_store_payload_statusImage
 import LanternModels.RISCV64.lantern_store_sizeImage
@@ -1190,6 +1191,16 @@ import LanternProofs.RISCV64.SrLayout.Steps
 import LanternProofs.RISCV64.SrLayout.Store
 import LanternProofs.RISCV64.SrLayout.Tail
 import LanternProofs.RISCV64.SszCall
+import LanternProofs.RISCV64.StateCacheSize
+import LanternProofs.RISCV64.StateCacheSize.Equal
+import LanternProofs.RISCV64.StateCacheSize.Frame
+import LanternProofs.RISCV64.StateCacheSize.Invoke
+import LanternProofs.RISCV64.StateCacheSize.Program
+import LanternProofs.RISCV64.StateCacheSize.Short
+import LanternProofs.RISCV64.StateCacheSize.Start
+import LanternProofs.RISCV64.StateCacheSize.Steps
+import LanternProofs.RISCV64.StateCacheSize.Walk
+import LanternProofs.RISCV64.StateCacheSize.Wide
 import LanternProofs.RISCV64.StoreJustifiedCheckpointState
 import LanternProofs.RISCV64.StoreJustifiedCheckpointState.Program
 import LanternProofs.RISCV64.StoreJustifiedCheckpointState.Replay
@@ -2281,6 +2292,7 @@ import LanternProofs.RISCV64.lantern_sr_layout.Equal
 import LanternProofs.RISCV64.lantern_sr_levels_used.Equal
 import LanternProofs.RISCV64.lantern_sr_levels_used.Program
 import LanternProofs.RISCV64.lantern_sr_levels_used.Replay
+import LanternProofs.RISCV64.lantern_state_cache_size.Equal
 import LanternProofs.RISCV64.lantern_store_justified_checkpoint_state.Equal
 import LanternProofs.RISCV64.lantern_store_payload_status.Equal
 import LanternProofs.RISCV64.lantern_store_payload_status.Program
