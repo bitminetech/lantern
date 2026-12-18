@@ -375,66 +375,6 @@ SPEC_FUNCTION get_committee_count_per_slot
 SPEC_END get_committee_count_per_slot
 
 /*
- * rbx indices, rbp seed, r12 i, r13 end, r14 scratch, r15 out entries, S7 scratch size.
- * Locals: L len(indices), L+8 i, L+16 shuffled.
- */
-SPEC_FUNCTION compute_committee
-    ENTER 32
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %r8, %r14
-    mov     LIST_COUNT(%rbx), %rax          # n
-    mov     %rax, L(%rsp)
-    mov     (%rdx), %rsi                    # index
-    mov     (%rcx), %rcx                    # count
-    test    %rcx, %rcx
-    jz      8f
-    mov     %rax, %r8
-    mul     %rsi
-    div     %rcx
-    mov     %rax, %r12                      # start = len(indices) * index // count
-    lea     1(%rsi), %rax
-    mul     %r8
-    div     %rcx
-    mov     %rax, %r13                      # end = len(indices) * (index + 1) // count
-    mov     %r13, %rax
-    sub     %r12, %rax
-    lea     LIST_FIXED(,%rax,8), %rdx
-    cmp     %rdx, LIST_SIZE(%r9)
-    jb      9f
-    movq    $LIST_FIXED, LIST_OFFSET(%r9)
-    mov     %rax, LIST_COUNT(%r9)
-    lea     LIST_FIXED(%r9), %r15
-    mov     (%r14), %rax
-    mov     %rax, S7(%rsp)
-1:  cmp     %r13, %r12
-    jae     2f
-    mov     %r12, (L + 8)(%rsp)
-    mov     S7(%rsp), %rax
-    mov     %rax, (%r14)
-    lea     (L + 8)(%rsp), %rdi             # indices[compute_shuffled_index(i, len(indices), seed)]
-    lea     L(%rsp), %rsi
-    mov     %rbp, %rdx
-    mov     %r14, %rcx
-    lea     (L + 16)(%rsp), %r8
-    call    lantern_compute_shuffled_index
-    test    %rax, %rax
-    jnz     7f
-    mov     (L + 16)(%rsp), %rax
-    mov     LIST_FIXED(%rbx,%rax,8), %rax
-    mov     %rax, (%r15)
-    add     $8, %r15
-    inc     %r12
-    jmp     1b
-2:  xor     %eax, %eax
-7:  LEAVE 32
-8:  mov     $LANTERN_INVALID_SHUFFLED_INDEX, %eax
-    LEAVE 32
-9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 32
-SPEC_END compute_committee
-
-/*
  * rbx state, rbp slot, r12 index pointer, r13 scratch, r14 out, r15 scratch size, S7 n, S8 list,
  * S9 cache, S10 the entry. Locals: L epoch, L+8 committees per slot, L+16 domain type,
  * L+24 seed (32), L+56 index, L+64 count, L+72 the entry's key (96).

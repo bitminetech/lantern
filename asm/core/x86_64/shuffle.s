@@ -197,6 +197,75 @@ SPEC_FUNCTION compute_shuffled_permutation
     LEAVE 80
 SPEC_END compute_shuffled_permutation
 
+/* docs/reference/block-processing.md
+ * rbx indices, rbp seed, r12 i, r13 end, r14 scratch, r15 out entries.
+ * Locals: L len(indices), L+8 i, L+16 shuffled.
+ */
+SPEC_FUNCTION compute_committee
+    ENTER 32
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %r8, %r14
+    mov     LIST_COUNT(%rbx), %rax          # n
+    mov     %rax, L(%rsp)
+    mov     (%rdx), %rsi                    # index
+    mov     (%rcx), %rcx                    # count
+    test    %rcx, %rcx
+    jz      8f
+    mov     %rax, %r8
+    add     $1, %rsi
+    jz      6f
+    mul     %rsi
+    test    %rdx, %rdx
+    jnz     6f
+    mov     %rax, %rsi
+    div     %rcx
+    mov     %rax, %r13                      # stop = n * (index + 1) // count
+    mov     %rsi, %rax
+    sub     %r8, %rax
+    xor     %edx, %edx
+    div     %rcx
+    mov     %rax, %r12                      # start = n * index // count
+    cmp     %r13, %r12
+    je      3f
+    cmp     %r13, %r8
+    jb      8f
+3:
+    mov     %r13, %rax
+    sub     %r12, %rax
+    lea     LIST_FIXED(,%rax,8), %rdx
+    cmp     %rdx, LIST_SIZE(%r9)
+    jb      9f
+    movq    $LIST_FIXED, LIST_OFFSET(%r9)
+    mov     %rax, LIST_COUNT(%r9)
+    lea     LIST_FIXED(%r9), %r15
+1:  cmp     %r13, %r12
+    jae     2f
+    mov     %r12, (L + 8)(%rsp)
+    lea     (L + 8)(%rsp), %rdi             # indices[compute_shuffled_index(i, len(indices), seed)]
+    lea     L(%rsp), %rsi
+    mov     %rbp, %rdx
+    mov     %r14, %rcx
+    lea     (L + 16)(%rsp), %r8
+    call    lantern_compute_shuffled_index
+    test    %rax, %rax
+    jnz     7f
+    mov     (L + 16)(%rsp), %rax
+    mov     LIST_FIXED(%rbx,%rax,8), %rax
+    mov     %rax, (%r15)
+    add     $8, %r15
+    inc     %r12
+    jmp     1b
+2:  xor     %eax, %eax
+7:  LEAVE 32
+6:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    jmp     7b
+8:  mov     $LANTERN_INVALID_SHUFFLED_INDEX, %eax
+    jmp     7b
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    jmp     7b
+SPEC_END compute_committee
+
 /* Locals: rsp+4 the message (domain type 4, epoch 8, mix 32), rsp+48 the mix epoch, rsp+56 out. */
 SPEC_FUNCTION get_seed
     FRAME 64

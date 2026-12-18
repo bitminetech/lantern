@@ -21,15 +21,16 @@ structure Done (e : Env) (m : Memory) (a : Args) (s f : Cpu) (l : Log) (v : Trac
     extends Path e a s f l v k where
   close : closes 0 l = true
   returned : machine.returned e f
+  live : f.ms = none
   frame : Frame e a f
   value : result m a (f.regs.get .rax).toNat f.mem.read
 
 theorem Flow.finish (h : Flow e a s t l v k) (g : Done e m a t f r w n) :
     Done e m a s f (l++r) (v.cat w) (k+n) :=
-  ⟨h.toPath.join g.toPath,h.close g.close,g.returned,g.frame,g.value⟩
+  ⟨h.toPath.join g.toPath,h.close g.close,g.returned,g.live,g.frame,g.value⟩
 
 theorem Done.relax (h : Done e m a s f l v k) (le : k ≤ n) : Done e m a s f l v n :=
-  ⟨{h.toPath with size := h.size.trans le},h.close,h.returned,h.frame,h.value⟩
+  ⟨{h.toPath with size := h.size.trans le},h.close,h.returned,h.live,h.frame,h.value⟩
 
 def rejectTrace (e : Env) :=
   (localTrace [entry e 271 i271] []).cat (localTrace (returnBad e) (retAcc e))
@@ -43,10 +44,10 @@ theorem invalid (he : Entry m a) (ha : admitted e m a) (bad : ¬ Accepted m a)
   obtain ⟨pc271,l271,fp271,df271,m271,x271,r271⟩ := exec271 h271.live st271.symm
   have p271 := single ha h271 i271 rfl (by decide) (by decide) st271.symm (xs := []) (rfl)
   have h276 : Ready e a s276 276 := h271.move pc271 l271 fp271 df271 m271 .rax r271 ((r271 _ (by decide)).trans h271.slot)
-  obtain ⟨f,run,cl,ret,frame,mem,rax,acc,names,low⟩ := finishBad ha h276 (m271.symm ▸ h.saved)
+  obtain ⟨f,run,cl,ret,live,frame,mem,rax,acc,names,low⟩ := finishBad ha h276 (m271.symm ▸ h.saved)
   have tail : Done e m a s276 f (returnBad e) (localTrace (returnBad e) (retAcc e)) 8 := by
     have good := localGood low acc (retSafe ha) (by rw [names];simp)
-    refine ⟨⟨run,good,le_rfl,rfl,acc,names⟩,cl,ret,frame,?_⟩
+    refine ⟨⟨run,good,le_rfl,rfl,acc,names⟩,cl,ret,live,frame,?_⟩
     rw [rax,x271,mem,m271]
     apply failure bad
     intro i hi
@@ -79,10 +80,10 @@ theorem complete (he : Entry m a) (ha : admitted e m a) (ok : Accepted m a)
   obtain ⟨pc254,l254,fp254,df254,m254,x254,r254⟩ := exec254 h254.live st254.symm
   have p254 := single ha h254 i254 rfl (by decide) (by decide) st254.symm (xs := []) (rfl)
   have h256 : Ready e a s256 256 := h254.move pc254 l254 fp254 df254 m254 .rax r254 ((r254 _ (by decide)).trans h254.slot)
-  obtain ⟨f,run,cl,ret,frame,mem,rax,acc,names,low⟩ := finishOk ha h256 (m254.symm ▸ saved)
+  obtain ⟨f,run,cl,ret,live,frame,mem,rax,acc,names,low⟩ := finishOk ha h256 (m254.symm ▸ saved)
   have tail : Done e m a s256 f (returnOk e) (localTrace (returnOk e) (retAcc e)) 8 := by
     have good := localGood low acc (retSafe ha) (by rw [names];simp)
-    refine ⟨⟨run,good,le_rfl,rfl,acc,names⟩,cl,ret,frame,?_⟩
+    refine ⟨⟨run,good,le_rfl,rfl,acc,names⟩,cl,ret,live,frame,?_⟩
     rw [rax,x254,mem,m254,m251]
     apply success ok
     exact (readLE_write8 _ _ _ he.outFit).trans (Nat.mod_eq_of_lt

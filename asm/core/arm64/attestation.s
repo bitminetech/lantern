@@ -398,61 +398,6 @@ SPEC_FUNCTION get_committee_count_per_slot
 SPEC_END get_committee_count_per_slot
 
 /*
- * x19 indices, x20 seed, x21 i, x22 end, x23 scratch, x24 out entries, x25 scratch size.
- * Locals: L len(indices), L+8 i, L+16 shuffled.
- */
-SPEC_FUNCTION compute_committee
-    ENTER 32
-    mov     x19, x0
-    mov     x20, x1
-    mov     x23, x4
-    ldr     x9, [x19, #LIST_COUNT]          /* n */
-    str     x9, [sp, #L]
-    ldr     x10, [x2]                       /* index */
-    ldr     x11, [x3]                       /* count */
-    cbz     x11, 8f
-    mul     x12, x9, x10
-    udiv    x21, x12, x11                   /* start = len(indices) * index // count */
-    add     x10, x10, #1
-    mul     x12, x9, x10
-    udiv    x22, x12, x11                   /* end = len(indices) * (index + 1) // count */
-    sub     x12, x22, x21
-    lsl     x13, x12, #3
-    add     x13, x13, #LIST_FIXED
-    ldr     x14, [x5, #LIST_SIZE]
-    cmp     x14, x13
-    b.lo    9f
-    mov     x13, #LIST_FIXED
-    str     x13, [x5, #LIST_OFFSET]
-    str     x12, [x5, #LIST_COUNT]
-    add     x24, x5, #LIST_FIXED
-    ldr     x25, [x23]
-1:  cmp     x21, x22
-    b.hs    2f
-    str     x21, [sp, #(L + 8)]
-    str     x25, [x23]
-    add     x0, sp, #(L + 8)                /* indices[compute_shuffled_index(i, len(indices), seed)] */
-    add     x1, sp, #L
-    mov     x2, x20
-    mov     x3, x23
-    add     x4, sp, #(L + 16)
-    bl      lantern_compute_shuffled_index
-    cbnz    x0, 7f
-    ldr     x9, [sp, #(L + 16)]
-    add     x10, x19, #LIST_FIXED
-    ldr     x9, [x10, x9, lsl #3]
-    str     x9, [x24], #8
-    add     x21, x21, #1
-    b       1b
-2:  mov     x0, #LANTERN_OK
-7:  LEAVE 32
-8:  mov     x0, #LANTERN_INVALID_SHUFFLED_INDEX
-    LEAVE 32
-9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
-SPEC_END compute_committee
-
-/*
  * x19 state, x20 slot, x21 index pointer, x22 scratch, x23 out, x24 scratch size, x25 n, x26 list,
  * x27 cache, x28 the entry. Locals: L epoch, L+8 committees per slot, L+16 domain type,
  * L+24 seed (32), L+56 index, L+64 count, L+72 the entry's key (96).

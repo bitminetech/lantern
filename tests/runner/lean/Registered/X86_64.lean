@@ -636,6 +636,8 @@ import Registered.X86_64.lantern_compute_domain.Statement
 import Registered.X86_64.lantern_compute_domain.Axioms
 import Registered.X86_64.lantern_get_domain.Statement
 import Registered.X86_64.lantern_get_domain.Axioms
+import Registered.X86_64.lantern_compute_committee.Statement
+import Registered.X86_64.lantern_compute_committee.Axioms
 import Registered.X86_64.lantern_compute_shuffled_permutation.Statement
 import Registered.X86_64.lantern_compute_shuffled_permutation.Axioms
 import Registered.X86_64.lantern_compute_shuffled_index.Statement

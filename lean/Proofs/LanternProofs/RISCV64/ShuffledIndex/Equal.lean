@@ -26,10 +26,10 @@ variable {e : Env} {s t r : CPU} {u v w : SailMachine} {i j p n k : Nat}
 open EthLib.Consensus.Shuffle
 variable {seed : Seed} {x : Nat} {l l' : List Event}
 
-theorem History.same {e' : Env} (pub : SamePublic e e')
+theorem History.same {e' : Env} (pub : e.base = e'.base ∧ e.textBytes = e'.textBytes ∧ e.cpu.reg 2 = e'.cpu.reg 2)
     (h : History e a seed n x j l) (h' : History e' a seed n x j l') :
     l = l' := by
-  have lo : low e = low e' := congrArg (fun x : BitVec 64 => x.toNat - 176) pub.2.2.2.2.2.2.1
+  have lo : low e = low e' := congrArg (fun x : BitVec 64 => x.toNat - 176) pub.2.2
   induction h generalizing l' with
   | start => cases h';rfl
   | step prev first second ih =>
@@ -40,11 +40,11 @@ theorem History.same {e' : Env} (pub : SamePublic e e')
       have eq2 := second.same second' pub
       simp only [pass,pivotEvents,bucketEvents,prepareEvents,setupEvents,middle,reduceEvents,flipEvents,
         largerEvents,finishRound,byteEvents,pickEvents,linkEvent,quiet,rwEvent,row,ShuffledIndex.start,atSP,
-        pub.1,pub.2.2.2.2.2.2.1,lo,eq,eq1,eq2]
+        pub.1,pub.2.2,lo,eq,eq1,eq2]
 
-theorem sameTrace {e' : Env} (pub : SamePublic e e') (h : trace e a x n seed l)
+theorem sameTrace {e' : Env} (pub : e.base = e'.base ∧ e.textBytes = e'.textBytes ∧ e.cpu.reg 2 = e'.cpu.reg 2) (h : trace e a x n seed l)
     (h' : trace e' a x n seed l') : l = l' := by
-  have lo : low e = low e' := congrArg (fun x : BitVec 64 => x.toNat - 176) pub.2.2.2.2.2.2.1
+  have lo : low e = low e' := congrArg (fun x : BitVec 64 => x.toNat - 176) pub.2.2
   unfold trace at h h'
   split at h <;> rename_i lt
   · rw [ite_eq_left lt] at h'
@@ -53,13 +53,13 @@ theorem sameTrace {e' : Env} (pub : SamePublic e e') (h : trace e a x n seed l)
       obtain ⟨tail,hist,rfl⟩ := h
       obtain ⟨tail',hist',rfl⟩ := h'
       rw [hist.same pub hist']
-      simp only [longGuard,prefixEvents,opening,limitEvents,seedEvents,ending,outputEvents,errorEvents, popOK,popBad,quiet,rwEvent,row,ShuffledIndex.start,atSP,pub.1,pub.2.2.2.2.2.2.1,lo]
+      simp only [longGuard,prefixEvents,opening,limitEvents,seedEvents,ending,outputEvents,errorEvents, popOK,popBad,quiet,rwEvent,row,ShuffledIndex.start,atSP,pub.1,pub.2.2,lo]
     · rw [ite_eq_right le] at h'
       rw [h,h']
-      simp only [longGuard,prefixEvents,opening,limitEvents,seedEvents,ending,outputEvents,errorEvents, popOK,popBad,quiet,rwEvent,row,ShuffledIndex.start,atSP,pub.1,pub.2.2.2.2.2.2.1,lo]
+      simp only [longGuard,prefixEvents,opening,limitEvents,seedEvents,ending,outputEvents,errorEvents, popOK,popBad,quiet,rwEvent,row,ShuffledIndex.start,atSP,pub.1,pub.2.2,lo]
   · rw [ite_eq_right lt] at h'
     rw [h,h']
-    simp only [longGuard,prefixEvents,opening,limitEvents,seedEvents,ending,outputEvents,errorEvents, popOK,popBad,quiet,rwEvent,row,ShuffledIndex.start,atSP,pub.1,pub.2.2.2.2.2.2.1,lo]
+    simp only [longGuard,prefixEvents,opening,limitEvents,seedEvents,ending,outputEvents,errorEvents, popOK,popBad,quiet,rwEvent,row,ShuffledIndex.start,atSP,pub.1,pub.2.2,lo]
 
 theorem publicEvents {e e' : Env} {m m' : Reference.Memory} {f f' : Final} {log log' : List Event}
     (entry : Entry m a) (entry' : Entry m' a)
@@ -90,7 +90,7 @@ theorem publicEvents {e e' : Env} {m m' : Reference.Memory} {f f' : Final} {log 
   unfold ix total at hist
   rw [idx,cnt,seed] at hist
   rw [eq1,eq2]
-  exact sameTrace pub hist hist'
+  exact sameTrace ⟨pub.1,pub.2.1,pub.2.2.2.2.2.2.1⟩ hist hist'
 
 theorem publicTrace : spec.PublicTrace machine := by
   intro e e' m m' a f f' r r' entry entry' adm adm' pub inputs run run'

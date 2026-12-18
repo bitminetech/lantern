@@ -16,6 +16,12 @@
  * docs/reference/state.md#function-lantern_zero
  */
 
+/* lantern_compute_committee(indices, seed, index, count, scratch, out)
+ * docs/reference/block-processing.md#function-lantern_compute_committee
+ * Six pointers. Scratch and output start with their byte capacities.
+ * Preserve scratch and the output capacity. Preserve all output on error.
+ */
+
 /* lantern_compute_shuffled_permutation(index_count, seed, scratch, out)
  * docs/reference/helpers.md#function-lantern_compute_shuffled_permutation
  * Four pointers. Both writable buffers start with their byte capacity.

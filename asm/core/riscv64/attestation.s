@@ -423,61 +423,6 @@ SPEC_FUNCTION get_committee_count_per_slot
 SPEC_END get_committee_count_per_slot
 
 /*
- * s1 indices, s2 seed, s3 i, s4 end, s5 scratch, s6 out entries, s7 scratch size.
- * Locals: L len(indices), L+8 i, L+16 shuffled.
- */
-SPEC_FUNCTION compute_committee
-    ENTER 32
-    mv      s1, a0
-    mv      s2, a1
-    mv      s5, a4
-    ld      t0, LIST_COUNT(s1)              # n
-    sd      t0, L(sp)
-    ld      t1, 0(a2)                       # index
-    ld      t2, 0(a3)                       # count
-    beqz    t2, 8f
-    mul     t3, t0, t1
-    divu    s3, t3, t2                      # start = len(indices) * index // count
-    addi    t1, t1, 1
-    mul     t3, t0, t1
-    divu    s4, t3, t2                      # end = len(indices) * (index + 1) // count
-    sub     t3, s4, s3
-    slli    t4, t3, 3
-    addi    t4, t4, LIST_FIXED
-    ld      t5, LIST_SIZE(a5)
-    bltu    t5, t4, 9f
-    li      t4, LIST_FIXED
-    sd      t4, LIST_OFFSET(a5)
-    sd      t3, LIST_COUNT(a5)
-    addi    s6, a5, LIST_FIXED
-    ld      s7, 0(s5)
-1:  bgeu    s3, s4, 2f
-    sd      s3, (L + 8)(sp)
-    sd      s7, 0(s5)
-    addi    a0, sp, (L + 8)                 # indices[compute_shuffled_index(i, len(indices), seed)]
-    addi    a1, sp, L
-    mv      a2, s2
-    mv      a3, s5
-    addi    a4, sp, (L + 16)
-    call    lantern_compute_shuffled_index
-    bnez    a0, 7f
-    ld      t0, (L + 16)(sp)
-    slli    t0, t0, 3
-    add     t0, s1, t0
-    ld      t0, LIST_FIXED(t0)
-    sd      t0, 0(s6)
-    addi    s6, s6, 8
-    addi    s3, s3, 1
-    j       1b
-2:  li      a0, LANTERN_OK
-7:  LEAVE 32
-8:  li      a0, LANTERN_INVALID_SHUFFLED_INDEX
-    LEAVE 32
-9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
-SPEC_END compute_committee
-
-/*
  * s1 state, s2 slot, s3 index pointer, s4 scratch, s5 out, s6 scratch size, s7 n, s8 list,
  * s9 cache, s10 the entry. Locals: L epoch, L+8 committees per slot, L+16 domain type,
  * L+24 seed (32), L+56 index, L+64 count, L+72 the entry's key (96).

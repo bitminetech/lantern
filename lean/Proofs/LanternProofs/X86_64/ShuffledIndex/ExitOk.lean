@@ -18,7 +18,7 @@ variable {e : Env} {m : Memory} {a : Args} {s t b : Cpu} {i p n k : Nat}
 def returnOk (e : Env) := restoreLogOk e ++ [entry e 270 i270]
 def retAcc (e : Env) : List DataAccess := restoreAcc e ++ [⟨false,e.cpu.regs.get .rsp,8⟩]
 theorem finishOk (ha : admitted e m a) (h : Ready e a s 256) (saved : Saved e s.mem.read) :
-    ∃ f, Run e.fetch s (returnOk e) f ∧ closes 0 (returnOk e) = true ∧ machine.returned e f ∧
+    ∃ f, Run e.fetch s (returnOk e) f ∧ closes 0 (returnOk e) = true ∧ machine.returned e f ∧ f.ms = none ∧
       Frame e a f ∧ f.mem = s.mem ∧ f.regs.get .rax = s.regs.get .rax ∧
       accessList (obs s (returnOk e)) = retAcc e ∧ calls e (obs s (returnOk e)) = [] ∧
       ∀ x ∈ obs s (returnOk e), shallow e x.1 := by
@@ -41,7 +41,7 @@ theorem finishOk (ha : admitted e m a) (h : Ready e a s 256) (saved : Saved e s.
     unfold entry
     rw [← g.pc]
     exact .step g.live (getOp ha.1 (g.loaded ha).1 g.pc rfl (by decide)) (.nil _)
-  obtain ⟨_,mf,pcf,dff,spf,gf⟩ := Lantern.Proofs.X86_64.lantern_app_fork.step_i36 t g.live can
+  obtain ⟨live,mf,pcf,dff,spf,gf⟩ := Lantern.Proofs.X86_64.lantern_app_fork.step_i36 t g.live can
   have plat : platform f = platform t := by
     have hlive : t.stopped = false := by simp [Cpu.stopped,g.live]
     simp [f,i270,X86.step,Op.lockIllegal,Cpu.readMem,hlive,can]
@@ -52,7 +52,7 @@ theorem finishOk (ha : admitted e m a) (h : Ready e a s 256) (saved : Saved e s.
     intro r hr
     exact (gf r (by intro eq;subst r;simp [sysvCalleeSaved] at hr)).trans (held r hr)
   have observed : obs s (returnOk e) = obs s (restoreLogOk e) ++ [(t,i270)] := path.observed [entry e 270 i270]
-  refine ⟨f,path.run.append last,rfl,⟨ret,plat.trans g.fp⟩,
+  refine ⟨f,path.run.append last,rfl,⟨ret,plat.trans g.fp⟩,live,
     by unfold Frame;rw [show f.mem = t.mem from mf];exact g.frame,
     (show f.mem = t.mem from mf).trans mem,(gf .rax (by decide)).trans rax,?_,rfl,?_⟩
   · rw [observed]

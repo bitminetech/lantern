@@ -4836,23 +4836,30 @@ lantern_compute_committee(indices, seed, index, count, scratch, out) -> status
 | `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
 | `out` | output | [`IndexList`](helpers.md#type-indexlist) |
 
-### Returns
-
-- `LANTERN_OK`: `out` holds the committee.
-- `LANTERN_BUFFER_TOO_SMALL`: `out` has too little room.
-
 ### Caller must
 
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Pass six eight-byte-aligned pointers. Read-only inputs may overlap.
+- Provide a valid `IndexList` with capacity in bytes at offset 0, data offset 24 at offset 8 and length n at offset 16. The length is at most 2^40.
+- Give each writable buffer at least eight bytes. Its first little-endian u64 holds the full capacity in bytes, including the header.
+- Keep the entire scratch and output buffers separate from each other and from all inputs.
+
+### Function does
+
+- Return `LANTERN_INVALID_SHUFFLED_INDEX` (5) if count is zero.
+- Return `LANTERN_INVALID_OVERFLOW` (4) if index + 1 or either endpoint product overflows a u64.
+- Divide the two products by count, rounding down. If the resulting half-open interval is nonempty and extends beyond n, return `LANTERN_INVALID_SHUFFLED_INDEX` (5).
+- For an interval of length k, return `LANTERN_BUFFER_TOO_SMALL` (1) if output has fewer than 24 + 8k bytes.
+- On success, write the data offset 24, length k and selected validator indices to the output. For each position in the interval, use `lantern_compute_shuffled_index` with the supplied seed and n to select an input entry. Return `LANTERN_OK` (0). An empty interval yields an empty list.
+- Preserve the output capacity and all scratch bytes. On any error preserve the entire output.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Modifies inputs, makes an OS call or retains a pointer after returning.
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Each ISA uses 128 stack bytes, including the x86-64 return address. Including callees, the bounds are 960 bytes on x86-64, 864 on ARM64 and 928 on RISC-V.
+- The inputs and capacities are public. Initial contents beyond the scratch and output headers do not affect the trace.
 
 ### ABI
 

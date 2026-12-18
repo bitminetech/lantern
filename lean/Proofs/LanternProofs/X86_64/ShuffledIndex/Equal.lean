@@ -16,10 +16,10 @@ set_option maxRecDepth 8192
 variable {e : Env} {m : Memory} {a : Args} {s t b : Cpu} {i p n k : Nat}
 
 
-theorem expectedSame {e' : Env} (pub : SamePublic e e') (v : Seed) (n x : Nat) :
+theorem expectedSame {e' : Env} (pub : e.base = e'.base ∧ e.textSize = e'.textSize ∧ e.cpu.regs.get .rsp = e'.cpu.regs.get .rsp) (v : Seed) (n x : Nat) :
     expected e a v n x = expected e' a v n x := by
   have base := pub.1
-  have rsp := pub.2.2.2.2.2.1
+  have rsp := pub.2.2
   have sha : shaAddress e = shaAddress e' := congrArg₂ (fun b t => b + addr (t - 1200)) base pub.2.1
   have originEq : origin e = origin e' := by rw [origin,origin,base]
   have lo : low e = low e' := congrArg (fun r : Val => r.toNat - 176) rsp
@@ -66,7 +66,7 @@ theorem publicObservations (e₁ e₂ : Env) (m₁ m₂ : Reference.Memory) (a :
   rw [eq₁,eq₂]
   change l.map Prod.fst = l'.map Prod.fst ∧ accessList (obs e₁.cpu l) = accessList (obs e₂.cpu l') ∧
     calls e₁ (obs e₁.cpu l) = calls e₂ (obs e₂.cpu l')
-  rw [d.pc,d'.pc,d.access,d'.access,d.names,d'.names,expectedSame pub,ix,cnt,seed]
+  rw [d.pc,d'.pc,d.access,d'.access,d.names,d'.names,expectedSame ⟨pub.1,pub.2.1,pub.2.2.2.2.2.1⟩,ix,cnt,seed]
   exact ⟨rfl,rfl,rfl⟩
 
 theorem publicTrace : spec.PublicTrace machine := by

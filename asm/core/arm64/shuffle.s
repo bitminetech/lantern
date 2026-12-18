@@ -180,6 +180,70 @@ SPEC_FUNCTION compute_shuffled_permutation
     LEAVE 80
 SPEC_END compute_shuffled_permutation
 
+/* docs/reference/block-processing.md
+ * x19 indices, x20 seed, x21 i, x22 end, x23 scratch, x24 out entries.
+ * Locals: L len(indices), L+8 i, L+16 shuffled.
+ */
+SPEC_FUNCTION compute_committee
+    ENTER 32
+    mov     x19, x0
+    mov     x20, x1
+    mov     x23, x4
+    ldr     x9, [x19, #LIST_COUNT]          /* n */
+    str     x9, [sp, #L]
+    ldr     x10, [x2]                       /* index */
+    ldr     x11, [x3]                       /* count */
+    cbz     x11, 8f
+    add     x10, x10, #1
+    cbz     x10, 6f
+    umulh   x13, x9, x10
+    cbnz    x13, 6f
+    mul     x12, x9, x10
+    udiv    x22, x12, x11                   /* stop = n * (index + 1) // count */
+    sub     x12, x12, x9
+    udiv    x21, x12, x11                   /* start = n * index // count */
+    cmp     x21, x22
+    b.eq    3f
+    cmp     x9, x22
+    b.lo    8f
+3:
+    sub     x12, x22, x21
+    lsl     x13, x12, #3
+    add     x13, x13, #LIST_FIXED
+    ldr     x14, [x5, #LIST_SIZE]
+    cmp     x14, x13
+    b.lo    9f
+    mov     x13, #LIST_FIXED
+    str     x13, [x5, #LIST_OFFSET]
+    str     x12, [x5, #LIST_COUNT]
+    add     x24, x5, #LIST_FIXED
+1:  cmp     x21, x22
+    b.hs    2f
+    str     x21, [sp, #(L + 8)]
+    add     x0, sp, #(L + 8)                /* indices[compute_shuffled_index(i, len(indices), seed)] */
+    add     x1, sp, #L
+    mov     x2, x20
+    mov     x3, x23
+    add     x4, sp, #(L + 16)
+    bl      lantern_compute_shuffled_index
+    cbnz    x0, 7f
+    ldr     x9, [sp, #(L + 16)]
+    add     x10, x19, #LIST_FIXED
+    ldr     x9, [x10, x9, lsl #3]
+    str     x9, [x24]
+    add     x24, x24, #8
+    add     x21, x21, #1
+    b       1b
+2:  mov     x0, #LANTERN_OK
+7:  LEAVE 32
+6:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    b       7b
+8:  mov     x0, #LANTERN_INVALID_SHUFFLED_INDEX
+    b       7b
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    b       7b
+SPEC_END compute_committee
+
 /* Locals: sp+20 the message (domain type 4, epoch 8, mix 32), sp+64 the mix epoch, sp+72 out. */
 SPEC_FUNCTION get_seed
     FRAME 64

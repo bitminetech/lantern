@@ -87,8 +87,8 @@ theorem HashRun.resume (ha : admitted e m a) (prep : Round e m a u s i x j)
 
 theorem HashRun.same {e' : Env} {t' : CPU} {v' : SailMachine} {f' : Final} {l' : List Event}
     (h : HashRun e a n v t f l) (h' : HashRun e' a n v' t' f' l')
-    (pub : SamePublic e e') : l = l' := by
-  have lo : low e = low e' := congrArg (fun x : BitVec 64 => x.toNat - 176) pub.2.2.2.2.2.2.1
+    (pub : e.base = e'.base ∧ e.textBytes = e'.textBytes ∧ e.cpu.reg 2 = e'.cpu.reg 2) : l = l' := by
+  have lo : low e = low e' := congrArg (fun x : BitVec 64 => x.toNat - 176) pub.2.2
   have adm := h'.adm
   have ent := h'.entry
   have len := h'.len

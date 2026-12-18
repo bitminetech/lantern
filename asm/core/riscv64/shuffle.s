@@ -188,6 +188,70 @@ SPEC_FUNCTION compute_shuffled_permutation
     .option pop
 SPEC_END compute_shuffled_permutation
 
+/* docs/reference/block-processing.md
+ * s1 indices, s2 seed, s3 i, s4 end, s5 scratch, s6 out entries.
+ * Locals: L len(indices), L+8 i, L+16 shuffled.
+ */
+SPEC_FUNCTION compute_committee
+    .option push
+    .option norvc
+    ENTER 32
+    mv      s1, a0
+    mv      s2, a1
+    mv      s5, a4
+    ld      t0, LIST_COUNT(s1)              # n
+    sd      t0, L(sp)
+    ld      t1, 0(a2)                       # index
+    ld      t2, 0(a3)                       # count
+    beqz    t2, 8f
+    addi    t1, t1, 1
+    beqz    t1, 6f
+    mulhu   t4, t0, t1
+    bnez    t4, 6f
+    mul     t3, t0, t1
+    divu    s4, t3, t2                      # stop = n * (index + 1) // count
+    sub     t3, t3, t0
+    divu    s3, t3, t2                      # start = n * index // count
+    beq     s3, s4, 3f
+    bltu    t0, s4, 8f
+3:
+    sub     t3, s4, s3
+    slli    t4, t3, 3
+    addi    t4, t4, LIST_FIXED
+    ld      t5, LIST_SIZE(a5)
+    bltu    t5, t4, 9f
+    li      t4, LIST_FIXED
+    sd      t4, LIST_OFFSET(a5)
+    sd      t3, LIST_COUNT(a5)
+    addi    s6, a5, LIST_FIXED
+1:  bgeu    s3, s4, 2f
+    sd      s3, (L + 8)(sp)
+    addi    a0, sp, (L + 8)                 # indices[compute_shuffled_index(i, len(indices), seed)]
+    addi    a1, sp, L
+    mv      a2, s2
+    mv      a3, s5
+    addi    a4, sp, (L + 16)
+    call    lantern_compute_shuffled_index
+    bnez    a0, 7f
+    ld      t0, (L + 16)(sp)
+    slli    t0, t0, 3
+    add     t0, s1, t0
+    ld      t0, LIST_FIXED(t0)
+    sd      t0, 0(s6)
+    addi    s6, s6, 8
+    addi    s3, s3, 1
+    j       1b
+2:  li      a0, LANTERN_OK
+7:  LEAVE 32
+6:  li      a0, LANTERN_INVALID_OVERFLOW
+    j       7b
+8:  li      a0, LANTERN_INVALID_SHUFFLED_INDEX
+    j       7b
+9:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    j       7b
+    .option pop
+SPEC_END compute_committee
+
 /*
  * Locals: sp+0 the message (domain type 4, epoch 8, mix 32), sp+48 the mix epoch, sp+56 out,
  * sp+64 the mix. The message's epoch and mix are 4-aligned, so they are written a word at a time.

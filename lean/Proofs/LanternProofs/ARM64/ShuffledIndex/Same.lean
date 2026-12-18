@@ -25,7 +25,7 @@ open Lantern.Reference.ForkDataRoot (Wrote)
 variable {v : Seed} {x j : Nat} {l : List Event}
 
 private theorem namesEq (ha : admitted e m a) {e' : Env} {m' : Reference.Memory}
-    (ha' : admitted e' m' a) (pub : SamePublic e e')
+    (ha' : admitted e' m' a) (pub : e.base = e'.base ∧ e.textBytes = e'.textBytes ∧ e.state.sp = e'.state.sp)
     (ht : ∀ z ∈ l, z.target = none ∨ z.target = some (shaAddress e)) :
     calls e l = calls e' l := by
   have eq : shaAddress e = shaAddress e' := by unfold shaAddress shaOffset;rw [pub.1,pub.2.1]
@@ -44,8 +44,8 @@ private theorem namesEq (ha : admitted e m a) {e' : Env} {m' : Reference.Memory}
 
 theorem HashRun.same {e' : Env} {m' : Reference.Memory} {s' t' : State} {l' : List Event}
     (ha : admitted e m a) (ha' : admitted e' m' a) (h : HashRun e i n s t l) (h' : HashRun e' i n s' t' l')
-    (pub : SamePublic e e') : l = l' ∧ calls e l = calls e' l' := by
-  have lo : low e = low e' := congrArg (fun x : BitVec 64 => x.toNat - 176) pub.2.2.2.2.2.1
+    (pub : e.base = e'.base ∧ e.textBytes = e'.textBytes ∧ e.state.sp = e'.state.sp) : l = l' ∧ calls e l = calls e' l' := by
+  have lo : low e = low e' := congrArg (fun x : BitVec 64 => x.toNat - 176) pub.2.2
   have eq : hashArgs (buf e) = hashArgs (buf e') := by rw [buf,buf,lo]
   have entry : Sha256Short.entry s'.mem.read8 (hashArgs (buf e)) := eq.symm ▸ h'.entry
   have adm := h'.call.admissible ha' h'.len h'.small
@@ -69,10 +69,10 @@ theorem passCalls (ha : admitted e m a) (x n p : Nat) (l r : List Event) :
   rfl
 
 theorem History.same {e' : Env} {m' : Reference.Memory} {l' : List Event}
-    (ha : admitted e m a) (ha' : admitted e' m' a) (pub : SamePublic e e')
+    (ha : admitted e m a) (ha' : admitted e' m' a) (pub : e.base = e'.base ∧ e.textBytes = e'.textBytes ∧ e.state.sp = e'.state.sp)
     (h : History e v n x j l) (h' : History e' v n x j l') :
     l = l' ∧ calls e l = calls e' l' := by
-  have lo : low e = low e' := congrArg (fun x : BitVec 64 => x.toNat - 176) pub.2.2.2.2.2.1
+  have lo : low e = low e' := congrArg (fun x : BitVec 64 => x.toNat - 176) pub.2.2
   induction h generalizing l' with
   | start => cases h';exact ⟨rfl,rfl⟩
   | step prev first second ih =>

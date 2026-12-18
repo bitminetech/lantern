@@ -25,10 +25,10 @@ open Lantern.Reference.ForkDataRoot (Wrote)
 variable {v : Seed} {x : Nat} {l : List Event}
 
 theorem sameTrace {e' : Env} {m' : Reference.Memory} {l' : List Event}
-    (ha : admitted e m a) (ha' : admitted e' m' a) (pub : SamePublic e e')
+    (ha : admitted e m a) (ha' : admitted e' m' a) (pub : e.base = e'.base ∧ e.textBytes = e'.textBytes ∧ e.state.sp = e'.state.sp)
     (h : trace e a x n v l) (h' : trace e' a x n v l') :
     l = l' ∧ calls e l = calls e' l' := by
-  have lo : low e = low e' := congrArg (fun x : BitVec 64 => x.toNat - 176) pub.2.2.2.2.2.1
+  have lo : low e = low e' := congrArg (fun x : BitVec 64 => x.toNat - 176) pub.2.2
   unfold trace at h h'
   by_cases lt : x < n
   · rw [ite_eq_left lt] at h h'
@@ -39,18 +39,18 @@ theorem sameTrace {e' : Env} {m' : Reference.Memory} {l' : List Event}
       obtain ⟨eq,cs⟩ := History.same ha ha' pub hist hist'
       constructor
       · simp only [longGuard,shortGuard,initial,front,startEvent,seedCopy,seedEvents,ending,outputLog,
-          closing,recover,back,lastEvent,slots,ev,atPC,startPC,lo,pub.1,pub.2.2.2.2.2.1,eq]
+          closing,recover,back,lastEvent,slots,ev,atPC,startPC,lo,pub.1,pub.2.2,eq]
       · rw [callsApp,callsApp,callsApp e',callsApp e',cs];rfl
     · rw [ite_eq_right sm] at h h'
       rw [h,h']
       refine ⟨?_,rfl⟩
       simp only [longGuard,shortGuard,initial,front,startEvent,closing,recover,back,lastEvent,slots,
-        ev,atPC,startPC,lo,pub.1,pub.2.2.2.2.2.1]
+        ev,atPC,startPC,lo,pub.1,pub.2.2]
   · rw [ite_eq_right lt] at h h'
     rw [h,h']
     refine ⟨?_,rfl⟩
     simp only [shortGuard,initial,front,startEvent,closing,recover,back,lastEvent,slots,ev,atPC,
-      startPC,lo,pub.1,pub.2.2.2.2.2.1]
+      startPC,lo,pub.1,pub.2.2]
 
 theorem publicEvents {e₁ e₂ : Env} {m₁ m₂ : Reference.Memory}
     (entry₁ : Entry m₁ a) (entry₂ : Entry m₂ a)
@@ -80,7 +80,7 @@ theorem publicEvents {e₁ e₂ : Env} {m₁ m₂ : Reference.Memory}
     exact congrArg UInt8.ofBitVec (same entry₁.workSeed (fun _ h => .inr (.inr (.inl h))) _ (inside entry₁.seedFit hk))
   rw [ix,cnt,seed] at hist
   rw [eq₁,eq₂]
-  exact sameTrace adm₁ adm₂ pub hist hist'
+  exact sameTrace adm₁ adm₂ ⟨pub.1,pub.2.1,pub.2.2.2.2.2.1⟩ hist hist'
 
 theorem publicTrace : spec.PublicTrace machine := by
   intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ ent₁ ent₂ adm₁ adm₂ statePub inputs exec₁ exec₂
