@@ -198,6 +198,7 @@ import LanternReference.IsValidGenesisState
 import LanternReference.IsValidSwitchToCompoundingRequest
 import LanternReference.IsValidTerminalPowBlock
 import LanternReference.IsWithinSlotRange
+import LanternReference.KeySumScan
 import LanternReference.KzgCommitmentToVersionedHash
 import LanternReference.MaxCompressedLen
 import LanternReference.MaxMessageSize

@@ -107,7 +107,7 @@ Every block step, for every fork.
 - [`lantern_indexed_attestation_valid`](#function-lantern_indexed_attestation_valid): is_valid_indexed_attestation, with the sum of the keys from the key sums of a committee cache when it can.
 - [`lantern_attestation_key_sum`](#function-lantern_attestation_key_sum): the sum of the public keys of an attestation's attesting validators, from the key sums of a committee cache.
 - [`lantern_key_sum_make`](#function-lantern_key_sum_make): makes the KeySum of a committee.
-- [`lantern_key_sum_scan`](#function-lantern_key_sum_scan): the members of a committee whose PubkeyCache entries do not hold their keys.
+- [`lantern_key_sum_scan`](#function-lantern_key_sum_scan): checks the cache status of a committee member against its full public key.
 - [`lantern_committee_find`](#function-lantern_committee_find): the entry of a CommitteeCache for an epoch and a key.
 - [`lantern_committee_key`](#function-lantern_committee_key): the key of an epoch's shuffling in a CommitteeCache.
 - [`lantern_find_pubkey`](#function-lantern_find_pubkey): the index of the validator with a public key.
@@ -5828,6 +5828,7 @@ lantern_key_sum_make(sum, members, count, validators, cache, message, signature,
 ### Function does
 
 - Returns 1 when the KeySum has status 1, 2 when it has status 2, and 0 when a callee fails.
+- Apply [lantern_key_sum_scan](#function-lantern_key_sum_scan) in committee order. Reject indices outside the cache and matching invalid entries. Empty entries need a fill without a key read. Count misses, repeat over the same snapshot to list them, and after filling reject any remaining miss. These passes reuse temporary point storage before the sum starts.
 - Members whose cache entries do not hold their keys: first calls crypto_bls_fast_aggregate_verify_cached of asm-crypto with them, `message` and `signature`, which fills their entries; its answer is not used.
 - Then adds the members' keys with crypto_bls_g1_add of asm-crypto, in member order, from the point at infinity.
 - Combines public keys with the `crypto_bls_g1_*` functions of asm-crypto.
@@ -5850,45 +5851,59 @@ lantern_key_sum_make(sum, members, count, validators, cache, message, signature,
 
 ## Function `lantern_key_sum_scan`
 
-The members of a committee whose PubkeyCache entries do not hold their keys.
+Check one member of the committee scan against its cached public key.
 
 ### Signature
 
 ```
-lantern_key_sum_scan(members, count, validators, cache, list) -> number
+lantern_key_sum_scan(view, cached, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `members` | input | the u64 validator indices |
-| `count` | input | u64 |
-| `validators` | input | the validators of the state |
-| `cache` | input | [`PubkeyCache`](#type-pubkeycache) |
-| `list` | output | u64 entries, or 0 |
+| `view` | input | The validator's 48-byte compressed public key |
+| `cached` | input | First 56 bytes of the matching index's cache entry, a little-endian u64 status followed by a 48-byte compressed public key |
+| `out` | output | Little-endian u64 effective cache status |
+
+### Returns
+
+- Returns `OK` (0). A missing or invalid key is a scan outcome.
+
+### Caller must
+
+- Supply public, 8-byte aligned, in-bounds buffers for the call. Lend both initialized inputs for reading and the disjoint output for exclusive writing.
+- Resolve the member index against the validator and cache extents before calling. Treat an empty entry with uninitialized key bytes as missing without reading its key.
 
 ### Function does
 
-- Returns how many members have an entry that does not hold their key; writes each to `list` when it is not 0.
-- Returns -1 when a member is at or past the cache's count, or its entry has status 2 and the member's key.
+- Write the cached status when all 48 key bytes agree, else write zero. Zero means the index needs a fill. A matching status of 1 means ready and a matching status of 2 means invalid.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Reads previous output, alters the inputs, retains pointers, calls another function or checks curve membership.
+
+### Effects
+
+- Writes one word without OS or resource effects.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
+- Takes 30 instructions on x86-64, 29 on ARM64 and 30 on RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_key_sum_scan`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `members`, `count`, `validators`, `cache`, `list`.
+- L0, local to each fork object. The section 6 pointer order is `view`, `cached`, `out`.
+
+### Reference
+
+- `Lantern.Reference.KeySumScan.ref` uses ETHLIB `BLSPubkey` equality. The theorem `members` relates a successful committee scan to the ordered list of missing indices.
+
+### Proofs
+
+- The `equal` statements cover the per-member check on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_key_sum_scan/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_key_sum_scan/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_key_sum_scan/Statement.lean). The linked checks bind the count, list and post-fill loops of [lantern_key_sum_make](#function-lantern_key_sum_make).
 
 ## Function `lantern_committee_find`
 

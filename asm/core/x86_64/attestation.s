@@ -1112,55 +1112,77 @@ keysum_one:
     .endr
 .endm
 
-/*
- * rax = the members of the rsi indices at rdi whose PubkeyCache rcx entries do not hold
- * their keys (state validators at rdx), each also written at r8 when r8 is not 0; or -1 when a
- * member is at or past the cache's count, or its entry has status 2 and its key.
- * rbx members, rbp left, r12 validators, r13 cache, r14 list, r15 count.
- */
+/* Cache status for this public key. The caller checks the member index
+ * and skips uninitialized bytes of empty entries. */
 LOCAL_FUNCTION lantern_key_sum_scan
-    ENTER 16
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    mov     %rcx, %r13
-    mov     %r8, %r14
-    xor     %r15d, %r15d
-1:  test    %rbp, %rbp
-    jz      5f
-    mov     (%rbx), %rax
-    add     $8, %rbx
-    cmp     CRYPTO_BLS_CACHE_COUNT(%r13), %rax
-    jae     6f
-    imul    $CRYPTO_BLS_ENTRY_BYTES, %rax, %rcx  # the entry
-    add     CRYPTO_BLS_CACHE_OFFSET(%r13), %rcx
-    add     %r13, %rcx
-    mov     %rax, %rdx                      # the validator
-    shl     $7, %rdx
-    add     %r12, %rdx
-    mov     CRYPTO_BLS_ENTRY_STATUS(%rcx), %r8
-    test    %r8, %r8
-    jz      3f
-    .irp o, 0, 8, 16, 24, 32, 40
-    mov     (CRYPTO_BLS_ENTRY_KEY + \o)(%rcx), %r9
-    cmp     (Validator_pubkey + \o)(%rdx), %r9
-    jne     3f
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     CRYPTO_BLS_ENTRY_KEY(%rsi), %r9
+    xor     %r9, %rax
+    .irp o, 8, 16, 24, 32, 40
+    mov     \o(%rdi), %rcx
+    mov     (CRYPTO_BLS_ENTRY_KEY + \o)(%rsi), %r9
+    xor     %r9, %rcx
+    or      %rcx, %rax
     .endr
-    cmp     $1, %r8
-    jne     6f
-    jmp     4f
-3:  inc     %r15                            # not its key
-    test    %r14, %r14
-    jz      4f
-    mov     %rax, (%r14)
-    add     $8, %r14
-4:  dec     %rbp
-    jmp     1b
-5:  mov     %r15, %rax
-    LEAVE 16
-6:  mov     $-1, %rax
-    LEAVE 16
+    mov     CRYPTO_BLS_ENTRY_STATUS(%rsi), %r8
+    xor     %r9d, %r9d
+    test    %rax, %rax
+    cmovne  %r9, %r8
+    mov     %r8, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_key_sum_scan
+
+/* Use the future sum for cursor, miss count and effective status. */
+.macro KEY_SUM_SCAN emit
+    movq    $0, (L + 48)(%rsp)
+    movq    $0, (L + 56)(%rsp)
+901: mov    (L + 48)(%rsp), %rax
+    cmp     %r12, %rax
+    jae     905f
+    mov     (%rbp,%rax,8), %rax
+    cmp     CRYPTO_BLS_CACHE_COUNT(%r14), %rax
+    jae     904f
+    imul    $CRYPTO_BLS_ENTRY_BYTES, %rax, %rsi
+    add     CRYPTO_BLS_CACHE_OFFSET(%r14), %rsi
+    add     %r14, %rsi
+    cmpq    $0, CRYPTO_BLS_ENTRY_STATUS(%rsi)
+    je      902f
+    shl     $7, %rax
+    lea     Validator_pubkey(%r13,%rax), %rdi
+    lea     (L + 64)(%rsp), %rdx
+    call    lantern_key_sum_scan
+    test    %rax, %rax
+    jnz     904f
+    mov     (L + 64)(%rsp), %rax
+    cmp     $1, %rax
+    je      903f
+    test    %rax, %rax
+    jnz     904f
+902:
+.if \emit
+    mov     (L + 48)(%rsp), %rax
+    mov     (%rbp,%rax,8), %rax
+    mov     (L + 56)(%rsp), %rcx
+    mov     %rax, LIST_FIXED(%r15,%rcx,8)
+.endif
+    incq    (L + 56)(%rsp)
+903: incq   (L + 48)(%rsp)
+    jmp     901b
+904:
+.if \emit
+    mov     (L + 16)(%rsp), %rdi
+    mov     (L + 24)(%rsp), %rcx
+    mov     %rcx, (%rdi)
+    jmp     8f
+.else
+    mov     $-1, %rax
+    jmp     906f
+.endif
+905: mov    (L + 56)(%rsp), %rax
+906:
+.endm
 
 /*
  * Makes the KeySum rdi of the rdx members at rsi (state validators at rcx, PubkeyCache r8).
@@ -1181,12 +1203,7 @@ LOCAL_FUNCTION lantern_key_sum_make
     mov     %r9, L(%rsp)
     mov     %r10, (L + 8)(%rsp)
     mov     %r11, (L + 16)(%rsp)
-    mov     %rbp, %rdi
-    mov     %r12, %rsi
-    mov     %r13, %rdx
-    mov     %r14, %rcx
-    xor     %r8d, %r8d
-    call    lantern_key_sum_scan
+    KEY_SUM_SCAN 0
     cmp     $-1, %rax
     je      8f
     test    %rax, %rax
@@ -1201,12 +1218,7 @@ LOCAL_FUNCTION lantern_key_sum_make
     mov     %rdx, LIST_SIZE(%r15)
     movq    $LIST_FIXED, LIST_OFFSET(%r15)
     mov     %rax, LIST_COUNT(%r15)
-    mov     %rbp, %rdi
-    mov     %r12, %rsi
-    mov     %r13, %rdx
-    mov     %r14, %rcx
-    lea     LIST_FIXED(%r15), %r8
-    call    lantern_key_sum_scan
+    KEY_SUM_SCAN 1
     lea     Validator_pubkey(%r13), %rdi
     mov     %r15, %rsi
     mov     %r14, %rdx
@@ -1221,12 +1233,7 @@ LOCAL_FUNCTION lantern_key_sum_make
     mov     %rcx, (%rdi)
     test    %rax, %rax
     jnz     9f
-    mov     %rbp, %rdi
-    mov     %r12, %rsi
-    mov     %r13, %rdx
-    mov     %r14, %rcx
-    xor     %r8d, %r8d
-    call    lantern_key_sum_scan
+    KEY_SUM_SCAN 0
     test    %rax, %rax
     jnz     8f                              # an entry still without its key: never tried again
 3:  pxor    %xmm0, %xmm0                    # the point at infinity
@@ -1258,6 +1265,7 @@ LOCAL_FUNCTION lantern_key_sum_make
 9:  xor     %eax, %eax
     LEAVE 480
 END_FUNCTION lantern_key_sum_make
+.purgem KEY_SUM_SCAN
 
 /* Within lantern_attestation_key_sum: the key of member r15 at L+528 when its entry holds it, else to fail. */
 .macro MEMBER_POINT fail

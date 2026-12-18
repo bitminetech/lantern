@@ -554,6 +554,8 @@ import Registered.X86_64.lantern_node_gossip_state.Statement
 import Registered.X86_64.lantern_node_gossip_state.Axioms
 import Registered.X86_64.lantern_produce_health.Statement
 import Registered.X86_64.lantern_produce_health.Axioms
+import Registered.X86_64.lantern_key_sum_scan.Statement
+import Registered.X86_64.lantern_key_sum_scan.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

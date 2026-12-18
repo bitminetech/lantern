@@ -554,6 +554,8 @@ import Registered.RISCV64.lantern_node_gossip_state.Statement
 import Registered.RISCV64.lantern_node_gossip_state.Axioms
 import Registered.RISCV64.lantern_produce_health.Statement
 import Registered.RISCV64.lantern_produce_health.Axioms
+import Registered.RISCV64.lantern_key_sum_scan.Statement
+import Registered.RISCV64.lantern_key_sum_scan.Axioms
 import Registered.RISCV64.lantern_seen_init.Statement
 import Registered.RISCV64.lantern_seen_init.Axioms
 import Registered.RISCV64.lantern_db_init.Statement

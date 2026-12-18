@@ -1168,47 +1168,87 @@ keysum_one:
     andi    \dst, \dst, 1
 .endm
 
-/*
- * a0 = the members of the a1 indices at a0 whose PubkeyCache a3 entries do not hold their
- * keys (state validators at a2), each also written at a4 when a4 is not 0; or -1 when a member
- * is at or past the cache's count, or its entry has status 2 and its key. A leaf.
- */
+/* Cache status for this public key. The caller checks the member index
+ * and skips uninitialized bytes of empty entries. */
 LOCAL_FUNCTION lantern_key_sum_scan
     UNWIND_END_PROLOGUE
-    ld      a5, CRYPTO_BLS_CACHE_COUNT(a3)
-    ld      a6, CRYPTO_BLS_CACHE_OFFSET(a3)
-    add     a6, a3, a6
-    li      a7, 0
-    li      t6, CRYPTO_BLS_ENTRY_BYTES
-1:  beqz    a1, 5f
+    .option push
+    .option norvc
     ld      t0, 0(a0)
-    addi    a0, a0, 8
-    bgeu    t0, a5, 6f
-    mul     t1, t0, t6                      # the entry
-    add     t1, t1, a6
-    slli    t2, t0, 7                       # the validator
-    add     t2, t2, a2
-    ld      t3, CRYPTO_BLS_ENTRY_STATUS(t1)
-    beqz    t3, 3f
-    .irp o, 0, 8, 16, 24, 32, 40
-    ld      t4, (CRYPTO_BLS_ENTRY_KEY + \o)(t1)
-    ld      t5, (Validator_pubkey + \o)(t2)
-    bne     t4, t5, 3f
+    ld      t2, CRYPTO_BLS_ENTRY_KEY(a1)
+    xor     t0, t0, t2
+    .irp o, 8, 16, 24, 32, 40
+    ld      t1, \o(a0)
+    ld      t2, (CRYPTO_BLS_ENTRY_KEY + \o)(a1)
+    xor     t1, t1, t2
+    or      t0, t0, t1
     .endr
-    li      t4, 1
-    bne     t3, t4, 6f
-    j       4f
-3:  addi    a7, a7, 1                       # not its key
-    beqz    a4, 4f
-    sd      t0, 0(a4)
-    addi    a4, a4, 8
-4:  addi    a1, a1, -1
-    j       1b
-5:  mv      a0, a7
+    ld      t1, CRYPTO_BLS_ENTRY_STATUS(a1)
+    seqz    t0, t0
+    neg     t0, t0
+    and     t0, t1, t0
+    sd      t0, 0(a2)
+    li      a0, 0
     ret
-6:  li      a0, -1
-    ret
+    .option pop
 END_FUNCTION lantern_key_sum_scan
+
+# Use the future sum for cursor, miss count and effective status.
+.macro KEY_SUM_SCAN emit
+    sd      zero, (L + 48)(sp)
+    sd      zero, (L + 56)(sp)
+901: ld     t0, (L + 48)(sp)
+    bgeu    t0, s3, 905f
+    slli    t0, t0, 3
+    add     t0, s2, t0
+    ld      t0, 0(t0)
+    ld      t1, CRYPTO_BLS_CACHE_COUNT(s5)
+    bgeu    t0, t1, 904f
+    ld      a1, CRYPTO_BLS_CACHE_OFFSET(s5)
+    add     a1, s5, a1
+    li      t1, CRYPTO_BLS_ENTRY_BYTES
+    mul     t1, t0, t1
+    add     a1, a1, t1
+    ld      t1, CRYPTO_BLS_ENTRY_STATUS(a1)
+    beqz    t1, 902f
+    slli    a0, t0, 7
+    add     a0, s4, a0
+    addi    a0, a0, Validator_pubkey
+    addi    a2, sp, (L + 64)
+    call    lantern_key_sum_scan
+    bnez    a0, 904f
+    ld      t0, (L + 64)(sp)
+    li      t1, 1
+    beq     t0, t1, 903f
+    bnez    t0, 904f
+902: ld     t1, (L + 56)(sp)
+.if \emit
+    ld      t0, (L + 48)(sp)
+    slli    t0, t0, 3
+    add     t0, s2, t0
+    ld      t0, 0(t0)
+    slli    t2, t1, 3
+    add     t2, s9, t2
+    sd      t0, LIST_FIXED(t2)
+.endif
+    addi    t1, t1, 1
+    sd      t1, (L + 56)(sp)
+903: ld     t0, (L + 48)(sp)
+    addi    t0, t0, 1
+    sd      t0, (L + 48)(sp)
+    j       901b
+904:
+.if \emit
+    ld      t0, L(sp)
+    sd      t0, 0(s8)
+    j       8f
+.else
+    li      a0, -1
+    j       906f
+.endif
+905: ld     a0, (L + 56)(sp)
+906:
+.endm
 
 /*
  * Makes the KeySum a0 of the a2 members at a1 (state validators at a3, PubkeyCache a4).
@@ -1229,12 +1269,7 @@ LOCAL_FUNCTION lantern_key_sum_make
     mv      s6, a5
     mv      s7, a6
     mv      s8, a7
-    mv      a0, s2
-    mv      a1, s3
-    mv      a2, s4
-    mv      a3, s5
-    li      a4, 0
-    call    lantern_key_sum_scan
+    KEY_SUM_SCAN 0
     li      t0, -1
     beq     a0, t0, 8f
     beqz    a0, 3f
@@ -1249,12 +1284,7 @@ LOCAL_FUNCTION lantern_key_sum_make
     li      t4, LIST_FIXED
     sd      t4, LIST_OFFSET(s9)
     sd      a0, LIST_COUNT(s9)
-    mv      a0, s2
-    mv      a1, s3
-    mv      a2, s4
-    mv      a3, s5
-    addi    a4, s9, LIST_FIXED
-    call    lantern_key_sum_scan
+    KEY_SUM_SCAN 1
     addi    a0, s4, Validator_pubkey
     mv      a1, s9
     mv      a2, s5
@@ -1266,12 +1296,7 @@ LOCAL_FUNCTION lantern_key_sum_make
     ld      t1, L(sp)
     sd      t1, 0(s8)
     bnez    a0, 9f
-    mv      a0, s2
-    mv      a1, s3
-    mv      a2, s4
-    mv      a3, s5
-    li      a4, 0
-    call    lantern_key_sum_scan
+    KEY_SUM_SCAN 0
     bnez    a0, 8f                          # an entry still without its key: never tried again
 3:  .irp o, 0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136
     sd      zero, (L + 48 + \o)(sp)         # the point at infinity
@@ -1306,6 +1331,7 @@ LOCAL_FUNCTION lantern_key_sum_make
 9:  li      a0, 0
     LEAVE 480
 END_FUNCTION lantern_key_sum_make
+.purgem KEY_SUM_SCAN
 
 /* Within lantern_attestation_key_sum: the key of member s10 at L+528 when its entry holds it, else to fail. */
 .macro MEMBER_POINT fail

@@ -1130,46 +1130,77 @@ keysum_one:
     .endr
 .endm
 
-/*
- * x0 = the members of the x1 indices at x0 whose PubkeyCache x3 entries do not hold their
- * keys (state validators at x2), each also written at x4 when x4 is not 0; or -1 when a member
- * is at or past the cache's count, or its entry has status 2 and its key. A leaf.
- */
+/* Cache status for this public key. The caller checks the member index
+ * and skips uninitialized bytes of empty entries. */
 LOCAL_FUNCTION lantern_key_sum_scan
     UNWIND_END_PROLOGUE
-    ldr     x5, [x3, #CRYPTO_BLS_CACHE_COUNT]
-    ldr     x6, [x3, #CRYPTO_BLS_CACHE_OFFSET]
-    add     x6, x3, x6
-    mov     x7, #0
-    mov     x8, #CRYPTO_BLS_ENTRY_BYTES
-1:  cbz     x1, 5f
-    ldr     x9, [x0], #8
-    cmp     x9, x5
-    b.hs    6f
-    madd    x10, x9, x8, x6                 /* the entry */
-    add     x11, x2, x9, lsl #7             /* the validator */
-    ldr     x12, [x10, #CRYPTO_BLS_ENTRY_STATUS]
-    cbz     x12, 3f
-    .irp o, 0, 16, 32
-    ldp     x13, x14, [x10, #(CRYPTO_BLS_ENTRY_KEY + \o)]
-    ldp     x15, x16, [x11, #(Validator_pubkey + \o)]
-    cmp     x13, x15
-    ccmp    x14, x16, #0, eq
-    b.ne    3f
+    ldr     x9, [x0]
+    ldr     x11, [x1, #CRYPTO_BLS_ENTRY_KEY]
+    eor     x9, x9, x11
+    .irp o, 8, 16, 24, 32, 40
+    ldr     x10, [x0, #\o]
+    ldr     x11, [x1, #(CRYPTO_BLS_ENTRY_KEY + \o)]
+    eor     x10, x10, x11
+    orr     x9, x9, x10
     .endr
-    cmp     x12, #1
-    b.ne    6f
-    b       4f
-3:  add     x7, x7, #1                      /* not its key */
-    cbz     x4, 4f
-    str     x9, [x4], #8
-4:  sub     x1, x1, #1
-    b       1b
-5:  mov     x0, x7
-    ret
-6:  mov     x0, #-1
+    ldr     x12, [x1, #CRYPTO_BLS_ENTRY_STATUS]
+    cmp     x9, #0
+    csel    x12, x12, xzr, eq
+    str     x12, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_key_sum_scan
+
+/* Use the future sum for cursor, miss count and effective status. */
+.macro KEY_SUM_SCAN emit
+    stp     xzr, xzr, [sp]
+901: ldr    x9, [sp]
+    cmp     x9, x21
+    b.hs    905f
+    ldr     x9, [x20, x9, lsl #3]
+    ldr     x10, [x23, #CRYPTO_BLS_CACHE_COUNT]
+    cmp     x9, x10
+    b.hs    904f
+    ldr     x1, [x23, #CRYPTO_BLS_CACHE_OFFSET]
+    add     x1, x23, x1
+    mov     x10, #CRYPTO_BLS_ENTRY_BYTES
+    madd    x1, x9, x10, x1
+    ldr     x10, [x1, #CRYPTO_BLS_ENTRY_STATUS]
+    cbz     x10, 902f
+    add     x0, x22, x9, lsl #7
+    add     x0, x0, #Validator_pubkey
+    add     x2, sp, #16
+    bl      lantern_key_sum_scan
+    cbnz    x0, 904f
+    ldr     x9, [sp, #16]
+    cmp     x9, #1
+    b.eq    903f
+    cbnz    x9, 904f
+902: ldr    x10, [sp, #8]
+.if \emit
+    ldr     x9, [sp]
+    ldr     x9, [x20, x9, lsl #3]
+    add     x11, x28, #LIST_FIXED
+    str     x9, [x11, x10, lsl #3]
+.endif
+    add     x10, x10, #1
+    str     x10, [sp, #8]
+903: ldr    x9, [sp]
+    add     x9, x9, #1
+    str     x9, [sp]
+    b       901b
+904:
+.if \emit
+    ldr     x9, [sp, #KSM_L]
+    str     x9, [x26]
+    b       8f
+.else
+    mov     x0, #-1
+    b       906f
+.endif
+905: ldr    x0, [sp, #8]
+906:
+.endm
 
 /*
  * Makes the KeySum x0 of the x2 members at x1 (state validators at x3, PubkeyCache x4).
@@ -1192,12 +1223,7 @@ LOCAL_FUNCTION lantern_key_sum_make
     mov     x24, x5
     mov     x25, x6
     mov     x26, x7
-    mov     x0, x20
-    mov     x1, x21
-    mov     x2, x22
-    mov     x3, x23
-    mov     x4, #0
-    bl      lantern_key_sum_scan
+    KEY_SUM_SCAN 0
     cmn     x0, #1
     b.eq    8f
     cbz     x0, 3f
@@ -1213,12 +1239,7 @@ LOCAL_FUNCTION lantern_key_sum_make
     mov     x12, #LIST_FIXED
     str     x12, [x28, #LIST_OFFSET]
     str     x27, [x28, #LIST_COUNT]
-    mov     x0, x20
-    mov     x1, x21
-    mov     x2, x22
-    mov     x3, x23
-    add     x4, x28, #LIST_FIXED
-    bl      lantern_key_sum_scan
+    KEY_SUM_SCAN 1
     add     x0, x22, #Validator_pubkey
     mov     x1, x28
     mov     x2, x23
@@ -1230,12 +1251,7 @@ LOCAL_FUNCTION lantern_key_sum_make
     ldr     x9, [sp, #KSM_L]
     str     x9, [x26]
     cbnz    x0, 9f
-    mov     x0, x20
-    mov     x1, x21
-    mov     x2, x22
-    mov     x3, x23
-    mov     x4, #0
-    bl      lantern_key_sum_scan
+    KEY_SUM_SCAN 0
     cbnz    x0, 8f                          /* an entry still without its key: never tried again */
 3:  .irp o, 0, 16, 32, 48, 64, 80, 96, 112, 128
     stp     xzr, xzr, [sp, #\o]             /* the point at infinity */
@@ -1271,6 +1287,7 @@ LOCAL_FUNCTION lantern_key_sum_make
 9:  mov     x0, #0
     LEAVE_OUT 32, KSM_OUT
 END_FUNCTION lantern_key_sum_make
+.purgem KEY_SUM_SCAN
 
 /*
  * The sum of the keys of the attesting validators of attestation x1 (state x0), from the
