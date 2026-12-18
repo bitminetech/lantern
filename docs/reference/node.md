@@ -8873,42 +8873,65 @@ lantern_node_lacks_sidecars(entry) -> flag
 
 ## Function `lantern_node_layout`
 
-Lays out the parts of a node.
+Install the empty parts of a Node in the order used by `lantern_node_size`.
 
 ### Signature
 
 ```
-lantern_node_layout(node, room)
+lantern_node_layout(room, required, node) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `node` | state | the node |
-| `room` | input | u64 in a register: its bytes |
+| `room` | input | NodeRoom, 152 bytes |
+| `required` | input | u64 byte count from successful sizing of this NodeRoom |
+| `node` | state | Node storage under construction, with its accessible extent in the first eight bytes |
+
+### Caller must
+
+- Use the same unchanged room and the result of `lantern_node_size` for that room. The two internal callers size before preparing the fixed fields. The sizing proof connects the checked result to the layout. The caller is responsible for pairing them.
+- Supply aligned, non-wrapping buffers, with eight-byte alignment and at least eight accessible bytes at node. Separate the node from both inputs and all buffers from the stack and code. Own the state exclusively for this call. The remaining bytes may have any initial contents.
+
+### Returns
+
+- `LANTERN_BUFFER_TOO_SMALL` if node capacity is less than the required byte count. No state changes.
+- `LANTERN_OK` after installing all descriptors and response headers.
 
 ### Function does
 
-- Lays out the parts of the node for `room` bytes at `NODE_FIXED`, with no entries.
-- Makes every NodeResponse entry, each free.
+- Starting at NODE_FIXED, lay out all 18 variable parts with the capacities from room. Set the two aligned stream and response strides.
+- Set each PartRef count to zero except for the two embedded ByteLists and the Db, which each have one entry, and responses, which has the full requested count.
+- Set both ByteList sizes, data offsets of 24 and zero lengths. Set the embedded Db size for later initialisation. Set all four words of every NodeResponse header to zero so each entry is free.
+- Preserve the size, other fixed fields, unused storage and any excess capacity.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
+- Calls another function or makes an OS call.
+
+### Effects
+
+Only the state writes above. No retained pointers or ownership transfers.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
+- With `n` responses, instruction bounds are `155 + 11*n` on x86-64, `133 + 9*n` on ARM64 and `155 + 9*n` on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_layout`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x9 to x12, x16; rax, rcx, rdx; a7, t0 to t3.
-- Argument order: `node`, `room`.
+- The three pointers use the core ABI in section 6, in the signature order.
+
+### Reference
+
+[NodeLayout](../../lean/Reference/LanternReference/NodeLayout.lean) uses the pinned ETHLIB decoding and checked size arithmetic in [NodeSize](../../lean/Reference/LanternReference/NodeSize.lean).
+
+### Proofs
+
+- `equal` covers the capacity check, unchanged storage on failure, all descriptor and response writes on success, memory preservation outside the specified fields, return ABI, public traces, effects and bounds. The registered statements are [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_layout/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_layout/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_layout/Statement.lean). The linked checks bind the leaf and its calls from node initialisation and copying. The proof assumes the supplied size is paired with its room and does not establish the full contracts of the two callers.
 
 ## Function `lantern_node_lookup`
 

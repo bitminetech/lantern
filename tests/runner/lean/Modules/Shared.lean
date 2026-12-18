@@ -268,6 +268,7 @@ import LanternReference.NodeGossipShed
 import LanternReference.NodeGossipState
 import LanternReference.NodeGossipStateDone
 import LanternReference.NodeJustified
+import LanternReference.NodeLayout
 import LanternReference.NodeMaxBlobs
 import LanternReference.NodeMaxBlocks
 import LanternReference.NodeMaxColumns
@@ -461,6 +462,7 @@ import LanternProofs.NodeEnrPair
 import LanternProofs.NodeEth1Reach.Arithmetic
 import LanternProofs.NodeEth1SnapshotSizeStores
 import LanternProofs.NodeForkLimit.Arithmetic
+import LanternProofs.NodeLayout
 import LanternProofs.NodeP2pAppend
 import LanternProofs.NodeProtocolStores
 import LanternProofs.NodeSize.Arithmetic

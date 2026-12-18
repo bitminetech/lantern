@@ -304,90 +304,99 @@ FUNCTION lantern_node_size
     ret
 END_FUNCTION lantern_node_size
 
-/* x9 += the room x1 field times width, the next part of the node x0 at x9. Uses x10, x11. */
+/* Advance the part offset in x9 by the requested count times its stride. */
 .macro NODE_PART part, field, width
-    str     x9, [x0, #Node_\part]
-    str     xzr, [x0, #(Node_\part + 8)]
-    ldr     x10, [x1, #NodeRoom_\field]
+    str     x9, [x2, #Node_\part]
+    str     xzr, [x2, #(Node_\part + 8)]
+    ldr     x10, [x0, #NodeRoom_\field]
     mov     x11, #(\width)
     madd    x9, x10, x11, x9
 .endm
 
-/*
- * Lay out the parts of the node x0 for the room x1 at NODE_FIXED, with no entries; the
- * NodeResponse entries all made, each free. Uses x9-x12, x16.
- */
+/* NodeRoom, checked size word, Node. Check capacity before the first write. */
 LOCAL_FUNCTION lantern_node_layout
     UNWIND_END_PROLOGUE
-    ldr     x12, [x1, #NodeRoom_request_bytes]
+    ldr     x9, [x1]
+    ldr     x10, [x2]
+    cmp     x10, x9
+    b.lo    8f
+    ldr     x12, [x0, #NodeRoom_request_bytes]
     add     x12, x12, #(NodeStream__fixed + 7)
     and     x12, x12, #~7
-    str     x12, [x0, #Node_stream_bytes]
-    MOVQ    x9, NODE_FIXED
+    str     x12, [x2, #Node_stream_bytes]
+    mov     x9, #NODE_FIXED
     NODE_PART blocks, blocks, NodeBlock__mem
     NODE_PART checkpoints, checkpoints, NodeCheckpoint__mem
     NODE_PART pow_blocks, pow_blocks, POW_BLOCK_BYTES
     NODE_PART peers, peers, NodePeer__mem
-    str     x9, [x0, #Node_streams]
-    str     xzr, [x0, #(Node_streams + 8)]
-    ldr     x10, [x1, #NodeRoom_streams]
+    str     x9, [x2, #Node_streams]
+    str     xzr, [x2, #(Node_streams + 8)]
+    ldr     x10, [x0, #NodeRoom_streams]
     madd    x9, x10, x12, x9
     NODE_PART messages, messages, NodeMessage__mem
     NODE_PART blobs, blobs, NodeBlob__mem
     NODE_PART api, api_streams, NodeApi__mem
     NODE_PART pool, pool, NodePool__mem
     NODE_PART proposers, proposers, NodeProposer__mem
-    str     x9, [x0, #Node_p2p_out]         /* one ByteList, empty */
+    str     x9, [x2, #Node_p2p_out]         /* one ByteList, empty */
     mov     x10, #1
-    str     x10, [x0, #(Node_p2p_out + 8)]
-    ldr     x10, [x1, #NodeRoom_p2p_out]
+    str     x10, [x2, #(Node_p2p_out + 8)]
+    ldr     x10, [x0, #NodeRoom_p2p_out]
     add     x10, x10, #(24 + 7)
     and     x10, x10, #~7
-    add     x11, x0, x9
+    add     x11, x2, x9
     mov     x12, #24
-    stp     x10, x12, [x11]
+    str     x10, [x11]
+    str     x12, [x11, #8]
     str     xzr, [x11, #16]
     add     x9, x9, x10
-    str     x9, [x0, #Node_engine_in]       /* one ByteList, empty */
+    str     x9, [x2, #Node_engine_in]       /* one ByteList, empty */
     mov     x10, #1
-    str     x10, [x0, #(Node_engine_in + 8)]
-    ldr     x10, [x1, #NodeRoom_engine_bytes]
+    str     x10, [x2, #(Node_engine_in + 8)]
+    ldr     x10, [x0, #NodeRoom_engine_bytes]
     add     x10, x10, #(24 + 7)
     and     x10, x10, #~7
-    add     x11, x0, x9
-    stp     x10, x12, [x11]
+    add     x11, x2, x9
+    str     x10, [x11]
+    str     x12, [x11, #8]
     str     xzr, [x11, #16]
     add     x9, x9, x10
-    str     x9, [x0, #Node_db]              /* one Db, its size set */
+    str     x9, [x2, #Node_db]              /* one Db, its size set */
     mov     x10, #1
-    str     x10, [x0, #(Node_db + 8)]
-    ldr     x10, [x1, #NodeRoom_db_slots]
+    str     x10, [x2, #(Node_db + 8)]
+    ldr     x10, [x0, #NodeRoom_db_slots]
     mov     x11, #DbSlot__mem
     mul     x10, x10, x11
-    ldr     x11, [x1, #NodeRoom_db_roots]
+    ldr     x11, [x0, #NodeRoom_db_roots]
     add     x10, x10, x11, lsl #3
     add     x10, x10, #DB_FIXED
-    str     x10, [x0, x9]
+    add     x11, x2, x9
+    str     x10, [x11]
     add     x9, x9, x10
     NODE_PART eth1_blocks, eth1_blocks, Eth1Block__mem
     NODE_PART eth1_deposits, eth1_deposits, Eth1Deposit__mem
     NODE_PART eth1_leaves, eth1_deposits, 32
     NODE_PART eth1_counts, eth1_deposits, Eth1Count__mem
-    ldr     x12, [x1, #NodeRoom_response_bytes]  /* the NodeResponse entries, each free with an empty list */
+    ldr     x12, [x0, #NodeRoom_response_bytes]  /* the NodeResponse entries, each free with an empty list */
     add     x12, x12, #(NodeResponse__fixed + 7)
     and     x12, x12, #~7
-    STQ     x12, x0, Node_response_bytes
-    STQ     x9, x0, Node_responses
-    ldr     x10, [x1, #NodeRoom_responses]
-    STQ     x10, x0, Node_responses + 8
+    str     x12, [x2, #(Node_response_bytes)]
+    str     x9, [x2, #(Node_responses)]
+    ldr     x10, [x0, #NodeRoom_responses]
+    str     x10, [x2, #(Node_responses + 8)]
 1:  cbz     x10, 2f
-    add     x11, x0, x9
-    stp     xzr, xzr, [x11]
-    stp     xzr, xzr, [x11, #16]
+    add     x11, x2, x9
+    str     xzr, [x11]
+    str     xzr, [x11, #8]
+    str     xzr, [x11, #16]
+    str     xzr, [x11, #24]
     add     x9, x9, x12
     sub     x10, x10, #1
     b       1b
-2:  ret
+2:  mov     x0, #0
+    ret
+8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    ret
 END_FUNCTION lantern_node_layout
 
 /*
@@ -504,9 +513,11 @@ FUNCTION lantern_node_init
     ADDQ    x0, x24, Node_builder_host
     add     x1, x21, #NodeAnchor_builder_host
     bl      lantern_copy
-16: mov     x0, x24
-    mov     x1, x19
+16: mov     x0, x19
+    add     x1, sp, #L
+    mov     x2, x24
     bl      lantern_node_layout
+    cbnz    x0, 9f
     PART    x9, x10, x24, Node_blocks       /* the anchor block */
     mov     x0, x9
     mov     x1, #NodeBlock__mem
@@ -655,9 +666,11 @@ FUNCTION lantern_node_copy
     add     x1, x19, #8
     MOVQ    x2, NODE_FIXED - 8
     bl      lantern_copy
-    mov     x0, x21
-    mov     x1, x20
+    mov     x0, x20
+    add     x1, sp, #L
+    mov     x2, x21
     bl      lantern_node_layout
+    cbnz    x0, 9f
     ldr     x0, [x19, #Node_db]             /* the Db, at its new room */
     add     x0, x19, x0
     add     x1, x20, #NodeRoom_db_slots

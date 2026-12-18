@@ -333,34 +333,53 @@ FUNCTION lantern_node_size
     ret
 END_FUNCTION lantern_node_size
 
-/* The next part of the node a0 at t0; t0 += the room a1 field times width. Uses t1, t2. */
+/* a3 addresses the group starting at Node_api, a4 the Eth1 group. */
+.macro NODE_LAYOUT_STORE reg, off
+    .if (\off) >= Node_eth1_blocks
+    sd      \reg, (\off - Node_eth1_blocks)(a4)
+    .elseif (\off) >= Node_api
+    sd      \reg, (\off - Node_api)(a3)
+    .else
+    sd      \reg, (\off)(a2)
+    .endif
+.endm
+
 .macro NODE_PART part, field, width
-    STQ     t0, a0, Node_\part
-    STQ     zero, a0, Node_\part + 8
-    ld      t1, NodeRoom_\field(a1)
+    NODE_LAYOUT_STORE t0, Node_\part
+    NODE_LAYOUT_STORE zero, Node_\part + 8
+    ld      t1, NodeRoom_\field(a0)
     li      t2, \width
     mul     t1, t1, t2
     add     t0, t0, t1
 .endm
 
-/*
- * Lay out the parts of the node a0 for the room a1 at NODE_FIXED, with no entries; the
- * NodeResponse entries all made, each free. Uses t0-t3, a7.
- */
+/* NodeRoom, checked size word, Node. Check capacity before the first write. */
+.option push
+.option norvc
 LOCAL_FUNCTION lantern_node_layout
     UNWIND_END_PROLOGUE
-    ld      t3, NodeRoom_request_bytes(a1)
+    ld      t0, 0(a1)
+    ld      t1, 0(a2)
+    bltu    t1, t0, 8f
+    li      a3, Node_api / 8
+    slli    a3, a3, 3
+    add     a3, a2, a3
+    li      a4, Node_eth1_blocks / 8
+    slli    a4, a4, 3
+    add     a4, a2, a4
+    ld      t3, NodeRoom_request_bytes(a0)
     addi    t3, t3, NodeStream__fixed + 7
     andi    t3, t3, -8
-    sd      t3, Node_stream_bytes(a0)
-    li      t0, NODE_FIXED
+    sd      t3, Node_stream_bytes(a2)
+    li      t0, NODE_FIXED / 8
+    slli    t0, t0, 3
     NODE_PART blocks, blocks, NodeBlock__mem
     NODE_PART checkpoints, checkpoints, NodeCheckpoint__mem
     NODE_PART pow_blocks, pow_blocks, POW_BLOCK_BYTES
     NODE_PART peers, peers, NodePeer__mem
-    sd      t0, Node_streams(a0)
-    sd      zero, (Node_streams + 8)(a0)
-    ld      t1, NodeRoom_streams(a1)
+    sd      t0, Node_streams(a2)
+    sd      zero, (Node_streams + 8)(a2)
+    ld      t1, NodeRoom_streams(a0)
     mul     t1, t1, t3
     add     t0, t0, t1
     NODE_PART messages, messages, NodeMessage__mem
@@ -368,67 +387,68 @@ LOCAL_FUNCTION lantern_node_layout
     NODE_PART api, api_streams, NodeApi__mem
     NODE_PART pool, pool, NodePool__mem
     NODE_PART proposers, proposers, NodeProposer__mem
-    sd      t0, Node_p2p_out(a0)            # one ByteList, empty
+    sd      t0, Node_p2p_out(a2)            # one ByteList, empty
     li      t1, 1
-    sd      t1, (Node_p2p_out + 8)(a0)
-    ld      t1, NodeRoom_p2p_out(a1)
+    sd      t1, (Node_p2p_out + 8)(a2)
+    ld      t1, NodeRoom_p2p_out(a0)
     addi    t1, t1, 24 + 7
     andi    t1, t1, -8
-    add     t2, a0, t0
+    add     t2, a2, t0
     sd      t1, 0(t2)
     add     t0, t0, t1
     li      t1, 24
     sd      t1, 8(t2)
     sd      zero, 16(t2)
-    sd      t0, Node_engine_in(a0)          # one ByteList, empty
+    sd      t0, Node_engine_in(a2)          # one ByteList, empty
     li      t1, 1
-    sd      t1, (Node_engine_in + 8)(a0)
-    ld      t1, NodeRoom_engine_bytes(a1)
+    sd      t1, (Node_engine_in + 8)(a2)
+    ld      t1, NodeRoom_engine_bytes(a0)
     addi    t1, t1, 24 + 7
     andi    t1, t1, -8
-    add     t2, a0, t0
+    add     t2, a2, t0
     sd      t1, 0(t2)
+    add     t0, t0, t1
     li      t1, 24
     sd      t1, 8(t2)
     sd      zero, 16(t2)
-    ld      t1, NodeRoom_engine_bytes(a1)
-    addi    t1, t1, 24 + 7
-    andi    t1, t1, -8
-    add     t0, t0, t1
-    sd      t0, Node_db(a0)                 # one Db, its size set
+    sd      t0, Node_db(a2)                 # one Db, its size set
     li      t1, 1
-    sd      t1, (Node_db + 8)(a0)
-    ld      t1, NodeRoom_db_slots(a1)
+    sd      t1, (Node_db + 8)(a2)
+    ld      t1, NodeRoom_db_slots(a0)
     li      t2, DbSlot__mem
     mul     t1, t1, t2
-    ld      t2, NodeRoom_db_roots(a1)
+    ld      t2, NodeRoom_db_roots(a0)
     slli    t2, t2, 3
     add     t1, t1, t2
     addi    t1, t1, DB_FIXED
-    add     t2, a0, t0
+    add     t2, a2, t0
     sd      t1, 0(t2)
     add     t0, t0, t1
     NODE_PART eth1_blocks, eth1_blocks, Eth1Block__mem
     NODE_PART eth1_deposits, eth1_deposits, Eth1Deposit__mem
     NODE_PART eth1_leaves, eth1_deposits, 32
     NODE_PART eth1_counts, eth1_deposits, Eth1Count__mem
-    ld      t3, NodeRoom_response_bytes(a1) # the NodeResponse entries, each free with an empty list
+    ld      t3, NodeRoom_response_bytes(a0) # the NodeResponse entries, each free with an empty list
     addi    t3, t3, NodeResponse__fixed + 7
     andi    t3, t3, -8
-    STQ     t3, a0, Node_response_bytes
-    STQ     t0, a0, Node_responses
-    ld      t1, NodeRoom_responses(a1)
-    STQ     t1, a0, Node_responses + 8
+    NODE_LAYOUT_STORE t3, Node_response_bytes
+    NODE_LAYOUT_STORE t0, Node_responses
+    ld      t1, NodeRoom_responses(a0)
+    NODE_LAYOUT_STORE t1, Node_responses + 8
 1:  beqz    t1, 2f
-    add     t2, a0, t0
+    add     t2, a2, t0
     sd      zero, 0(t2)
     sd      zero, 8(t2)
     sd      zero, 16(t2)
     sd      zero, 24(t2)
     add     t0, t0, t3
     addi    t1, t1, -1
-    j       1b
-2:  ret
+    beq     zero, zero, 1b
+2:  li      a0, 0
+    ret
+8:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    ret
+.option pop
 END_FUNCTION lantern_node_layout
 
 /*
@@ -551,9 +571,11 @@ FUNCTION lantern_node_init
     ADDQ    a0, s6, Node_builder_host
     addi    a1, s3, NodeAnchor_builder_host
     call    lantern_copy
-16: mv      a0, s6
-    mv      a1, s1
+16: mv      a0, s1
+    addi    a1, sp, L
+    mv      a2, s6
     call    lantern_node_layout
+    bnez    a0, 9f
     PART    a0, t1, s6, Node_blocks         # the anchor block
     li      a1, NodeBlock__mem
     ZERO_ALIGNED a0, a1, (NODE_FORK_LOCALS + 88 + 16)
@@ -698,9 +720,11 @@ FUNCTION lantern_node_copy
     addi    a1, s1, 8
     li      a2, NODE_FIXED - 8
     call    lantern_copy
-    mv      a0, s3
-    mv      a1, s2
+    mv      a0, s2
+    addi    a1, sp, L
+    mv      a2, s3
     call    lantern_node_layout
+    bnez    a0, 9f
     ld      a0, Node_db(s1)                 # the Db, at its new room
     add     a0, s1, a0
     addi    a1, s2, NodeRoom_db_slots

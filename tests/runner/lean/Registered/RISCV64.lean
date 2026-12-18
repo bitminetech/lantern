@@ -578,6 +578,8 @@ import Registered.RISCV64.lantern_produce_choice.Statement
 import Registered.RISCV64.lantern_produce_choice.Axioms
 import Registered.RISCV64.lantern_upgrade_header.Statement
 import Registered.RISCV64.lantern_upgrade_header.Axioms
+import Registered.RISCV64.lantern_node_layout.Statement
+import Registered.RISCV64.lantern_node_layout.Axioms
 import Registered.RISCV64.lantern_seen_init.Statement
 import Registered.RISCV64.lantern_seen_init.Axioms
 import Registered.RISCV64.lantern_db_init.Statement

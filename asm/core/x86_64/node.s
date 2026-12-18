@@ -300,85 +300,109 @@ FUNCTION lantern_node_size
     ret
 END_FUNCTION lantern_node_size
 
-/* The next part of the node rdi at rax; rax += the room rsi field times width. Uses rcx. */
+/* Advance the part offset in rax by the requested count times its stride. */
 .macro NODE_PART part, field, width
-    mov     %rax, Node_\part(%rdi)
-    movq    $(0), (Node_\part + 8)(%rdi)
-    imul    $(\width), NodeRoom_\field(%rsi), %rcx
+    mov     %rax, Node_\part(%rdx)
+    mov     %r10, (Node_\part + 8)(%rdx)
+    mov     NodeRoom_\field(%rdi), %rcx
+    mov     $(\width), %r11d
+    imul    %r11, %rcx
     add     %rcx, %rax
 .endm
 
-/*
- * Lay out the parts of the node rdi for the room rsi at NODE_FIXED, with no entries; the
- * NodeResponse entries all made, each free. Uses rax, rcx, rdx.
- */
+/* NodeRoom, checked size word, Node. Check capacity before the first write. */
 LOCAL_FUNCTION lantern_node_layout
     UNWIND_END_PROLOGUE
-    mov     NodeRoom_request_bytes(%rsi), %rdx
-    add     $(NodeStream__fixed + 7), %rdx
-    and     $-8, %rdx
-    mov     %rdx, Node_stream_bytes(%rdi)
-    MOVQ    %rax, NODE_FIXED
+    mov     (%rsi), %r8
+    mov     (%rdx), %rax
+    cmp     %r8, %rax
+    jb      8f
+    mov     NodeRoom_request_bytes(%rdi), %r8
+    add     $(NodeStream__fixed + 7), %r8
+    and     $-8, %r8
+    mov     %r8, Node_stream_bytes(%rdx)
+    mov     $NODE_FIXED, %eax
+    xor     %r10d, %r10d
     NODE_PART blocks, blocks, NodeBlock__mem
     NODE_PART checkpoints, checkpoints, NodeCheckpoint__mem
     NODE_PART pow_blocks, pow_blocks, POW_BLOCK_BYTES
     NODE_PART peers, peers, NodePeer__mem
-    mov     %rax, Node_streams(%rdi)
-    movq    $0, (Node_streams + 8)(%rdi)
-    mov     NodeRoom_streams(%rsi), %rcx
-    imul    %rdx, %rcx
+    mov     %rax, Node_streams(%rdx)
+    mov     %r10, (Node_streams + 8)(%rdx)
+    mov     NodeRoom_streams(%rdi), %rcx
+    imul    %r8, %rcx
     add     %rcx, %rax
     NODE_PART messages, messages, NodeMessage__mem
     NODE_PART blobs, blobs, NodeBlob__mem
     NODE_PART api, api_streams, NodeApi__mem
     NODE_PART pool, pool, NodePool__mem
     NODE_PART proposers, proposers, NodeProposer__mem
-    mov     %rax, Node_p2p_out(%rdi)        # one ByteList, empty
-    movq    $1, (Node_p2p_out + 8)(%rdi)
-    mov     NodeRoom_p2p_out(%rsi), %rcx
+    mov     %rax, Node_p2p_out(%rdx)        # one ByteList, empty
+    mov     $1, %r11d
+    mov     %r11, (Node_p2p_out + 8)(%rdx)
+    mov     NodeRoom_p2p_out(%rdi), %rcx
     add     $(24 + 7), %rcx
     and     $-8, %rcx
-    mov     %rcx, (%rdi,%rax)
-    movq    $24, 8(%rdi,%rax)
-    movq    $0, 16(%rdi,%rax)
+    mov     %rdx, %r9
+    add     %rax, %r9
+    mov     %rcx, (%r9)
+    mov     $24, %r11d
+    mov     %r11, 8(%r9)
+    mov     %r10, 16(%r9)
     add     %rcx, %rax
-    mov     %rax, Node_engine_in(%rdi)      # one ByteList, empty
-    movq    $1, (Node_engine_in + 8)(%rdi)
-    mov     NodeRoom_engine_bytes(%rsi), %rcx
+    mov     %rax, Node_engine_in(%rdx)      # one ByteList, empty
+    mov     $1, %r11d
+    mov     %r11, (Node_engine_in + 8)(%rdx)
+    mov     NodeRoom_engine_bytes(%rdi), %rcx
     add     $(24 + 7), %rcx
     and     $-8, %rcx
-    mov     %rcx, (%rdi,%rax)
-    movq    $24, 8(%rdi,%rax)
-    movq    $0, 16(%rdi,%rax)
+    mov     %rdx, %r9
+    add     %rax, %r9
+    mov     %rcx, (%r9)
+    mov     $24, %r11d
+    mov     %r11, 8(%r9)
+    mov     %r10, 16(%r9)
     add     %rcx, %rax
-    mov     %rax, Node_db(%rdi)             # one Db, its size set
-    movq    $1, (Node_db + 8)(%rdi)
-    imul    $DbSlot__mem, NodeRoom_db_slots(%rsi), %rcx
-    mov     NodeRoom_db_roots(%rsi), %rdx
-    lea     DB_FIXED(%rcx,%rdx,8), %rcx
-    mov     %rcx, (%rdi,%rax)
+    mov     %rax, Node_db(%rdx)             # one Db, its size set
+    mov     $1, %r11d
+    mov     %r11, (Node_db + 8)(%rdx)
+    mov     NodeRoom_db_slots(%rdi), %rcx
+    mov     $DbSlot__mem, %r11d
+    imul    %r11, %rcx
+    mov     NodeRoom_db_roots(%rdi), %r8
+    shl     $3, %r8
+    add     %r8, %rcx
+    add     $DB_FIXED, %rcx
+    mov     %rdx, %r9
+    add     %rax, %r9
+    mov     %rcx, (%r9)
     add     %rcx, %rax
     NODE_PART eth1_blocks, eth1_blocks, Eth1Block__mem
     NODE_PART eth1_deposits, eth1_deposits, Eth1Deposit__mem
     NODE_PART eth1_leaves, eth1_deposits, 32
     NODE_PART eth1_counts, eth1_deposits, Eth1Count__mem
-    mov     NodeRoom_response_bytes(%rsi), %rdx     # the NodeResponse entries, each free with an empty list
-    add     $(NodeResponse__fixed + 7), %rdx
-    and     $-8, %rdx
-    mov     %rdx, Node_response_bytes(%rdi)
-    mov     %rax, Node_responses(%rdi)
-    mov     NodeRoom_responses(%rsi), %rcx
-    mov     %rcx, (Node_responses + 8)(%rdi)
+    mov     NodeRoom_response_bytes(%rdi), %r8     # the NodeResponse entries, each free with an empty list
+    add     $(NodeResponse__fixed + 7), %r8
+    and     $-8, %r8
+    mov     %r8, Node_response_bytes(%rdx)
+    mov     %rax, Node_responses(%rdx)
+    mov     NodeRoom_responses(%rdi), %rcx
+    mov     %rcx, (Node_responses + 8)(%rdx)
 1:  test    %rcx, %rcx
     jz      2f
-    movq    $0, (%rdi,%rax)
-    movq    $0, 8(%rdi,%rax)
-    movq    $0, 16(%rdi,%rax)
-    movq    $0, 24(%rdi,%rax)
-    add     %rdx, %rax
-    dec     %rcx
+    mov     %rdx, %r9
+    add     %rax, %r9
+    mov     %r10, (%r9)
+    mov     %r10, 8(%r9)
+    mov     %r10, 16(%r9)
+    mov     %r10, 24(%r9)
+    add     %r8, %rax
+    sub     $1, %rcx
     jmp     1b
-2:  ret
+2:  xor     %eax, %eax
+    ret
+8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    ret
 END_FUNCTION lantern_node_layout
 
 /*
@@ -495,9 +519,12 @@ FUNCTION lantern_node_init
     lea     Node_builder_host(%r15), %rdi
     lea     NodeAnchor_builder_host(%r12), %rsi
     call    lantern_copy
-16: mov     %r15, %rdi
-    mov     %rbx, %rsi
+16: mov     %rbx, %rdi
+    lea     L(%rsp), %rsi
+    mov     %r15, %rdx
     call    lantern_node_layout
+    test    %rax, %rax
+    jnz     9f
     PART    %rdi, %rax, %r15, Node_blocks   # the anchor block
     mov     $NodeBlock__mem, %esi
     ZERO_ALIGNED %rdi, %rsi, (NODE_FORK_LOCALS + L + 16)
@@ -643,9 +670,12 @@ FUNCTION lantern_node_copy
     lea     8(%rbx), %rsi
     MOVQ    %rdx, NODE_FIXED - 8
     call    lantern_copy
-    mov     %r12, %rdi
-    mov     %rbp, %rsi
+    mov     %rbp, %rdi
+    lea     L(%rsp), %rsi
+    mov     %r12, %rdx
     call    lantern_node_layout
+    test    %rax, %rax
+    jnz     9f
     mov     Node_db(%rbx), %rdi             # the Db, at its new room
     add     %rbx, %rdi
     lea     NodeRoom_db_slots(%rbp), %rsi
