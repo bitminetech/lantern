@@ -101,18 +101,89 @@
     and     $-8, %rax
 .endm
 
-/* r9 += the capacity of one part of state rdi with room rsi. */
-.macro SIZE_PART ref, stride, room, least=0
-    PART_CAPACITY %rdi, %rsi, \ref, \stride, \room, \least
-    add     %rax, %r9
+/* Checked size plan, generated from the same field list as COPY_PART.
+ * The first word is the fixed size. Each row holds PartRef offset, element
+ * stride (zero for nested values), room offset, room stride, minimum bytes
+ * and the largest room count that can be multiplied without overflow.
+ * A zero PartRef offset terminates the plan. */
+.macro SIZE_LIMIT width
+    .if (\width) <= 1
+    .quad -1
+    .else
+    .quad 0x7fffffffffffffff / ((\width) / 2)
+    .endif
 .endm
+.macro SIZE_PART ref, stride, room, least=0
+    .if (\stride) == STATE_NESTED
+    .quad \ref, 0, \room, PENDING_ATTESTATION_ROOM, 0
+    SIZE_LIMIT PENDING_ATTESTATION_ROOM
+    .elseif (\stride) == 0
+    .quad \ref, 0, 0, 0, \room, -1
+    .elseif (\room) < 0
+    .quad \ref, \stride, 0, 0, (\least) * (\stride), -1
+    .else
+    .quad \ref, \stride, \room, \stride, (\least) * (\stride)
+    SIZE_LIMIT \stride
+    .endif
+.endm
+    RODATA
+    .p2align 3
+state_copy_parts:
+    .quad BeaconState__fixed
+    STATE_PARTS SIZE_PART
+    .quad 0
+    .text
 
 SPEC_LEAF beacon_state_copy_size
-    mov     %rdx, %r10
-    mov     $BeaconState__fixed, %r9d
-    STATE_PARTS SIZE_PART
-    mov     %r9, (%r10)
+    ADDRESS %rcx, state_copy_parts
+    mov     (%rcx), %r8
+    add     $8, %rcx
+1:  mov     (%rcx), %rax
+    test    %rax, %rax
+    jz      8f
+    add     %rdi, %rax
+    mov     8(%rax), %r10
+    mov     8(%rcx), %r11
+    test    %r11, %r11
+    jz      2f
+    mov     %r10, %r9
+    imul    %r11, %r9
+    jmp     4f
+2:  mov     (%rax), %rax
+    add     %rdi, %rax
+    xor     %r9d, %r9d
+3:  test    %r10, %r10
+    jz      4f
+    mov     (%rax), %r11
+    add     %r11, %r9
+    add     %r11, %rax
+    sub     $1, %r10
+    jmp     3b
+4:  mov     16(%rcx), %rax
+    add     %rsi, %rax
+    mov     (%rax), %r10
+    mov     40(%rcx), %r11
+    cmp     %r10, %r11
+    jb      9f
+    mov     24(%rcx), %r11
+    imul    %r11, %r10
+    add     %r10, %r9
+    jb      9f
+    mov     32(%rcx), %rax
+    cmp     %rax, %r9
+    cmovb   %rax, %r9
+    add     $7, %r9
+    jb      9f
+    shr     $3, %r9
+    shl     $3, %r9
+    add     %r9, %r8
+    jb      9f
+    add     $48, %rcx
+    jmp     1b
+8:  mov     %r8, (%rdx)
     RETURN_OK
+9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
 SPEC_END beacon_state_copy_size
 
 /* rbx state, rbp room, r12 out, r13 cursor. */
@@ -134,6 +205,8 @@ SPEC_FUNCTION beacon_state_copy
     mov     %rdx, %r12
     lea     L(%rsp), %rdx
     call    lantern_beacon_state_copy_size
+    test    %rax, %rax
+    jnz     8f
     mov     L(%rsp), %rax
     cmp     %rax, (%r12)
     jb      9f
@@ -145,6 +218,7 @@ SPEC_FUNCTION beacon_state_copy
     STATE_PARTS COPY_PART
     xor     %eax, %eax
     LEAVE 16
+8:  LEAVE 16
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
     LEAVE 16
 SPEC_END beacon_state_copy

@@ -2015,6 +2015,8 @@ LOCAL_FUNCTION lantern_app_regrow
     lea     L(%rsp), %rdx
     mov     %r12, %r10
     FORK_CALL beacon_state_copy_size
+    test    %rax, %rax
+    jnz     9f
     mov     L(%rsp), %rdi
     call    lantern_app_map
     test    %rax, %rax

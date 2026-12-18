@@ -2045,6 +2045,7 @@ LOCAL_FUNCTION lantern_app_regrow
     addi    a2, sp, L
     mv      t6, s3
     FORK_CALL beacon_state_copy_size
+    bnez    a0, 9f
     ld      a0, L(sp)
     call    lantern_app_map
     beqz    a0, 9f

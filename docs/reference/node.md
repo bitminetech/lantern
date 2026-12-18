@@ -3767,6 +3767,7 @@ lantern_node_anchor(data, room, scratch, state, block) -> status
 - `LANTERN_BUFFER_TOO_SMALL`: `scratch` cannot hold the decoded state and the block's bytes, `state` is below lantern_beacon_state_copy_size of the decoded state and `room`, or `block` cannot hold the block.
 - `LANTERN_INVALID_ENCODING`: `data` is not the SSZ bytes of a `BeaconState` of the fork.
 - `LANTERN_INVALID_ANCHOR`: the `body_root` of the state's `latest_block_header` is not hash_tree_root of the default `BeaconBlockBody` of the fork (gloas: nor of the body of the test genesis, below), so the state is not at a block with the default body, such as genesis.
+- `LANTERN_INVALID_OVERFLOW` if the required state copy size exceeds the largest u64.
 
 ### Caller must
 
@@ -3820,6 +3821,7 @@ lantern_node_anchor_block(data, room, scratch, state, block) -> status
 - `LANTERN_BUFFER_TOO_SMALL`: as lantern_node_anchor, or `block` cannot hold the block's message.
 - `LANTERN_INVALID_ENCODING`: `data` is not of that form (each ByteList with `offset` 24 and `size` 24 + `count`, inside `data`), or a part is not the SSZ bytes of its type.
 - `LANTERN_INVALID_ANCHOR`: the block's slot is not the state's, or its `state_root` is not hash_tree_root of the state.
+- `LANTERN_INVALID_OVERFLOW` if the required state copy size exceeds the largest u64.
 
 ### Caller must
 
@@ -4723,6 +4725,7 @@ lantern_node_archive_state(bytes, room, scratch, state) -> status
 - `LANTERN_OK`: `state` holds the state.
 - `LANTERN_BUFFER_TOO_SMALL`: `state` or `scratch` is short; nothing is changed.
 - `LANTERN_INVALID_ENCODING`: the bytes are no state of the fork.
+- `LANTERN_INVALID_OVERFLOW` if the required state copy size exceeds the largest u64.
 
 ### Caller must
 

@@ -58,6 +58,7 @@ import LanternModels.X86_64.lantern_append_pending_depositImage
 import LanternModels.X86_64.lantern_append_withdrawalImage
 import LanternModels.X86_64.lantern_apply_withdrawalsImage
 import LanternModels.X86_64.lantern_base64urlImage
+import LanternModels.X86_64.lantern_beacon_state_copy_sizeImage
 import LanternModels.X86_64.lantern_block_lookupImage
 import LanternModels.X86_64.lantern_block_scratchImage
 import LanternModels.X86_64.lantern_builder_findImage
@@ -951,6 +952,14 @@ import LanternProofs.X86_64.StateCacheSize.Invoke
 import LanternProofs.X86_64.StateCacheSize.Nested
 import LanternProofs.X86_64.StateCacheSize.Program
 import LanternProofs.X86_64.StateCacheSize.Walk
+import LanternProofs.X86_64.StateCopySize
+import LanternProofs.X86_64.StateCopySize.Equal
+import LanternProofs.X86_64.StateCopySize.Program
+import LanternProofs.X86_64.StateCopySize.Scalar
+import LanternProofs.X86_64.StateCopySize.Stack
+import LanternProofs.X86_64.StateCopySize.Start
+import LanternProofs.X86_64.StateCopySize.Support
+import LanternProofs.X86_64.StateCopySize.Tail
 import LanternProofs.X86_64.StoreJustifiedCheckpointState
 import LanternProofs.X86_64.StoreJustifiedCheckpointState.Leave
 import LanternProofs.X86_64.StoreJustifiedCheckpointState.Log
@@ -1079,6 +1088,7 @@ import LanternProofs.X86_64.lantern_base64url.Decode
 import LanternProofs.X86_64.lantern_base64url.Equal
 import LanternProofs.X86_64.lantern_base64url.Loop
 import LanternProofs.X86_64.lantern_base64url.Steps
+import LanternProofs.X86_64.lantern_beacon_state_copy_size.Equal
 import LanternProofs.X86_64.lantern_block_lookup.Equal
 import LanternProofs.X86_64.lantern_block_scratch.Attest
 import LanternProofs.X86_64.lantern_block_scratch.Equal

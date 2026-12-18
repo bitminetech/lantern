@@ -2839,6 +2839,7 @@ SPEC_FUNCTION node_anchor
     mv      a1, s2
     addi    a2, sp, L
     call    lantern_beacon_state_copy_size
+    bnez    a0, 99f
     ld      t0, L(sp)
     ld      t1, 0(s4)
     bltu    t1, t0, 8f
@@ -3065,6 +3066,7 @@ SPEC_FUNCTION node_archive_state
     mv      a1, s2
     addi    a2, sp, L
     call    lantern_beacon_state_copy_size
+    bnez    a0, 99f
     ld      t0, L(sp)
     ld      t1, 0(s4)
     bltu    t1, t0, 8f
@@ -3124,6 +3126,7 @@ SPEC_FUNCTION node_anchor_block
     mv      a1, s2
     addi    a2, sp, L
     call    lantern_beacon_state_copy_size
+    bnez    a0, 99f
     ld      t0, L(sp)
     ld      t1, 0(s4)
     bltu    t1, t0, 8f

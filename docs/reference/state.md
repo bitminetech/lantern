@@ -44,7 +44,7 @@ Copies of states, and their hash caches.
 
 ## Function `lantern_beacon_state_copy_size`
 
-The bytes that lantern_beacon_state_copy needs for a copy of state with room.
+Computes the bytes needed to copy a state with the requested free space.
 
 ### Signature
 
@@ -56,31 +56,35 @@ lantern_beacon_state_copy_size(state, room, size) -> status
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState` |
-| `room` | input | `StateRoom` |
-| `size` | output | u64 |
+| `state` | input | Pointer to a `BeaconState` |
+| `room` | input | Pointer to an 80-byte `StateRoom` |
+| `size` | output | Pointer to a u64 |
 
 ### Returns
 
-- `LANTERN_OK`, always.
+- `LANTERN_OK` with the required byte count in `size`.
+- `LANTERN_INVALID_OVERFLOW` if the required byte count exceeds the largest u64. The output word stays unchanged.
 
 ### Caller must
 
-- Pass a valid `BeaconState` value in `state`.
+- Provide a valid state of the selected preset and fork with its full buffer extent in the first word. The fixed prefix must fit. Part offsets are multiples of eight and follow the fixed prefix in field order without overlap. Each part's used bytes fit before the end of the buffer.
+- Each nested entry begins with its size in bytes, at least eight and divisible by eight. The execution payload header or bid has at most one entry.
+- Keep both inputs stable and readable. Provide exclusive write access to the output word, separate from the inputs and the linked descriptor table. Use 8-byte aligned pointers with nonwrapping extents.
+- Treat counts, offsets, nested lengths and room requests as public. The caller controls preparation, call timing and use of the result.
 
 ### Function does
 
-- Adds the fixed part of the state and, for each of its parts, the bytes of its entries plus the room for its kind, rounded up to 8.
-- Phase0: the entries of previous_epoch_attestations and current_epoch_attestations are nested values, each starting with its size.
-- Gives the part of `latest_execution_payload_header` room for an `extra_data` of MAX_EXTRA_DATA_BYTES.
+- Starts with the fixed prefix. For each part, adds the bytes already in use and the requested number of extra entries times the entry capacity. Applies the part's minimum capacity and rounds up to eight bytes before adding to the total.
+- Walks nested entries by their size words. Reserves full capacity for an execution payload header or bid and for the expected withdrawals in Gloas.
+- Checks multiplication, addition, rounding and the running total before publishing the result.
 
 ### Function never
 
-- Makes an OS call.
+- Writes outside the output word, modifies an input, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- The x86-64 implementation uses 8 bytes of stack for the return address. ARM64 and RISC-V use no stack. The step bound is 32 plus 64 per part and 10 per nested entry.
 
 ### ABI
 
@@ -88,6 +92,15 @@ lantern_beacon_state_copy_size(state, room, size) -> status
 - Symbol: `lantern_<fork>_beacon_state_copy_size` in the object of every fork, with `_` before it on macOS; `lantern_beacon_state_copy_size` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `state`, `room`, `size`.
+
+### Reference
+
+- The [sizing reference](../../lean/Reference/LanternReference/StateCopySize.lean) uses Lantern's portable layout and ETHLIB preset bounds. The [reference vectors](../../tests/runner/lean/StateCopySizeVectors.lean) check both presets and all eight forks.
+- The [linked checks](../../tests/runner/check_beacon_state_copy_size_linked.py) bind the relocated instructions, read-only descriptor table, call destinations and status checks. The proof covers the sizing function under the caller requirements above.
+
+### Proofs
+
+- The registered `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_beacon_state_copy_size/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_beacon_state_copy_size/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_beacon_state_copy_size/Statement.lean).
 
 ## Function `lantern_beacon_state_copy`
 
@@ -111,6 +124,7 @@ lantern_beacon_state_copy(state, room, out) -> status
 
 - `LANTERN_OK`: `out` holds the copy.
 - `LANTERN_BUFFER_TOO_SMALL`: the `size` of `out` is below what lantern_beacon_state_copy_size gives.
+- `LANTERN_INVALID_OVERFLOW` if the required state copy size exceeds the largest u64.
 
 ### Caller must
 

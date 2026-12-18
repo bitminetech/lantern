@@ -58,6 +58,7 @@ import LanternModels.RISCV64.lantern_append_pending_depositImage
 import LanternModels.RISCV64.lantern_append_withdrawalImage
 import LanternModels.RISCV64.lantern_apply_withdrawalsImage
 import LanternModels.RISCV64.lantern_base64urlImage
+import LanternModels.RISCV64.lantern_beacon_state_copy_sizeImage
 import LanternModels.RISCV64.lantern_block_lookupImage
 import LanternModels.RISCV64.lantern_block_scratchImage
 import LanternModels.RISCV64.lantern_builder_findImage
@@ -1229,6 +1230,16 @@ import LanternProofs.RISCV64.StateCacheSize.Start
 import LanternProofs.RISCV64.StateCacheSize.Steps
 import LanternProofs.RISCV64.StateCacheSize.Walk
 import LanternProofs.RISCV64.StateCacheSize.Wide
+import LanternProofs.RISCV64.StateCopySize
+import LanternProofs.RISCV64.StateCopySize.Decode0
+import LanternProofs.RISCV64.StateCopySize.Decode1
+import LanternProofs.RISCV64.StateCopySize.Equal
+import LanternProofs.RISCV64.StateCopySize.Program
+import LanternProofs.RISCV64.StateCopySize.Start
+import LanternProofs.RISCV64.StateCopySize.Steps
+import LanternProofs.RISCV64.StateCopySize.Store
+import LanternProofs.RISCV64.StateCopySize.Tail
+import LanternProofs.RISCV64.StateCopySize.Wide
 import LanternProofs.RISCV64.StoreJustifiedCheckpointState
 import LanternProofs.RISCV64.StoreJustifiedCheckpointState.Program
 import LanternProofs.RISCV64.StoreJustifiedCheckpointState.Replay
@@ -1437,6 +1448,7 @@ import LanternProofs.RISCV64.lantern_base64url.Loop
 import LanternProofs.RISCV64.lantern_base64url.SailExec
 import LanternProofs.RISCV64.lantern_base64url.SailStep
 import LanternProofs.RISCV64.lantern_base64url.Steps
+import LanternProofs.RISCV64.lantern_beacon_state_copy_size.Equal
 import LanternProofs.RISCV64.lantern_block_lookup.Equal
 import LanternProofs.RISCV64.lantern_block_scratch.Attest
 import LanternProofs.RISCV64.lantern_block_scratch.Equal

@@ -1935,6 +1935,7 @@ LOCAL_FUNCTION lantern_app_regrow
     add     x2, sp, #L
     mov     x15, x21
     FORK_CALL beacon_state_copy_size
+    cbnz    x0, 9f
     ldr     x0, [sp, #L]
     bl      lantern_app_map
     cbz     x0, 9f

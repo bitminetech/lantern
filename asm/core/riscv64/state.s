@@ -105,16 +105,88 @@
     andi    t0, t0, -8
 .endm
 
-.macro SIZE_PART ref, stride, room, least=0
-    PART_CAPACITY \ref, \stride, \room, \least
-    add     a3, a3, t0
+/* Checked size plan, generated from the same field list as COPY_PART.
+ * The first word is the fixed size. Each row holds PartRef offset, element
+ * stride (zero for nested values), room offset, room stride, minimum bytes
+ * and the largest room count that can be multiplied without overflow.
+ * A zero PartRef offset terminates the plan. */
+.macro SIZE_LIMIT width
+    .if (\width) <= 1
+    .quad -1
+    .else
+    .quad 0x7fffffffffffffff / ((\width) / 2)
+    .endif
 .endm
+.macro SIZE_PART ref, stride, room, least=0
+    .if (\stride) == STATE_NESTED
+    .quad \ref, 0, \room, PENDING_ATTESTATION_ROOM, 0
+    SIZE_LIMIT PENDING_ATTESTATION_ROOM
+    .elseif (\stride) == 0
+    .quad \ref, 0, 0, 0, \room, -1
+    .elseif (\room) < 0
+    .quad \ref, \stride, 0, 0, (\least) * (\stride), -1
+    .else
+    .quad \ref, \stride, \room, \stride, (\least) * (\stride)
+    SIZE_LIMIT \stride
+    .endif
+.endm
+    RODATA
+    .p2align 3
+state_copy_parts:
+    .quad BeaconState__fixed
+    STATE_PARTS SIZE_PART
+    .quad 0
+    .text
 
 SPEC_LEAF beacon_state_copy_size
-    li      a3, BeaconState__fixed
-    STATE_PARTS SIZE_PART
-    sd      a3, 0(a2)
+    .option push
+    .option norvc
+    ADDRESS a3, state_copy_parts
+    ld      t0, 0(a3)
+    addi    a3, a3, 8
+1:  ld      t1, 0(a3)
+    beqz    t1, 8f
+    add     t1, a0, t1
+    ld      t3, 8(t1)
+    ld      t4, 8(a3)
+    beqz    t4, 2f
+    mul     a6, t3, t4
+    mv      t2, a6
+    j       4f
+2:  ld      t1, 0(t1)
+    add     t1, a0, t1
+    li      t2, 0
+3:  beqz    t3, 4f
+    ld      t4, 0(t1)
+    add     t2, t2, t4
+    add     t1, t1, t4
+    addi    t3, t3, -1
+    j       3b
+4:  ld      t1, 16(a3)
+    add     t1, a1, t1
+    ld      t3, 0(t1)
+    ld      t4, 40(a3)
+    bltu    t4, t3, 9f
+    ld      t4, 24(a3)
+    mul     a6, t3, t4
+    add     t2, t2, a6
+    bltu    t2, a6, 9f
+    ld      t1, 32(a3)
+    bgeu    t2, t1, 5f
+    mv      t2, t1
+5:  addi    t1, t2, 7
+    bltu    t1, t2, 9f
+    srli    t1, t1, 3
+    slli    t1, t1, 3
+    add     t0, t0, t1
+    bltu    t0, t1, 9f
+    addi    a3, a3, 48
+    j       1b
+8:  sd      t0, 0(a2)
     RETURN_OK
+9:  li      a0, LANTERN_INVALID_OVERFLOW
+    ret
+    .option pop
 SPEC_END beacon_state_copy_size
 
 /* s1 state, s2 room, s3 out, s4 cursor. */
@@ -138,6 +210,7 @@ SPEC_FUNCTION beacon_state_copy
     mv      s3, a2
     addi    a2, sp, L
     call    lantern_beacon_state_copy_size
+    bnez    a0, 8f
     ld      t0, L(sp)
     ld      t1, 0(s3)
     bltu    t1, t0, 9f
@@ -149,6 +222,7 @@ SPEC_FUNCTION beacon_state_copy
     STATE_PARTS COPY_PART
     li      a0, LANTERN_OK
     LEAVE 16
+8:  LEAVE 16
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
     LEAVE 16
 SPEC_END beacon_state_copy

@@ -626,6 +626,8 @@ import Registered.X86_64.lantern_settle_builder_payment.Statement
 import Registered.X86_64.lantern_settle_builder_payment.Axioms
 import Registered.X86_64.lantern_set_or_append_list.Statement
 import Registered.X86_64.lantern_set_or_append_list.Axioms
+import Registered.X86_64.lantern_beacon_state_copy_size.Statement
+import Registered.X86_64.lantern_beacon_state_copy_size.Axioms
 import Registered.X86_64.lantern_sr_zeros.Statement
 import Registered.X86_64.lantern_sr_zeros.Axioms
 import Registered.X86_64.lantern_merkle_zeros.Statement

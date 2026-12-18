@@ -2699,6 +2699,7 @@ SPEC_FUNCTION node_anchor
     mov     x1, x20
     add     x2, sp, #L
     bl      lantern_beacon_state_copy_size
+    cbnz    x0, 99f
     ldr     x9, [sp, #L]
     ldr     x10, [x22]
     cmp     x10, x9
@@ -2912,6 +2913,7 @@ SPEC_FUNCTION node_archive_state
     mov     x1, x20
     add     x2, sp, #L
     bl      lantern_beacon_state_copy_size
+    cbnz    x0, 99f
     ldr     x9, [sp, #L]
     ldr     x10, [x22]
     cmp     x10, x9
@@ -2975,6 +2977,7 @@ SPEC_FUNCTION node_anchor_block
     mov     x1, x20
     add     x2, sp, #L
     bl      lantern_beacon_state_copy_size
+    cbnz    x0, 99f
     ldr     x9, [sp, #L]
     ldr     x10, [x22]
     cmp     x10, x9

@@ -2895,6 +2895,8 @@ SPEC_FUNCTION node_anchor
     mov     %rbp, %rsi
     lea     L(%rsp), %rdx
     call    lantern_beacon_state_copy_size
+    test    %rax, %rax
+    jnz     99f
     mov     L(%rsp), %rax
     cmp     %rax, (%r13)
     jb      8f
@@ -3121,6 +3123,8 @@ SPEC_FUNCTION node_archive_state
     mov     %rbp, %rsi
     lea     L(%rsp), %rdx
     call    lantern_beacon_state_copy_size
+    test    %rax, %rax
+    jnz     99f
     mov     L(%rsp), %rax
     cmp     %rax, (%r13)
     jb      8f
@@ -3189,6 +3193,8 @@ SPEC_FUNCTION node_anchor_block
     mov     %rbp, %rsi
     lea     L(%rsp), %rdx
     call    lantern_beacon_state_copy_size
+    test    %rax, %rax
+    jnz     99f
     mov     L(%rsp), %rax
     cmp     %rax, (%r13)
     jb      8f

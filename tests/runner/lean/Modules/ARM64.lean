@@ -58,6 +58,7 @@ import LanternModels.ARM64.lantern_append_pending_depositImage
 import LanternModels.ARM64.lantern_append_withdrawalImage
 import LanternModels.ARM64.lantern_apply_withdrawalsImage
 import LanternModels.ARM64.lantern_base64urlImage
+import LanternModels.ARM64.lantern_beacon_state_copy_sizeImage
 import LanternModels.ARM64.lantern_block_lookupImage
 import LanternModels.ARM64.lantern_block_scratchImage
 import LanternModels.ARM64.lantern_builder_findImage
@@ -880,6 +881,13 @@ import LanternProofs.ARM64.StateCacheSize.Frame
 import LanternProofs.ARM64.StateCacheSize.Program
 import LanternProofs.ARM64.StateCacheSize.Start
 import LanternProofs.ARM64.StateCacheSize.Walk
+import LanternProofs.ARM64.StateCopySize
+import LanternProofs.ARM64.StateCopySize.Equal
+import LanternProofs.ARM64.StateCopySize.Facts
+import LanternProofs.ARM64.StateCopySize.Program
+import LanternProofs.ARM64.StateCopySize.Start
+import LanternProofs.ARM64.StateCopySize.Steps
+import LanternProofs.ARM64.StateCopySize.Tail
 import LanternProofs.ARM64.StoreJustifiedCheckpointState
 import LanternProofs.ARM64.UpgradeBuilderCount
 import LanternProofs.ARM64.UpgradeDepositCount
@@ -996,6 +1004,7 @@ import LanternProofs.ARM64.lantern_base64url.Decode
 import LanternProofs.ARM64.lantern_base64url.Equal
 import LanternProofs.ARM64.lantern_base64url.Loop
 import LanternProofs.ARM64.lantern_base64url.Steps
+import LanternProofs.ARM64.lantern_beacon_state_copy_size.Equal
 import LanternProofs.ARM64.lantern_block_lookup.Equal
 import LanternProofs.ARM64.lantern_block_scratch.Attest
 import LanternProofs.ARM64.lantern_block_scratch.Equal

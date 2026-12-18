@@ -5145,7 +5145,7 @@ lantern_app_regrow(entry) -> status
 ### Returns
 
 - 0: moved.
-- 1: there is no memory, or the copy failed.
+- 1: the required size overflows u64, allocation fails or the copy fails.
 
 ### Function does
 

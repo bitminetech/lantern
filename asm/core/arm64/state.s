@@ -111,16 +111,85 @@ STATE_PARTS STATE_PART_ORDER
     and     x9, x9, #-8
 .endm
 
-.macro SIZE_PART ref, stride, room, least=0
-    PART_CAPACITY \ref, \stride, \room, \least
-    add     x3, x3, x9
+/* Checked size plan, generated from the same field list as COPY_PART.
+ * The first word is the fixed size. Each row holds PartRef offset, element
+ * stride (zero for nested values), room offset, room stride, minimum bytes
+ * and the largest room count that can be multiplied without overflow.
+ * A zero PartRef offset terminates the plan. */
+.macro SIZE_LIMIT width
+    .if (\width) <= 1
+    .quad -1
+    .else
+    .quad 0x7fffffffffffffff / ((\width) / 2)
+    .endif
 .endm
+.macro SIZE_PART ref, stride, room, least=0
+    .if (\stride) == STATE_NESTED
+    .quad \ref, 0, \room, PENDING_ATTESTATION_ROOM, 0
+    SIZE_LIMIT PENDING_ATTESTATION_ROOM
+    .elseif (\stride) == 0
+    .quad \ref, 0, 0, 0, \room, -1
+    .elseif (\room) < 0
+    .quad \ref, \stride, 0, 0, (\least) * (\stride), -1
+    .else
+    .quad \ref, \stride, \room, \stride, (\least) * (\stride)
+    SIZE_LIMIT \stride
+    .endif
+.endm
+    RODATA
+    .p2align 3
+state_copy_parts:
+    .quad BeaconState__fixed
+    STATE_PARTS SIZE_PART
+    .quad 0
+    .text
 
 SPEC_LEAF beacon_state_copy_size
-    MOVQ    x3, BeaconState__fixed
-    STATE_PARTS SIZE_PART
-    str     x3, [x2]
+    ADDRESS x3, state_copy_parts
+    ldr     x4, [x3]
+    add     x3, x3, #8
+1:  ldr     x5, [x3]
+    cbz     x5, 8f
+    add     x5, x0, x5
+    ldr     x6, [x5, #8]
+    ldr     x7, [x3, #8]
+    cbz     x7, 2f
+    mul     x8, x6, x7
+    b       4f
+2:  ldr     x5, [x5]
+    add     x5, x0, x5
+    mov     x8, #0
+3:  cbz     x6, 4f
+    ldr     x7, [x5]
+    add     x8, x8, x7
+    add     x5, x5, x7
+    sub     x6, x6, #1
+    b       3b
+4:  ldr     x5, [x3, #16]
+    add     x5, x1, x5
+    ldr     x6, [x5]
+    ldr     x7, [x3, #40]
+    cmp     x7, x6
+    b.lo    9f
+    ldr     x7, [x3, #24]
+    mul     x6, x6, x7
+    adds    x8, x8, x6
+    b.cs    9f
+    ldr     x5, [x3, #32]
+    cmp     x8, x5
+    csel    x8, x5, x8, lo
+    adds    x8, x8, #7
+    b.cs    9f
+    lsr     x8, x8, #3
+    lsl     x8, x8, #3
+    adds    x4, x4, x8
+    b.cs    9f
+    add     x3, x3, #48
+    b       1b
+8:  str     x4, [x2]
     RETURN_OK
+9:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
 SPEC_END beacon_state_copy_size
 
 /* x19 state, x20 room, x21 out, x22 cursor. */
@@ -144,6 +213,7 @@ SPEC_FUNCTION beacon_state_copy
     mov     x21, x2
     add     x2, sp, #L
     bl      lantern_beacon_state_copy_size
+    cbnz    x0, 8f
     ldr     x9, [sp, #L]
     ldr     x10, [x21]
     cmp     x10, x9
@@ -156,6 +226,7 @@ SPEC_FUNCTION beacon_state_copy
     STATE_PARTS COPY_PART
     mov     x0, #LANTERN_OK
     LEAVE 16
+8:  LEAVE 16
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
     LEAVE 16
 SPEC_END beacon_state_copy
