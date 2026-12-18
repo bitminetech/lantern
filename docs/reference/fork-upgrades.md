@@ -701,42 +701,59 @@ lantern_onboard_builders_from_pending_deposits(state, config, scratch, result) -
 
 ## Function `lantern_sort_by_eligibility`
 
-Sorts validator indices by activation eligibility epoch, then index.
+Order the waiting validators for the Electra upgrade.
 
 ### Signature
 
 ```
-lantern_sort_by_eligibility(indices, n, validators)
+lantern_sort_by_eligibility(entries, count, validators) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `indices` | state | `n` u64 validator indices |
-| `n` | input | u64 in a register |
-| `validators` | input | the validators of the state |
+| `entries` | state | Array of `n` little-endian u64 words |
+| `count` | input | One little-endian u64 word containing `n` |
+| `validators` | input | Array of `v` validator records, 128 bytes each |
+
+### Returns
+
+Returns `OK` after sorting.
+
+### Caller must
+
+- Supply borrowed eight-byte-aligned buffers with the indicated extents, disjoint from each other. The input and state are public. Each index must be below `v`. The caller supplies the validated list extent independently. The upgrade collects indices from that same list.
 
 ### Function does
 
-- Sorts the indices by (activation_eligibility_epoch, index), with heapsort.
+- Sort the entries by increasing activation eligibility epoch, then by unsigned validator index, using heapsort. Read only the u64 epoch at byte offset 96 of each relevant record. Preserve every occurrence, including duplicates.
+- Leave an empty or singleton array unchanged.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Changes the count or validator records, touches an entry beyond the declared range, calls another function or the OS, or retains a pointer.
+
+### Effects
+
+Only the in-place permutation.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is eight bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
+- A conservative instruction bound is `256 * (n+1) * (n+1)`. Sifting descends at most one heap height per root.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_sort_by_eligibility`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `indices`, `n`, `validators`.
+- Role L0. The local symbol `lantern_sort_by_eligibility` takes three pointers in signature order under the section 6 core ABI.
+
+### Reference
+
+[SortByEligibility](../../lean/Reference/LanternReference/SortByEligibility.lean) uses the ordering in ETHLIB's [preActivationIndices](../../lean/Imports/ethlib/EthLib/Consensus/Transition/Upgrade.lean). Filtering the waiting validators is the caller's responsibility.
+
+### Proofs
+
+- `equal` covers sorting with multiplicities, the state frame, status, ABI, access and control traces, effects and bounds. The expected statements are [X86_64](../../tests/runner/lean/Registered/X86_64/lantern_sort_by_eligibility/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_sort_by_eligibility/Statement.lean), [RISCV64](../../tests/runner/lean/Registered/RISCV64/lantern_sort_by_eligibility/Statement.lean).
 
 ## Function `lantern_upgrade_deposit_count`
 

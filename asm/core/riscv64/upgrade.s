@@ -355,75 +355,74 @@ LOCAL_FUNCTION lantern_upgrade_deposit_count
     .option pop
 END_FUNCTION lantern_upgrade_deposit_count
 
-/* dst = 1 when the key of validator index a is above that of b, else 0; the key is (activation_eligibility_epoch, index). Uses t5, t6. */
-.macro KEY_GT dst, a, b
-    slli    t5, \a, 7
+.macro ELIGIBILITY_KEYS
+    slli    t5, t4, 7
     add     t5, a2, t5
     ld      t5, Validator_activation_eligibility_epoch(t5)
-    slli    t6, \b, 7
+    slli    t6, t2, 7
     add     t6, a2, t6
     ld      t6, Validator_activation_eligibility_epoch(t6)
-    sltu    \dst, t6, t5
     bne     t5, t6, 95f
-    sltu    \dst, \b, \a
+    mv      t5, t4
+    mv      t6, t2
 95:
 .endm
 
-/* Sift the entry at root down the heap of entries below end, at a0, by key. Uses t0-t6. */
 .macro ELIGIBILITY_SIFT root, end
 97: slli    t0, \root, 1
     addi    t0, t0, 1                       # child = 2 * root + 1
     bgeu    t0, \end, 98f
-    slli    t1, t0, 3
-    add     t1, a0, t1
-    ld      t1, 0(t1)
-    addi    t2, t0, 1
-    bgeu    t2, \end, 96f
-    slli    t3, t2, 3
-    add     t3, a0, t3
-    ld      t3, 0(t3)
-    KEY_GT  t4, t3, t1                      # the larger child
-    beqz    t4, 96f
-    mv      t0, t2
-    mv      t1, t3
-96: slli    t3, \root, 3
+    slli    t3, t0, 3
     add     t3, a0, t3
     ld      t2, 0(t3)
-    KEY_GT  t4, t1, t2
-    beqz    t4, 98f
-    sd      t1, 0(t3)
-    slli    t4, t0, 3
-    add     t4, a0, t4
-    sd      t2, 0(t4)
+    addi    t1, t0, 1
+    bgeu    t1, \end, 96f
+    ld      t4, 8(t3)
+    ELIGIBILITY_KEYS
+    bleu    t5, t6, 96f                     # the larger child
+    mv      t0, t1
+    mv      t2, t4
+96: slli    t3, \root, 3
+    add     t3, a0, t3
+    ld      t4, 0(t3)
+    ELIGIBILITY_KEYS
+    bgeu    t5, t6, 98f
+    sd      t2, 0(t3)
+    slli    t1, t0, 3
+    add     t1, a0, t1
+    sd      t4, 0(t1)
     mv      \root, t0
     j       97b
 98:
 .endm
 
-/* Sort the a1 validator indices at a0 by (activation_eligibility_epoch, index) of the validators at a2 (heapsort). A leaf. */
+/* Build one heap on the validator indices. Resolve equal eligibility
+ * epochs by index. The count pointer names the caller's list header. */
 LOCAL_FUNCTION lantern_sort_by_eligibility
     UNWIND_END_PROLOGUE
-    li      t0, 2
+    .option push
+    .option norvc
+    ld      a1, 0(a1)
+    srli    a5, a1, 1
+1:  beqz    a5, 2f
+    addi    a5, a5, -1
+    mv      a3, a5
+    j       3f
+2:  li      t0, 2
     bltu    a1, t0, 9f
-    srli    a3, a1, 1
-1:  beqz    a3, 2f
-    addi    a3, a3, -1
-    mv      a4, a3
-    ELIGIBILITY_SIFT a4, a1
-    j       1b
-2:  mv      a5, a1
-3:  addi    a5, a5, -1
-    beqz    a5, 9f
+    addi    a1, a1, -1
     ld      t0, 0(a0)
-    slli    t1, a5, 3
+    slli    t1, a1, 3
     add     t1, a0, t1
     ld      t2, 0(t1)
     sd      t2, 0(a0)
     sd      t0, 0(t1)
-    li      a4, 0
-    ELIGIBILITY_SIFT a4, a5
-    j       3b
-9:  ret
+    li      a3, 0
+3:  ELIGIBILITY_SIFT    a3, a1
+    j       1b
+9:  li      a0, LANTERN_OK
+    ret
+    .option pop
 END_FUNCTION lantern_sort_by_eligibility
 
 .if (Validator_pubkey != PendingDeposit_pubkey) || (Validator_withdrawal_credentials != PendingDeposit_withdrawal_credentials) || (PendingDeposit_amount != 80)
@@ -969,7 +968,7 @@ SPEC_FUNCTION \name
     srli    t3, t3, 3
     sd      t3, LIST_COUNT(s10)
     addi    a0, s10, LIST_FIXED             # sorted by (activation_eligibility_epoch, index)
-    mv      a1, t3
+    addi    a1, s10, LIST_COUNT
     PART    a2, t0, s5, BeaconState_validators
     call    lantern_sort_by_eligibility
     addi    a0, sp, (L + 32 + PendingDeposit_signature)   # signature: G2_POINT_AT_INFINITY; slot: GENESIS_SLOT

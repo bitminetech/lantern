@@ -332,68 +332,71 @@ LOCAL_FUNCTION lantern_upgrade_deposit_count
     ret
 END_FUNCTION lantern_upgrade_deposit_count
 
-/* Flags: ja when the key of validator index a is above that of b; the key is (activation_eligibility_epoch, index). Uses r10, r11. */
-.macro ELIGIBILITY_CMP a, b
-    mov     \a, %r10
-    shl     $7, %r10
-    mov     Validator_activation_eligibility_epoch(%rdx,%r10), %r10
-    mov     \b, %r11
+.macro ELIGIBILITY_SIFT root, end
+97: lea     1(\root,\root), %rax            # child = 2 * root + 1
+    cmp     \end, %rax
+    jae     98f
+    mov     (%rdi,%rax,8), %rcx
+    lea     1(%rax), %r11
+    cmp     \end, %r11
+    jae     96f
+    mov     (%rdi,%r11,8), %r8
+    shl     $7, %r8
+    mov     Validator_activation_eligibility_epoch(%rdx,%r8), %r8
+    mov     %rcx, %r11
     shl     $7, %r11
     mov     Validator_activation_eligibility_epoch(%rdx,%r11), %r11
-    cmp     %r11, %r10
+    cmp     %r11, %r8
+    mov     8(%rdi,%rax,8), %r8
     jne     95f
-    cmp     \b, \a
+    cmp     %rcx, %r8
 95:
-.endm
-
-/* Sift the entry at root down the heap of entries below end, at rdi, by key. Uses rax, rbx, rbp, r8-r11. */
-.macro ELIGIBILITY_SIFT root, end
-97: lea     1(\root,\root), %r8             # child = 2 * root + 1
-    cmp     \end, %r8
-    jae     98f
-    mov     (%rdi,%r8,8), %r9
-    lea     1(%r8), %rbx
-    cmp     \end, %rbx
-    jae     96f
-    mov     (%rdi,%rbx,8), %rbp
-    ELIGIBILITY_CMP %rbp, %r9               # the larger child
     jbe     96f
-    mov     %rbx, %r8
-    mov     %rbp, %r9
-96: mov     (%rdi,\root,8), %rax
-    ELIGIBILITY_CMP %rax, %r9
+    lea     1(%rax), %rax
+    mov     %r8, %rcx
+96: mov     (%rdi,\root,8), %r8
+    shl     $7, %r8
+    mov     Validator_activation_eligibility_epoch(%rdx,%r8), %r8
+    mov     %rcx, %r11
+    shl     $7, %r11
+    mov     Validator_activation_eligibility_epoch(%rdx,%r11), %r11
+    cmp     %r11, %r8
+    mov     (%rdi,%r10,8), %r8
+    jne     95f
+    cmp     %rcx, %r8
+95:
     jae     98f
-    mov     %r9, (%rdi,\root,8)
-    mov     %rax, (%rdi,%r8,8)
-    mov     %r8, \root
+    mov     %rcx, (%rdi,\root,8)
+    mov     %r8, (%rdi,%rax,8)
+    mov     %rax, \root
     jmp     97b
 98:
 .endm
 
-/* Sort the rsi validator indices at rdi by (activation_eligibility_epoch, index) of the validators at rdx (heapsort). r12 the loop. */
+/* Build one heap on the validator indices. Resolve equal eligibility
+ * epochs by index. The count pointer names the caller's list header. */
 LOCAL_FUNCTION lantern_sort_by_eligibility
-    ENTER 0
-    cmp     $2, %rsi
-    jb      9f
-    mov     %rsi, %r12
-    shr     $1, %r12
-1:  test    %r12, %r12
+    UNWIND_END_PROLOGUE
+    mov     (%rsi), %rsi
+    mov     %rsi, %r9
+    shr     $1, %r9
+1:  test    %r9, %r9
     jz      2f
-    dec     %r12
-    mov     %r12, %rcx
-    ELIGIBILITY_SIFT %rcx, %rsi
-    jmp     1b
-2:  mov     %rsi, %r12
-3:  dec     %r12
-    jz      9f
+    sub     $1, %r9
+    mov     %r9, %r10
+    jmp     3f
+2:  cmp     $2, %rsi
+    jb      9f
+    sub     $1, %rsi
     mov     (%rdi), %rax
-    mov     (%rdi,%r12,8), %r9
-    mov     %r9, (%rdi)
-    mov     %rax, (%rdi,%r12,8)
-    xor     %ecx, %ecx
-    ELIGIBILITY_SIFT %rcx, %r12
-    jmp     3b
-9:  LEAVE 0
+    mov     (%rdi,%rsi,8), %rcx
+    mov     %rcx, (%rdi)
+    mov     %rax, (%rdi,%rsi,8)
+    xor     %r10d, %r10d
+3:  ELIGIBILITY_SIFT    %r10, %rsi
+    jmp     1b
+9:  xor     %eax, %eax
+    ret
 END_FUNCTION lantern_sort_by_eligibility
 
 .if (Validator_pubkey != PendingDeposit_pubkey) || (Validator_withdrawal_credentials != PendingDeposit_withdrawal_credentials) || (PendingDeposit_amount != 80)
@@ -945,7 +948,7 @@ SPEC_FUNCTION \name
     sub     %rsi, %rdi
     shr     $3, %rdi
     mov     %rdi, LIST_COUNT(%rax)
-    mov     %rdi, %rsi                      # sorted by (activation_eligibility_epoch, index)
+    lea     LIST_COUNT(%rax), %rsi                      # sorted by (activation_eligibility_epoch, index)
     lea     LIST_FIXED(%rax), %rdi
     PART    %rdx, %r8, %r14, BeaconState_validators
     call    lantern_sort_by_eligibility

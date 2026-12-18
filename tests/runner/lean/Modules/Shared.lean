@@ -390,6 +390,7 @@ import LanternReference.SidecarCall
 import LanternReference.SidecarTime
 import LanternReference.SigFind
 import LanternReference.SigFindIndexed
+import LanternReference.SortByEligibility
 import LanternReference.SortU64
 import LanternReference.SrClean
 import LanternReference.SrLevelsUsed
@@ -502,6 +503,7 @@ import LanternProofs.SidecarTime.Arithmetic
 import LanternProofs.SigFind
 import LanternProofs.SigFindIndexed
 import LanternProofs.SmokeCheck
+import LanternProofs.SortByEligibility
 import LanternProofs.SortU64
 import LanternProofs.StorePayloadStatus
 import LanternProofs.StoreSize.Arithmetic

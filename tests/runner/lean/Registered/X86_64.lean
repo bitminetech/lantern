@@ -584,6 +584,8 @@ import Registered.X86_64.lantern_produce_takes_slashing.Statement
 import Registered.X86_64.lantern_produce_takes_slashing.Axioms
 import Registered.X86_64.lantern_sort_u64.Statement
 import Registered.X86_64.lantern_sort_u64.Axioms
+import Registered.X86_64.lantern_sort_by_eligibility.Statement
+import Registered.X86_64.lantern_sort_by_eligibility.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

@@ -356,6 +356,7 @@ import LanternModels.RISCV64.lantern_should_extend_payloadImage
 import LanternModels.RISCV64.lantern_sidecar_timeImage
 import LanternModels.RISCV64.lantern_sig_findImage
 import LanternModels.RISCV64.lantern_sig_find_indexedImage
+import LanternModels.RISCV64.lantern_sort_by_eligibilityImage
 import LanternModels.RISCV64.lantern_sort_u64Image
 import LanternModels.RISCV64.lantern_sr_cleanImage
 import LanternModels.RISCV64.lantern_sr_levels_usedImage
@@ -1147,6 +1148,9 @@ import LanternProofs.RISCV64.SidecarGloas.Publish
 import LanternProofs.RISCV64.SidecarGloas.Replay
 import LanternProofs.RISCV64.SidecarGloas.Steps
 import LanternProofs.RISCV64.SidecarGloas.Witness
+import LanternProofs.RISCV64.SortByEligibility
+import LanternProofs.RISCV64.SortByEligibility.Program
+import LanternProofs.RISCV64.SortByEligibility.Replay
 import LanternProofs.RISCV64.SortU64
 import LanternProofs.RISCV64.SortU64.Program
 import LanternProofs.RISCV64.SortU64.Replay
@@ -2234,6 +2238,7 @@ import LanternProofs.RISCV64.lantern_sig_find.Replay
 import LanternProofs.RISCV64.lantern_sig_find_indexed.Equal
 import LanternProofs.RISCV64.lantern_sig_find_indexed.Program
 import LanternProofs.RISCV64.lantern_sig_find_indexed.Replay
+import LanternProofs.RISCV64.lantern_sort_by_eligibility.Equal
 import LanternProofs.RISCV64.lantern_sort_u64.Equal
 import LanternProofs.RISCV64.lantern_sr_clean.Equal
 import LanternProofs.RISCV64.lantern_sr_levels_used.Equal

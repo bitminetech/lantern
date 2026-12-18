@@ -338,7 +338,6 @@ LOCAL_FUNCTION lantern_upgrade_deposit_count
     ret
 END_FUNCTION lantern_upgrade_deposit_count
 
-/* Flags: b.hi when the key of validator index a is above that of b; the key is (activation_eligibility_epoch, index). Uses x14, x15. */
 .macro ELIGIBILITY_CMP a, b
     add     x14, x2, \a, lsl #7
     ldr     x14, [x14, #Validator_activation_eligibility_epoch]
@@ -350,7 +349,6 @@ END_FUNCTION lantern_upgrade_deposit_count
 95:
 .endm
 
-/* Sift the entry at root down the heap of entries below end, at x0, by key. Uses x5-x8, x14, x15. */
 .macro ELIGIBILITY_SIFT root, end
 97: lsl     x5, \root, #1
     add     x5, x5, #1                      /* child = 2 * root + 1 */
@@ -361,10 +359,9 @@ END_FUNCTION lantern_upgrade_deposit_count
     cmp     x6, \end
     b.hs    96f
     ldr     x8, [x0, x6, lsl #3]
-    ELIGIBILITY_CMP x8, x7                  /* the larger child */
-    b.ls    96f
-    mov     x5, x6
-    mov     x7, x8
+    ELIGIBILITY_CMP x8, x7                          /* the larger child */
+    csel    x5, x6, x5, hi
+    csel    x7, x8, x7, hi
 96: ldr     x8, [x0, \root, lsl #3]
     ELIGIBILITY_CMP x8, x7
     b.hs    98f
@@ -375,28 +372,28 @@ END_FUNCTION lantern_upgrade_deposit_count
 98:
 .endm
 
-/* Sort the x1 validator indices at x0 by (activation_eligibility_epoch, index) of the validators at x2 (heapsort). A leaf. */
+/* Build one heap on the validator indices. Resolve equal eligibility
+ * epochs by index. The count pointer names the caller's list header. */
 LOCAL_FUNCTION lantern_sort_by_eligibility
     UNWIND_END_PROLOGUE
-    cmp     x1, #2
-    b.lo    9f
+    ldr     x1, [x1]
     lsr     x9, x1, #1
 1:  cbz     x9, 2f
     sub     x9, x9, #1
     mov     x3, x9
-    ELIGIBILITY_SIFT x3, x1
-    b       1b
-2:  mov     x4, x1
-3:  sub     x4, x4, #1
-    cbz     x4, 9f
+    b       3f
+2:  cmp     x1, #2
+    b.lo    9f
+    sub     x1, x1, #1
     ldr     x5, [x0]
-    ldr     x6, [x0, x4, lsl #3]
+    ldr     x6, [x0, x1, lsl #3]
     str     x6, [x0]
-    str     x5, [x0, x4, lsl #3]
+    str     x5, [x0, x1, lsl #3]
     mov     x3, #0
-    ELIGIBILITY_SIFT x3, x4
-    b       3b
-9:  ret
+3:  ELIGIBILITY_SIFT    x3, x1
+    b       1b
+9:  mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_sort_by_eligibility
 
 .if (Validator_pubkey != PendingDeposit_pubkey) || (Validator_withdrawal_credentials != PendingDeposit_withdrawal_credentials) || (PendingDeposit_amount != 80)
@@ -935,7 +932,7 @@ SPEC_FUNCTION \name
     lsr     x13, x13, #3
     str     x13, [x28, #LIST_COUNT]
     add     x0, x28, #LIST_FIXED            /* sorted by (activation_eligibility_epoch, index) */
-    mov     x1, x13
+    add     x1, x28, #LIST_COUNT
     PART    x2, x9, x23, BeaconState_validators
     bl      lantern_sort_by_eligibility
     add     x0, sp, #(L + 32 + PendingDeposit_signature)   /* signature: G2_POINT_AT_INFINITY; slot: GENESIS_SLOT */
