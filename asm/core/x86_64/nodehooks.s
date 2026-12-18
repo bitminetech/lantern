@@ -5383,13 +5383,18 @@ SPEC_FUNCTION node_produce_fold
     jae     8f
     cmpq    $GOSSIP_ATTESTER_SLASHING, S7(%rsp)  # the clashes, with the kinds folded before
     jne     4f
-    mov     %rsi, %rcx
-    lea     PRODUCE_DRAFT_OPS(%r13), %rdx
+    mov     %r12, L(%rsp)
+    mov     ProduceDraft_ops(%r13), %rax
+    mov     %rax, (L + 8)(%rsp)
     mov     %rbp, %rdi
-    mov     %r12, %rsi
+    lea     L(%rsp), %rsi
+    lea     PRODUCE_DRAFT_OPS(%r13), %rdx
+    lea     (L + 16)(%rsp), %rcx
     call    lantern_produce_takes_slashing
     test    %rax, %rax
-    jz      8f
+    jnz     8f
+    cmpq    $0, (L + 16)(%rsp)
+    je      8f
 4:  cmpq    $GOSSIP_VOLUNTARY_EXIT, S7(%rsp)
     jne     5f
     mov     8(%rbp), %rdi
@@ -8210,69 +8215,75 @@ LOCAL_FUNCTION lantern_produce_slashed
     LEAVE 16
 END_FUNCTION lantern_produce_slashed
 
-/*
- * (the attester slashing's bytes rdi, their count rsi, records rdx, their end rcx) -> rax = 1
- * when an index is in both attestations (whose indices are sorted, as is_valid_indexed_attestation
- * holds them) and no proposer slashing record of [rdx, rcx) has it as its proposer; else 0. rbx
- * the bytes, rbp a place in the first list, r12 its end, r13 a place in the second, rsi its end,
- * r14 the records, r15 their end.
- */
+/* SSZ bytes, lengths (SSZ and draft), draft records, output flag.
+ * Check both SSZ offsets before walking the two sorted lists. For a common
+ * index, skip it only if a drafted proposer slashing already covers it. */
 LOCAL_FUNCTION lantern_produce_takes_slashing
-    ENTER 0
-    mov     %rdi, %rbx
-    mov     %rdx, %r14
-    mov     %rcx, %r15
-    cmp     $8, %rsi
+    UNWIND_END_PROLOGUE
+    mov     (%rsi), %rax
+    cmp     $464, %rax
     jb      8f
-    mov     (%rbx), %eax                    # the attestations: [o1, o2), [o2, count)
-    mov     4(%rbx), %ecx
-    cmp     %rcx, %rax
+    test    $7, %rax
+    jnz     8f
+    mov     (%rdi), %r10d
+    cmp     $8, %r10
+    jne     8f
+    mov     4(%rdi), %r9d
+    cmp     $236, %r9
+    jb      8f
+    mov     %r9, %r10
+    and     $7, %r10
+    cmp     $4, %r10
+    jne     8f
+    mov     %r9, %r10
+    add     $228, %r10
+    cmp     %rax, %r10
     ja      8f
-    cmp     %rsi, %rcx
-    ja      8f
-    lea     228(%rax), %rdx
-    cmp     %rcx, %rdx
-    ja      8f
-    lea     228(%rcx), %rdx
-    cmp     %rsi, %rdx
-    ja      8f
-    mov     (%rbx,%rax), %edx               # each one's indices: from its offset to its end
-    lea     (%rax,%rdx), %rbp
-    mov     %rcx, %r12
-    mov     (%rbx,%rcx), %edx
-    lea     (%rcx,%rdx), %r13
-1:  lea     8(%rbp), %rax
-    cmp     %r12, %rax
-    ja      8f
-    lea     8(%r13), %rax
-    cmp     %rsi, %rax
-    ja      8f
-    mov     (%rbx,%rbp), %rax
-    mov     (%rbx,%r13), %rdx
-    cmp     %rdx, %rax
+    mov     8(%rdi), %r11d
+    cmp     $228, %r11
+    jne     8f
+    mov     (%rdi,%r9), %r11d
+    cmp     $228, %r11
+    jne     8f
+    mov     $236, %r8d
+    mov     %r10, %r9
+1:  mov     4(%rdi), %r11d
+    cmp     %r11, %r8
+    jae     8f
+    mov     (%rsi), %r11
+    cmp     %r11, %r9
+    jae     8f
+    mov     (%rdi,%r8), %rax
+    mov     (%rdi,%r9), %r10
+    cmp     %r10, %rax
     jb      2f
     ja      3f
-    mov     %r14, %rcx                      # in both: a proposer slashing's proposer?
-4:  cmp     %r15, %rcx
+    xor     %r11d, %r11d
+4:  mov     8(%rsi), %r10
+    cmp     %r10, %r11
     jae     9f
-    cmpq    $GOSSIP_PROPOSER_SLASHING, (%rcx)
+    mov     (%rdx,%r11), %r10
+    cmp     $GOSSIP_PROPOSER_SLASHING, %r10
     jne     5f
-    cmp     %rax, (16 + 8)(%rcx)
+    mov     24(%rdx,%r11), %r10
+    cmp     %rax, %r10
     je      6f
-5:  mov     8(%rcx), %rdx
-    add     $(16 + 7), %rdx
-    and     $-8, %rdx
-    add     %rdx, %rcx
+5:  mov     8(%rdx,%r11), %r10
+    add     $23, %r10
+    and     $-8, %r10
+    add     %r10, %r11
     jmp     4b
-6:  add     $8, %r13
-2:  add     $8, %rbp
+6:  add     $8, %r9
+2:  add     $8, %r8
     jmp     1b
-3:  add     $8, %r13
+3:  add     $8, %r9
     jmp     1b
 8:  xor     %eax, %eax
-    LEAVE 0
+    jmp     7f
 9:  mov     $1, %eax
-    LEAVE 0
+7:  mov     %rax, (%rcx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_produce_takes_slashing
 
 .set PB_COMMITTEE_BITS, (MAX_COMMITTEES_PER_SLOT + 7) / 8

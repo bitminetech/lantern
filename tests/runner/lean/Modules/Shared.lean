@@ -342,6 +342,7 @@ import LanternReference.ProduceHealth
 import LanternReference.ProduceInSlashing
 import LanternReference.ProduceRoom
 import LanternReference.ProduceSameData
+import LanternReference.ProduceTakesSlashing
 import LanternReference.ProposerRewardCall
 import LanternReference.PtcAt
 import LanternReference.PtcVote
@@ -477,6 +478,7 @@ import LanternProofs.ProcessEth1Data
 import LanternProofs.ProduceBidPartsStores
 import LanternProofs.ProduceChoice
 import LanternProofs.ProduceChoiceWords
+import LanternProofs.ProduceTakesSlashing
 import LanternProofs.PtcAtStores
 import LanternProofs.QueueExcessActiveBalance
 import LanternProofs.RequestsRoomMath

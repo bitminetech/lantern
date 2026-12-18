@@ -317,6 +317,7 @@ import LanternModels.RISCV64.lantern_produce_healthImage
 import LanternModels.RISCV64.lantern_produce_in_slashingImage
 import LanternModels.RISCV64.lantern_produce_roomImage
 import LanternModels.RISCV64.lantern_produce_same_dataImage
+import LanternModels.RISCV64.lantern_produce_takes_slashingImage
 import LanternModels.RISCV64.lantern_ptc_atImage
 import LanternModels.RISCV64.lantern_ptc_voteImage
 import LanternModels.RISCV64.lantern_pubkey_cache_initImage
@@ -915,6 +916,9 @@ import LanternProofs.RISCV64.ProduceInSlashing.Replay
 import LanternProofs.RISCV64.ProduceRoom
 import LanternProofs.RISCV64.ProduceRoom.Program
 import LanternProofs.RISCV64.ProduceRoom.Replay
+import LanternProofs.RISCV64.ProduceTakesSlashing
+import LanternProofs.RISCV64.ProduceTakesSlashing.Program
+import LanternProofs.RISCV64.ProduceTakesSlashing.Replay
 import LanternProofs.RISCV64.ProposerReward.Arithmetic
 import LanternProofs.RISCV64.ProposerReward.At
 import LanternProofs.RISCV64.ProposerReward.Body
@@ -2063,6 +2067,7 @@ import LanternProofs.RISCV64.lantern_produce_room.Equal
 import LanternProofs.RISCV64.lantern_produce_same_data.Equal
 import LanternProofs.RISCV64.lantern_produce_same_data.Program
 import LanternProofs.RISCV64.lantern_produce_same_data.Replay
+import LanternProofs.RISCV64.lantern_produce_takes_slashing.Equal
 import LanternProofs.RISCV64.lantern_ptc_at.Encode
 import LanternProofs.RISCV64.lantern_ptc_at.Equal
 import LanternProofs.RISCV64.lantern_ptc_at.Execution

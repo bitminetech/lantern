@@ -5318,12 +5318,17 @@ SPEC_FUNCTION node_produce_fold
 3:  bgeu    t1, t2, 8f
     li      t0, GOSSIP_ATTESTER_SLASHING    # the clashes, with the kinds folded before
     bne     s7, t0, 4f
+    sd      s3, L(sp)
+    ld      t0, ProduceDraft_ops(s4)
+    sd      t0, (L + 8)(sp)
     mv      a0, s2
-    mv      a1, s3
+    addi    a1, sp, L
     ADDQ    a2, s4, PRODUCE_DRAFT_OPS
-    mv      a3, t5
+    addi    a3, sp, (L + 16)
     call    lantern_produce_takes_slashing
-    beqz    a0, 8f
+    bnez    a0, 8f
+    ld      t0, (L + 16)(sp)
+    beqz    t0, 8f
 4:  li      t0, GOSSIP_VOLUNTARY_EXIT
     bne     s7, t0, 5f
     ld      a0, 8(s2)
@@ -8284,62 +8289,70 @@ LOCAL_FUNCTION lantern_produce_slashed
     LEAVE 16
 END_FUNCTION lantern_produce_slashed
 
-/*
- * (the attester slashing's bytes a0, their count a1, records a2, their end a3) -> a0 = 1 when
- * an index is in both attestations (whose indices are sorted, as is_valid_indexed_attestation
- * holds them) and no proposer slashing record of [a2, a3) has it as its proposer; else 0. a4 a
- * place in the first list, a5 its end, t5 a place in the second, a1 its end. Uses t0-t6.
- */
+/* SSZ bytes, lengths (SSZ and draft), draft records, output flag.
+ * Check both SSZ offsets before walking the two sorted lists. For a common
+ * index, skip it only if a drafted proposer slashing already covers it. */
 LOCAL_FUNCTION lantern_produce_takes_slashing
     UNWIND_END_PROLOGUE
-    li      t0, 8
-    bltu    a1, t0, 8f
-    lwu     t0, 0(a0)                       # the attestations: [o1, o2), [o2, count)
-    lwu     t1, 4(a0)
-    bgtu    t0, t1, 8f
-    bgtu    t1, a1, 8f
-    addi    t2, t0, 228
-    bgtu    t2, t1, 8f
-    addi    t2, t1, 228
-    bgtu    t2, a1, 8f
-    add     t2, a0, t0                      # each one's indices: from its offset to its end
-    lwu     t2, 0(t2)
-    add     a4, t0, t2
-    mv      a5, t1
-    add     t2, a0, t1
-    lwu     t2, 0(t2)
-    add     t5, t1, t2
-1:  addi    t0, a4, 8
-    bgtu    t0, a5, 8f
-    addi    t0, t5, 8
-    bgtu    t0, a1, 8f
+    .option push
+    .option norvc
+    ld      a7, 0(a1)
+    li      t0, 464
+    bltu    a7, t0, 8f
+    andi    t0, a7, 7
+    bnez    t0, 8f
+    lwu     t0, 0(a0)
+    li      t1, 8
+    bne     t0, t1, 8f
+    lwu     a5, 4(a0)
+    li      t0, 236
+    bltu    a5, t0, 8f
+    andi    t0, a5, 7
+    li      t1, 4
+    bne     t0, t1, 8f
+    addi    a6, a5, 228
+    bltu    a7, a6, 8f
+    lwu     t0, 8(a0)
+    li      t1, 228
+    bne     t0, t1, 8f
+    add     t0, a0, a5
+    lwu     t0, 0(t0)
+    bne     t0, t1, 8f
+    li      a4, 236
+    ld      t6, 8(a1)
+1:  bgeu    a4, a5, 8f
+    bgeu    a6, a7, 8f
     add     t0, a0, a4
     LDU64   t2, t0, 0, t0
-    add     t0, a0, t5
-    LDU64   t3, t0, 0, t0
+    add     t0, a0, a6
+    ld      t3, 0(t0)
     bltu    t2, t3, 2f
-    bgtu    t2, t3, 3f
-    mv      t4, a2                          # in both: a proposer slashing's proposer?
-4:  bgeu    t4, a3, 9f
-    ld      t0, 0(t4)
+    bltu    t3, t2, 3f
+    li      t4, 0
+4:  bgeu    t4, t6, 9f
+    add     t5, a2, t4
+    ld      t0, 0(t5)
     li      t1, GOSSIP_PROPOSER_SLASHING
     bne     t0, t1, 5f
-    ld      t0, (16 + 8)(t4)
+    ld      t0, 24(t5)
     beq     t0, t2, 6f
-5:  ld      t0, 8(t4)
-    addi    t0, t0, (16 + 7)
+5:  ld      t0, 8(t5)
+    addi    t0, t0, 23
     andi    t0, t0, -8
     add     t4, t4, t0
     j       4b
-6:  addi    t5, t5, 8
+6:  addi    a6, a6, 8
 2:  addi    a4, a4, 8
     j       1b
-3:  addi    t5, t5, 8
+3:  addi    a6, a6, 8
     j       1b
-8:  li      a0, 0
+8:  li      t0, 0
+    j       7f
+9:  li      t0, 1
+7:  sd      t0, 0(a3)
+    li      a0, LANTERN_OK
     ret
-9:  li      a0, 1
-    ret
+    .option pop
 END_FUNCTION lantern_produce_takes_slashing
 
 .set PB_COMMITTEE_BITS, (MAX_COMMITTEES_PER_SLOT + 7) / 8

@@ -317,6 +317,7 @@ import LanternModels.ARM64.lantern_produce_healthImage
 import LanternModels.ARM64.lantern_produce_in_slashingImage
 import LanternModels.ARM64.lantern_produce_roomImage
 import LanternModels.ARM64.lantern_produce_same_dataImage
+import LanternModels.ARM64.lantern_produce_takes_slashingImage
 import LanternModels.ARM64.lantern_ptc_atImage
 import LanternModels.ARM64.lantern_ptc_voteImage
 import LanternModels.ARM64.lantern_pubkey_cache_initImage
@@ -659,6 +660,7 @@ import LanternProofs.ARM64.ProduceAttBits
 import LanternProofs.ARM64.ProduceCopyBits
 import LanternProofs.ARM64.ProduceInSlashing
 import LanternProofs.ARM64.ProduceRoom
+import LanternProofs.ARM64.ProduceTakesSlashing
 import LanternProofs.ARM64.ProposerReward.Args
 import LanternProofs.ARM64.ProposerReward.Children
 import LanternProofs.ARM64.ProposerReward.Cursor
@@ -1423,6 +1425,7 @@ import LanternProofs.ARM64.lantern_produce_health.Equal
 import LanternProofs.ARM64.lantern_produce_in_slashing.Equal
 import LanternProofs.ARM64.lantern_produce_room.Equal
 import LanternProofs.ARM64.lantern_produce_same_data.Equal
+import LanternProofs.ARM64.lantern_produce_takes_slashing.Equal
 import LanternProofs.ARM64.lantern_ptc_at.Encode
 import LanternProofs.ARM64.lantern_ptc_at.Equal
 import LanternProofs.ARM64.lantern_ptc_at.Execution

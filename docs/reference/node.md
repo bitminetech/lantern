@@ -14440,44 +14440,62 @@ lantern_produce_standin(locals) -> status
 
 ## Function `lantern_produce_takes_slashing`
 
-Whether an attester slashing slashes an index that no drafted proposer slashing does.
+Check whether the attester slashing names a validator in both attestations that no proposer slashing in the draft already covers.
 
 ### Signature
 
 ```
-lantern_produce_takes_slashing(bytes, count, records, end) -> flag
+lantern_produce_takes_slashing(bytes, lengths, records, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `bytes` | input | the attester slashing's SSZ bytes |
-| `count` | input | u64 in a register |
-| `records` | input | the first draft record |
-| `end` | input | the end of the records |
+| `bytes` | input | SSZ attester slashing bytes |
+| `lengths` | input | Two u64 words giving the accessible lengths of the SSZ and draft bytes |
+| `records` | input | The used prefix of the draft's operations area |
+| `out` | output | One u64 flag |
+
+### Returns
+
+- Returns `LANTERN_OK` and writes the decision, including zero when the SSZ framing is invalid.
+
+### Caller must
+
+- Supply aligned, non-wrapping buffers. Both input byte lengths are established independently of their contents and fit in 32 bits. Keep the output disjoint from all inputs and the stack and code separate from the buffers.
+- Provide a well-formed draft. Each record has a topic and a payload length in two u64 words, followed by that many bytes padded to an eight-byte boundary. A proposer slashing has its proposer index at payload offset 8.
+- For the set-intersection interpretation, the attesting indices are sorted as required by indexed attestation validation. The scan and its memory bounds are defined even for unsorted indices. The inputs are public.
 
 ### Function does
 
-- Returns 1 when an index is in both attestations and no proposer slashing record has it as its proposer; else 0.
-- The attestations' indices are sorted, as is_valid_indexed_attestation holds them.
+- Check the SSZ length and offsets before accessing either list. The first attestation starts at 8, the second at `236 + 8*i`, and the total is `464 + 8*(i+j)`. Each list starts at byte 228 within its attestation.
+- Scan both lists in order, advancing the smaller index. For equal indices, walk draft records until finding a proposer slashing with that proposer or exhausting the records. Advance both lists on a clash. Write one on the first common index with no clash and zero if there is none.
 
 ### Function never
 
-- Calls another function.
-- Writes memory but its own stack.
-- Makes an OS call.
+- Changes an input, writes outside the flag, calls another function or the OS, or retains a pointer.
+
+### Effects
+
+Only the flag write.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is eight bytes on x86-64 for the return address and zero on ARM64 and RISC-V.
+- For `n` indices in total and `r` draft records, a common upper bound is `80 + n*(40 + 20*r)` instructions.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_produce_takes_slashing`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `bytes`, `count`, `records`, `end`.
+- Role L0. The local symbol `lantern_produce_takes_slashing` takes four pointers in signature order under the section 6 core ABI.
+
+### Reference
+
+[ProduceTakesSlashing](../../lean/Reference/LanternReference/ProduceTakesSlashing.lean) connects the merge to ETHLIB's `slashableIndices` and the first signed header of each `ProposerSlashing`.
+
+### Proofs
+
+- `equal` covers the framing checks, eligibility scan, status and flag, permitted memory accesses, ABI, public traces, effects and bounds. The expected statements are [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_produce_takes_slashing/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_produce_takes_slashing/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_produce_takes_slashing/Statement.lean).
 
 ## Function `lantern_publish_blinded_transition`
 

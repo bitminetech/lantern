@@ -5064,12 +5064,16 @@ SPEC_FUNCTION node_produce_fold
     b.hs    8f
     cmp     x25, #GOSSIP_ATTESTER_SLASHING  /* the clashes, with the kinds folded before */
     b.ne    4f
+    ldr     x9, [x22, #ProduceDraft_ops]
+    stp     x21, x9, [sp, #L]
     mov     x0, x20
-    mov     x1, x21
+    add     x1, sp, #L
     ADDQ    x2, x22, PRODUCE_DRAFT_OPS
-    mov     x3, x13
+    add     x3, sp, #(L + 16)
     bl      lantern_produce_takes_slashing
-    cbz     x0, 8f
+    cbnz    x0, 8f
+    ldr     x9, [sp, #(L + 16)]
+    cbz     x9, 8f
 4:  cmp     x25, #GOSSIP_VOLUNTARY_EXIT
     b.ne    5f
     ldr     x0, [x20, #8]
@@ -7825,54 +7829,60 @@ LOCAL_FUNCTION lantern_produce_slashed
     LEAVE 16
 END_FUNCTION lantern_produce_slashed
 
-/*
- * (the attester slashing's bytes x0, their count x1, records x2, their end x3) -> x0 = 1 when
- * an index is in both attestations (whose indices are sorted, as is_valid_indexed_attestation
- * holds them) and no proposer slashing record of [x2, x3) has it as its proposer; else 0. x4 a
- * place in the first list, x5 its end, x6 a place in the second, x7 its end. Uses x9-x13.
- */
+/* SSZ bytes, lengths (SSZ and draft), draft records, output flag.
+ * Check both SSZ offsets before walking the two sorted lists. For a common
+ * index, skip it only if a drafted proposer slashing already covers it. */
 LOCAL_FUNCTION lantern_produce_takes_slashing
     UNWIND_END_PROLOGUE
-    cmp     x1, #8
+    ldr     x7, [x1]
+    cmp     x7, #464
     b.lo    8f
-    ldp     w9, w10, [x0]                   /* the attestations: [o1, o2), [o2, count) */
-    cmp     x9, x10
+    and     x9, x7, #7
+    cbnz    x9, 8f
+    ldr     w9, [x0]
+    cmp     x9, #8
+    b.ne    8f
+    ldr     w5, [x0, #4]
+    cmp     x5, #236
+    b.lo    8f
+    and     x9, x5, #7
+    cmp     x9, #4
+    b.ne    8f
+    add     x6, x5, #228
+    cmp     x6, x7
     b.hi    8f
-    cmp     x10, x1
-    b.hi    8f
-    add     x11, x9, #228
-    cmp     x11, x10
-    b.hi    8f
-    add     x11, x10, #228
-    cmp     x11, x1
-    b.hi    8f
-    ldr     w11, [x0, x9]                   /* each one's indices: from its offset to its end */
-    add     x4, x9, x11
-    mov     x5, x10
-    ldr     w11, [x0, x10]
-    add     x6, x10, x11
-    mov     x7, x1
-1:  add     x9, x4, #8
-    cmp     x9, x5
-    b.hi    8f
-    add     x9, x6, #8
-    cmp     x9, x7
-    b.hi    8f
-    ldr     x9, [x0, x4]
-    ldr     x10, [x0, x6]
+    ldr     w9, [x0, #8]
+    cmp     x9, #228
+    b.ne    8f
+    add     x9, x0, x5
+    ldr     w9, [x9]
+    cmp     x9, #228
+    b.ne    8f
+    mov     x4, #236
+    ldr     x8, [x1, #8]
+1:  cmp     x4, x5
+    b.hs    8f
+    cmp     x6, x7
+    b.hs    8f
+    add     x9, x0, x4
+    ldr     x9, [x9]
+    add     x10, x0, x6
+    ldr     x10, [x10]
     cmp     x9, x10
     b.lo    2f
     b.hi    3f
-    mov     x11, x2                         /* in both: a proposer slashing's proposer? */
-4:  cmp     x11, x3
+    mov     x11, #0
+4:  cmp     x11, x8
     b.hs    9f
-    ldp     x12, x13, [x11]
-    cmp     x12, #GOSSIP_PROPOSER_SLASHING
+    add     x12, x2, x11
+    ldr     x13, [x12]
+    cmp     x13, #GOSSIP_PROPOSER_SLASHING
     b.ne    5f
-    ldr     x12, [x11, #(16 + 8)]
-    cmp     x12, x9
+    ldr     x13, [x12, #24]
+    cmp     x13, x9
     b.eq    6f
-5:  add     x13, x13, #(16 + 7)
+5:  ldr     x13, [x12, #8]
+    add     x13, x13, #23
     and     x13, x13, #~7
     add     x11, x11, x13
     b       4b
@@ -7881,9 +7891,11 @@ LOCAL_FUNCTION lantern_produce_takes_slashing
     b       1b
 3:  add     x6, x6, #8
     b       1b
-8:  mov     x0, #0
-    ret
-9:  mov     x0, #1
+8:  mov     x9, #0
+    b       7f
+9:  mov     x9, #1
+7:  str     x9, [x3]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_produce_takes_slashing
 
