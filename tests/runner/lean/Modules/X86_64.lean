@@ -289,6 +289,7 @@ import LanternModels.X86_64.lantern_node_subnets_wantImage
 import LanternModels.X86_64.lantern_node_sync_gapImage
 import LanternModels.X86_64.lantern_node_sync_valuesImage
 import LanternModels.X86_64.lantern_node_syncnets_wantImage
+import LanternModels.X86_64.lantern_node_type_of_kindImage
 import LanternModels.X86_64.lantern_node_vote_countsImage
 import LanternModels.X86_64.lantern_node_vote_dueImage
 import LanternModels.X86_64.lantern_node_votesImage
@@ -1411,6 +1412,7 @@ import LanternProofs.X86_64.lantern_node_subnets_want.Equal
 import LanternProofs.X86_64.lantern_node_sync_gap.Equal
 import LanternProofs.X86_64.lantern_node_sync_values.Equal
 import LanternProofs.X86_64.lantern_node_syncnets_want.Equal
+import LanternProofs.X86_64.lantern_node_type_of_kind.Equal
 import LanternProofs.X86_64.lantern_node_vote_counts.Equal
 import LanternProofs.X86_64.lantern_node_vote_due.Equal
 import LanternProofs.X86_64.lantern_node_votes.Equal

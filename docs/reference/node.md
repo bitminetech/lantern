@@ -13147,43 +13147,58 @@ lantern_node_try_import(index)
 
 ## Function `lantern_node_type_of_kind`
 
-The TypeDescriptor of a NODE_JSON_* kind.
+Select the descriptor displacement for a NODE_JSON kind in a fork.
 
 ### Signature
 
 ```
-lantern_node_type_of_kind(kind) -> type
+lantern_node_type_of_kind(view, table, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `kind` | input | u64 in a register |
+| `view` | input | One little-endian u64 kind from 0 through 33 |
+| `table` | input | 34 little-endian u64 backward displacements in NODE_JSON order |
+| `out` | output | One little-endian u64 displacement |
+
+### Returns
+
+- Returns OK (0). The output is zero if the fork has no descriptor for the kind.
+
+### Caller must
+
+- Lend public, 8-byte aligned readable buffers of 8 and 272 bytes. Lend a separate exclusively writable 8-byte output. Check the kind is less than 34.
+- For JSON operations use the matching fork's [kind directory](../../include/node_kind.inc). Each nonzero entry is the distance from the directory base back to the descriptor header identified in [node_json](#function-lantern_node_json). The directory contains no native pointers.
 
 ### Function does
 
-- Returns the TypeDescriptor of the kind in the fork's object, or 0.
+- Write the selected entry. Selection is defined for arbitrary table words. For production tables the linked check verifies every displacement, descriptor name and fork restriction in both presets.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads the old output, modifies inputs, retains pointers or calls another function.
+
+### Effects
+
+- Writes only the result word.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use including the return address is 8 bytes on x86-64 and zero on ARM64 and RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_type_of_kind`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It takes the kind in x9, r10, t0.
-- It returns the type in x0, rdi, a0.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0; rdi; a0, t1.
-- Argument order: `kind`.
+- L0, local to the fork object. Pass pointers in the order `view`, `table`, `out` under the core ABI.
+
+### Reference
+
+- [NodeTypeOfKind.ref](../../lean/Reference/LanternReference/NodeTypeOfKind.lean) reads the indexed word using the ETHLIB byte-order adapter. The kind directory describes Lantern's local JSON layout.
+
+### Proofs
+
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_type_of_kind/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_type_of_kind/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_type_of_kind/Statement.lean).
 
 ## Function `lantern_node_validation`
 

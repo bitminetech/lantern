@@ -2679,154 +2679,50 @@ SPEC_FUNCTION node_attestation_rewards
     LEAVE 80
 SPEC_END node_attestation_rewards
 
-/* rdi = the fork's TypeDescriptor of the NODE_JSON_* kind r10, or 0. Uses rdi. */
+/* Read the verified backward displacement for a bounded NODE_JSON kind.
+ * Arguments are the kind word, the fork directory and the output word. */
 LOCAL_FUNCTION lantern_node_type_of_kind
     UNWIND_END_PROLOGUE
-    ADDRESS %rdi, lantern_type_SignedBeaconBlock
-    cmp     $NODE_JSON_BLOCK, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_BeaconState
-    cmp     $NODE_JSON_STATE, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_SignedVoluntaryExit
-    cmp     $NODE_JSON_EXIT, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_ProposerSlashing
-    cmp     $NODE_JSON_PROPOSER_SLASHING, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_AttesterSlashing
-    cmp     $NODE_JSON_ATTESTER_SLASHING, %r10
-    je      9f
-.if FORK >= FORK_CAPELLA
-    ADDRESS %rdi, lantern_type_SignedBLSToExecutionChange
-    cmp     $NODE_JSON_BLS_CHANGE, %r10
-    je      9f
-.endif
-    ADDRESS %rdi, lantern_type_Attestation
-    cmp     $NODE_JSON_ATTESTATION, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_Attestations
-    cmp     $NODE_JSON_ATTESTATIONS, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_SignedAggregateAndProof
-    cmp     $NODE_JSON_AGGREGATE_AND_PROOF, %r10
-    je      9f
-.if FORK >= FORK_ALTAIR
-    ADDRESS %rdi, lantern_type_SyncCommitteeMessage
-    cmp     $NODE_JSON_SYNC_COMMITTEE_MESSAGE, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_SyncCommitteeContribution
-    cmp     $NODE_JSON_SYNC_CONTRIBUTION, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_SignedContributionAndProof
-    cmp     $NODE_JSON_CONTRIBUTION_AND_PROOF, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_SyncCommitteeSubscription
-    cmp     $NODE_JSON_SYNC_SUBSCRIPTION, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_LightClientBootstrap
-    cmp     $NODE_JSON_LC_BOOTSTRAP, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_LightClientUpdate
-    cmp     $NODE_JSON_LC_UPDATE, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_LightClientFinalityUpdate
-    cmp     $NODE_JSON_LC_FINALITY_UPDATE, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_LightClientOptimisticUpdate
-    cmp     $NODE_JSON_LC_OPTIMISTIC_UPDATE, %r10
-    je      9f
-.endif
-    ADDRESS %rdi, lantern_type_BeaconCommitteeSubscription
-    cmp     $NODE_JSON_COMMITTEE_SUBSCRIPTION, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_ProposerPreparation
-    cmp     $NODE_JSON_PROPOSER_PREPARATION, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_SignedValidatorRegistrationV1
-    cmp     $NODE_JSON_VALIDATOR_REGISTRATION, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_BeaconBlock
-    cmp     $NODE_JSON_BEACON_BLOCK, %r10
-    je      9f
-.if FORK >= FORK_DENEB
-    ADDRESS %rdi, lantern_type_BlockContents
-    cmp     $NODE_JSON_BLOCK_CONTENTS, %r10
-    je      9f
-.endif
-.if FORK <= FORK_FULU                           # gloas has no blinded blocks (beacon-APIs v5)
-.if FORK >= FORK_BELLATRIX
-    ADDRESS %rdi, lantern_type_SignedBlindedBeaconBlock
-.else
-    ADDRESS %rdi, lantern_type_SignedBeaconBlock
-.endif
-    cmp     $NODE_JSON_BLINDED_BLOCK, %r10
-    je      9f
-.endif
-.if FORK >= FORK_ELECTRA
-    ADDRESS %rdi, lantern_type_SingleAttestation
-    cmp     $NODE_JSON_SINGLE_ATTESTATION, %r10
-    je      9f
-.endif
-.if FORK >= FORK_DENEB && FORK < FORK_FULU
-    ADDRESS %rdi, lantern_type_BlobSidecar
-    cmp     $NODE_JSON_BLOB_SIDECAR, %r10
-    je      9f
-.endif
-.if FORK >= FORK_FULU
-    ADDRESS %rdi, lantern_type_DataColumnSidecar
-    cmp     $NODE_JSON_DATA_COLUMN_SIDECAR, %r10
-    je      9f
-.endif
-.if FORK >= FORK_GLOAS
-    ADDRESS %rdi, lantern_type_SignedExecutionPayloadEnvelope
-    cmp     $NODE_JSON_ENVELOPE, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_PayloadAttestationMessage
-    cmp     $NODE_JSON_PAYLOAD_ATTESTATION_MESSAGE, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_PayloadAttestation
-    cmp     $NODE_JSON_PAYLOAD_ATTESTATION, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_SignedExecutionPayloadBid
-    cmp     $NODE_JSON_EXECUTION_PAYLOAD_BID, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_SignedProposerPreferences
-    cmp     $NODE_JSON_PROPOSER_PREFERENCES, %r10
-    je      9f
-    ADDRESS %rdi, lantern_type_ExecutionPayloadEnvelope
-    cmp     $NODE_JSON_EXECUTION_PAYLOAD_ENVELOPE, %r10
-    je      9f
-.endif
-.if FORK <= FORK_FULU                           # gloas: no blinded blocks, no builder-specs bids
-.if FORK >= FORK_BELLATRIX
-    ADDRESS %rdi, lantern_type_BlindedBeaconBlock
-.else
-    ADDRESS %rdi, lantern_type_BeaconBlock
-.endif
-    cmp     $NODE_JSON_BLINDED_BEACON_BLOCK, %r10
-    je      9f
-.if FORK >= FORK_BELLATRIX
-    ADDRESS %rdi, lantern_type_SignedBuilderBid
-    cmp     $NODE_JSON_BUILDER_BID, %r10
-    je      9f
-.endif
-.endif
-    xor     %edi, %edi
-9:  ret
+    mov     (%rdi), %r8
+    mov     %r8, %rax
+    shl     $3, %rax
+    add     %rsi, %rax
+    mov     (%rax), %rcx
+    mov     %rcx, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_type_of_kind
 
 /* (kind, ssz, cursor, out): lantern_json_encode_ssz with the fork's type of the NODE_JSON_* kind. */
 SPEC_FUNCTION node_json
-    FRAME 0
-    mov     %rdi, %r10
+    FRAME 64
+    cmp     $34, %rdi
+    jae     8f
+    mov     %rsi, (%rsp)
+    mov     %rdx, 8(%rsp)
+    mov     %rcx, 16(%rsp)
+    mov     %r8, 24(%rsp)
+    mov     %rdi, 32(%rsp)
+    lea     32(%rsp), %rdi
+    ADDRESS %rsi, lantern_node_kind_offsets
+    mov     %rsi, 48(%rsp)
+    lea     40(%rsp), %rdx
     call    lantern_node_type_of_kind
-    test    %rdi, %rdi
+    test    %rax, %rax
+    jnz     8f
+    mov     40(%rsp), %rax
+    test    %rax, %rax
     jz      8f
+    mov     48(%rsp), %rdi
+    sub     %rax, %rdi
+    mov     (%rsp), %rsi
+    mov     8(%rsp), %rdx
+    mov     16(%rsp), %rcx
+    mov     24(%rsp), %r8
     CALL_GLOBAL lantern_json_encode_ssz
-    UNFRAME 0
+    UNFRAME 64
 8:  mov     $LANTERN_INVALID_EVENT, %eax
-    UNFRAME 0
+    UNFRAME 64
 SPEC_END node_json
 
 /*
@@ -2834,15 +2730,34 @@ SPEC_END node_json
  * kind (node.md, NODE_WORK_API_SUBMIT); LANTERN_INVALID_JSON for a kind of no type in the fork.
  */
 SPEC_FUNCTION node_json_decode
-    FRAME 0
-    mov     %rdi, %r10
+    FRAME 64
+    cmp     $34, %rdi
+    jae     8f
+    mov     %rsi, (%rsp)
+    mov     %rdx, 8(%rsp)
+    mov     %rcx, 16(%rsp)
+    mov     %r8, 24(%rsp)
+    mov     %rdi, 32(%rsp)
+    lea     32(%rsp), %rdi
+    ADDRESS %rsi, lantern_node_kind_offsets
+    mov     %rsi, 48(%rsp)
+    lea     40(%rsp), %rdx
     call    lantern_node_type_of_kind
-    test    %rdi, %rdi
+    test    %rax, %rax
+    jnz     8f
+    mov     40(%rsp), %rax
+    test    %rax, %rax
     jz      8f
+    mov     48(%rsp), %rdi
+    sub     %rax, %rdi
+    mov     (%rsp), %rsi
+    mov     8(%rsp), %rdx
+    mov     16(%rsp), %rcx
+    mov     24(%rsp), %r8
     CALL_GLOBAL lantern_json_decode
-    UNFRAME 0
+    UNFRAME 64
 8:  mov     $LANTERN_INVALID_JSON, %eax
-    UNFRAME 0
+    UNFRAME 64
 SPEC_END node_json_decode
 
 /*

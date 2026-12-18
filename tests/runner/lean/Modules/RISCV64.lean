@@ -289,6 +289,7 @@ import LanternModels.RISCV64.lantern_node_subnets_wantImage
 import LanternModels.RISCV64.lantern_node_sync_gapImage
 import LanternModels.RISCV64.lantern_node_sync_valuesImage
 import LanternModels.RISCV64.lantern_node_syncnets_wantImage
+import LanternModels.RISCV64.lantern_node_type_of_kindImage
 import LanternModels.RISCV64.lantern_node_vote_countsImage
 import LanternModels.RISCV64.lantern_node_vote_dueImage
 import LanternModels.RISCV64.lantern_node_votesImage
@@ -1939,6 +1940,9 @@ import LanternProofs.RISCV64.lantern_node_sync_values.Equal
 import LanternProofs.RISCV64.lantern_node_sync_values.Program
 import LanternProofs.RISCV64.lantern_node_sync_values.Replay
 import LanternProofs.RISCV64.lantern_node_syncnets_want.Equal
+import LanternProofs.RISCV64.lantern_node_type_of_kind.Equal
+import LanternProofs.RISCV64.lantern_node_type_of_kind.Program
+import LanternProofs.RISCV64.lantern_node_type_of_kind.Replay
 import LanternProofs.RISCV64.lantern_node_vote_counts.Equal
 import LanternProofs.RISCV64.lantern_node_vote_counts.Program
 import LanternProofs.RISCV64.lantern_node_vote_counts.Replay

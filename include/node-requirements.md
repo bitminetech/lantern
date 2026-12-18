@@ -11,3 +11,5 @@ The [event handler](../docs/reference/node.md#function-lantern_node_event) appli
 The [message handler](../docs/reference/node.md#function-lantern_node_message_run) applies [proposer cache selection](../docs/reference/node.md#function-lantern_node_gossip_state) before queuing gossip work.
 
 The [producer check](../docs/reference/node.md#function-lantern_node_produce_check) builds the [builder health view](../docs/reference/node.md#function-lantern_produce_health) from one state.
+
+[JSON descriptor selection](../docs/reference/node.md#function-lantern_node_type_of_kind) uses an immutable per-fork [kind directory](node_kind.inc).

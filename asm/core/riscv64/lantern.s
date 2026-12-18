@@ -92,3 +92,4 @@ SSZ_DEPTH LOG2_SLOTS_PER_EPOCH, SLOTS_PER_EPOCH
 
     RODATA
 .include "descriptors.inc"
+.include "node_kind.inc"

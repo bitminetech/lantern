@@ -314,6 +314,7 @@ import LanternReference.NodeSubscriptions
 import LanternReference.NodeSyncGap
 import LanternReference.NodeSyncValues
 import LanternReference.NodeSyncnetsWant
+import LanternReference.NodeTypeOfKind
 import LanternReference.NodeVoteCounts
 import LanternReference.NodeVoteDue
 import LanternReference.NodeVotes
