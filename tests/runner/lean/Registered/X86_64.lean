@@ -590,6 +590,8 @@ import Registered.X86_64.lantern_store_justified_checkpoint_state.Statement
 import Registered.X86_64.lantern_store_justified_checkpoint_state.Axioms
 import Registered.X86_64.lantern_produce_slashed.Statement
 import Registered.X86_64.lantern_produce_slashed.Axioms
+import Registered.X86_64.lantern_sr_layout.Statement
+import Registered.X86_64.lantern_sr_layout.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

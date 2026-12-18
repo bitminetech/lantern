@@ -360,6 +360,7 @@ import LanternModels.X86_64.lantern_sig_find_indexedImage
 import LanternModels.X86_64.lantern_sort_by_eligibilityImage
 import LanternModels.X86_64.lantern_sort_u64Image
 import LanternModels.X86_64.lantern_sr_cleanImage
+import LanternModels.X86_64.lantern_sr_layoutImage
 import LanternModels.X86_64.lantern_sr_levels_usedImage
 import LanternModels.X86_64.lantern_store_justified_checkpoint_stateImage
 import LanternModels.X86_64.lantern_store_payload_statusImage
@@ -911,6 +912,17 @@ import LanternProofs.X86_64.SidecarGloas.Witness
 import LanternProofs.X86_64.SortByEligibility
 import LanternProofs.X86_64.SortU64
 import LanternProofs.X86_64.SrClean
+import LanternProofs.X86_64.SrLayout
+import LanternProofs.X86_64.SrLayout.Equal
+import LanternProofs.X86_64.SrLayout.Leave
+import LanternProofs.X86_64.SrLayout.Level
+import LanternProofs.X86_64.SrLayout.Prepare
+import LanternProofs.X86_64.SrLayout.Program
+import LanternProofs.X86_64.SrLayout.Scalar
+import LanternProofs.X86_64.SrLayout.Stack
+import LanternProofs.X86_64.SrLayout.Start
+import LanternProofs.X86_64.SrLayout.Support
+import LanternProofs.X86_64.SrLayout.Tail
 import LanternProofs.X86_64.SszCall
 import LanternProofs.X86_64.StoreJustifiedCheckpointState
 import LanternProofs.X86_64.StoreJustifiedCheckpointState.Leave
@@ -1641,6 +1653,7 @@ import LanternProofs.X86_64.lantern_sig_find_indexed.Equal
 import LanternProofs.X86_64.lantern_sort_by_eligibility.Equal
 import LanternProofs.X86_64.lantern_sort_u64.Equal
 import LanternProofs.X86_64.lantern_sr_clean.Equal
+import LanternProofs.X86_64.lantern_sr_layout.Equal
 import LanternProofs.X86_64.lantern_sr_levels_used.Equal
 import LanternProofs.X86_64.lantern_store_justified_checkpoint_state.Equal
 import LanternProofs.X86_64.lantern_store_payload_status.Equal

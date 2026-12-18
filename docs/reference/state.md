@@ -210,6 +210,10 @@ lantern_state_cache_size(validators, size) -> status
 | `validators` | input | u64 |
 | `size` | output | u64 |
 
+### Caller must
+
+- Supply a validator count at most ETHLIB's `VALIDATOR_REGISTRY_LIMIT` and disjoint 8-byte-aligned buffers.
+
 ### Returns
 
 - `LANTERN_OK`, always.
@@ -250,6 +254,10 @@ lantern_state_cache_init(validators, cache) -> status
 | `validators` | input | u64 |
 | `cache` | output | `StateCache`, its `size` set by the caller |
 
+### Caller must
+
+- Supply a validator count at most ETHLIB's `VALIDATOR_REGISTRY_LIMIT` and disjoint 8-byte-aligned buffers.
+
 ### Returns
 
 - `LANTERN_OK`: `cache` is empty.
@@ -265,7 +273,7 @@ lantern_state_cache_init(validators, cache) -> status
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 
@@ -465,41 +473,59 @@ lantern_sr_hash(left, right, out)
 
 ## Function `lantern_sr_layout`
 
-Lays out the trees of a StateCache for a number of validators.
+Computes the [StateCache](#type-statecache) footprint and optionally initializes its tree storage.
 
 ### Signature
 
 ```
-lantern_sr_layout(validators, cache) -> bytes
+lantern_sr_layout(validators, table, size, trees) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `validators` | input | u64 in a register |
-| `cache` | output | [`StateCache`](#type-statecache), or 0 |
+| `validators` | input | u64 validator count |
+| `table` | input | the constant tree descriptors for the fork and preset |
+| `size` | output | u64 footprint including the 24-byte StateCache prefix |
+| `trees` | output | raw tree storage beginning at StateCache offset 24, or null for sizing |
+
+### Returns
+
+- `LANTERN_OK` after writing the footprint.
+
+### Caller must
+
+- Supply aligned pointers and a validator count at most ETHLIB's `VALIDATOR_REGISTRY_LIMIT`.
+- Supply the linked table for the requested fork and preset. It begins with the fixed header size in bytes and two reserved zero words. Each six-word row holds the rounding bias, right shift, fixed capacity (zero for a validator-dependent capacity), copy width, preceding spine leaves and maximum capacity at this level. The table has one row per [tree](#type-statecache).
+- For initialization, first check the allocation against the sizing result. Pass the disjoint raw region of the computed length minus 24. The helper receives no size header for this region.
 
 ### Function does
 
-- Returns the bytes of the cache.
-- When `cache` is not 0, writes the layout of each tree into it.
+- Compute the capacities and offsets in the order of [state cache sizing](#function-lantern_state_cache_size). A zero-capacity tree has no nodes or dirty words.
+- When supplied, write the tree headers with zero counts and clear each dirty word. Leave nodes and copies untouched.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
+- Reads existing tree storage, retains an argument pointer or makes calls.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack including the return address uses 96 bytes on x86-64 and zero bytes on ARM64 and RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_sr_layout`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `validators`, `cache`.
+- Role L0. Local symbol `lantern_sr_layout`. The core ABI takes four pointers in signature order and returns status in the integer return register.
+
+### Reference
+
+The [cache layout reference](../../lean/Reference/LanternReference/SrLayout.lean) uses ETHLIB preset parameters and the validator registry limit. Lantern defines the descriptor format, offsets and dirty bit storage.
+
+### Proofs
+
+- The [shared traversal proof](../../lean/Proofs/LanternProofs/SrLayout/Run.lean) accounts for every row, the ceiling divisions at each level, the optional copies and every cleared word. The null pointer case writes only the footprint.
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_sr_layout/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_sr_layout/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_sr_layout/Statement.lean) cover the return status, memory changes, ABI, access and control traces and resource bounds. They assume valid mappings and public inputs. The x86-64 and ARM64 models omit the x87 control word and FPCR respectively. RISC-V uses scalar Sail RAM.
+- The [linked checker](../../tests/runner/check_sr_layout_linked.py) checks the descriptor table, the helper and calls from both size and initialization routines. [Vectors](../../tests/runner/sr_layout.c) exercise sizing and initialization with guarded buffers.
 
 ## Function `lantern_sr_tree`
 

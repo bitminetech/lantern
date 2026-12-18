@@ -360,6 +360,7 @@ import LanternModels.ARM64.lantern_sig_find_indexedImage
 import LanternModels.ARM64.lantern_sort_by_eligibilityImage
 import LanternModels.ARM64.lantern_sort_u64Image
 import LanternModels.ARM64.lantern_sr_cleanImage
+import LanternModels.ARM64.lantern_sr_layoutImage
 import LanternModels.ARM64.lantern_sr_levels_usedImage
 import LanternModels.ARM64.lantern_store_justified_checkpoint_stateImage
 import LanternModels.ARM64.lantern_store_payload_statusImage
@@ -836,6 +837,17 @@ import LanternProofs.ARM64.SidecarGloas.Witness
 import LanternProofs.ARM64.SortByEligibility
 import LanternProofs.ARM64.SortU64
 import LanternProofs.ARM64.SrClean
+import LanternProofs.ARM64.SrLayout
+import LanternProofs.ARM64.SrLayout.Equal
+import LanternProofs.ARM64.SrLayout.Facts
+import LanternProofs.ARM64.SrLayout.Header
+import LanternProofs.ARM64.SrLayout.Level
+import LanternProofs.ARM64.SrLayout.Position
+import LanternProofs.ARM64.SrLayout.Prepare
+import LanternProofs.ARM64.SrLayout.Program
+import LanternProofs.ARM64.SrLayout.Start
+import LanternProofs.ARM64.SrLayout.Steps
+import LanternProofs.ARM64.SrLayout.Tail
 import LanternProofs.ARM64.SszCall
 import LanternProofs.ARM64.StoreJustifiedCheckpointState
 import LanternProofs.ARM64.UpgradeBuilderCount
@@ -1561,6 +1573,7 @@ import LanternProofs.ARM64.lantern_sig_find_indexed.Equal
 import LanternProofs.ARM64.lantern_sort_by_eligibility.Equal
 import LanternProofs.ARM64.lantern_sort_u64.Equal
 import LanternProofs.ARM64.lantern_sr_clean.Equal
+import LanternProofs.ARM64.lantern_sr_layout.Equal
 import LanternProofs.ARM64.lantern_sr_levels_used.Equal
 import LanternProofs.ARM64.lantern_store_justified_checkpoint_state.Equal
 import LanternProofs.ARM64.lantern_store_payload_status.Equal

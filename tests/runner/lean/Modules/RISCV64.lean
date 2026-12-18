@@ -360,6 +360,7 @@ import LanternModels.RISCV64.lantern_sig_find_indexedImage
 import LanternModels.RISCV64.lantern_sort_by_eligibilityImage
 import LanternModels.RISCV64.lantern_sort_u64Image
 import LanternModels.RISCV64.lantern_sr_cleanImage
+import LanternModels.RISCV64.lantern_sr_layoutImage
 import LanternModels.RISCV64.lantern_sr_levels_usedImage
 import LanternModels.RISCV64.lantern_store_justified_checkpoint_stateImage
 import LanternModels.RISCV64.lantern_store_payload_statusImage
@@ -1176,6 +1177,18 @@ import LanternProofs.RISCV64.SortU64.Replay
 import LanternProofs.RISCV64.SrClean
 import LanternProofs.RISCV64.SrClean.Program
 import LanternProofs.RISCV64.SrClean.Replay
+import LanternProofs.RISCV64.SrLayout
+import LanternProofs.RISCV64.SrLayout.Decode0
+import LanternProofs.RISCV64.SrLayout.Decode1
+import LanternProofs.RISCV64.SrLayout.Decode2
+import LanternProofs.RISCV64.SrLayout.Equal
+import LanternProofs.RISCV64.SrLayout.Level
+import LanternProofs.RISCV64.SrLayout.Prepare
+import LanternProofs.RISCV64.SrLayout.Program
+import LanternProofs.RISCV64.SrLayout.Start
+import LanternProofs.RISCV64.SrLayout.Steps
+import LanternProofs.RISCV64.SrLayout.Store
+import LanternProofs.RISCV64.SrLayout.Tail
 import LanternProofs.RISCV64.SszCall
 import LanternProofs.RISCV64.StoreJustifiedCheckpointState
 import LanternProofs.RISCV64.StoreJustifiedCheckpointState.Program
@@ -2264,6 +2277,7 @@ import LanternProofs.RISCV64.lantern_sig_find_indexed.Replay
 import LanternProofs.RISCV64.lantern_sort_by_eligibility.Equal
 import LanternProofs.RISCV64.lantern_sort_u64.Equal
 import LanternProofs.RISCV64.lantern_sr_clean.Equal
+import LanternProofs.RISCV64.lantern_sr_layout.Equal
 import LanternProofs.RISCV64.lantern_sr_levels_used.Equal
 import LanternProofs.RISCV64.lantern_sr_levels_used.Program
 import LanternProofs.RISCV64.lantern_sr_levels_used.Replay

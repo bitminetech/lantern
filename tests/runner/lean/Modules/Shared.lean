@@ -394,6 +394,7 @@ import LanternReference.SigFindIndexed
 import LanternReference.SortByEligibility
 import LanternReference.SortU64
 import LanternReference.SrClean
+import LanternReference.SrLayout
 import LanternReference.SrLevelsUsed
 import LanternReference.StoreJustifiedCheckpointState
 import LanternReference.StorePayloadStatus
@@ -508,6 +509,15 @@ import LanternProofs.SigFindIndexed
 import LanternProofs.SmokeCheck
 import LanternProofs.SortByEligibility
 import LanternProofs.SortU64
+import LanternProofs.SrLayout
+import LanternProofs.SrLayout.Access
+import LanternProofs.SrLayout.Backend
+import LanternProofs.SrLayout.Bounds
+import LanternProofs.SrLayout.Path
+import LanternProofs.SrLayout.Progress
+import LanternProofs.SrLayout.Run
+import LanternProofs.SrLayout.Safety
+import LanternProofs.SrLayout.Writes
 import LanternProofs.StoreJustifiedCheckpointState
 import LanternProofs.StorePayloadStatus
 import LanternProofs.StoreSize.Arithmetic

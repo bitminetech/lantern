@@ -79,18 +79,32 @@ SSZ_DEPTH SR_D_PTC, (MIN_SEED_LOOKAHEAD + 2) * SLOTS_PER_EPOCH
     RODATA
     .p2align 3
 /*
- * Each tree of the StateCache table: the divisor of the validators (0: a constant), the constant,
- * the copy bytes, and 0, or k + 1 for level k of a spine.
+ * Parallel to the CacheTree headers, with the same offsets and stride.
+ * Each row holds divisor minus one, shift, fixed capacity (or zero),
+ * copy width, earlier spine leaves and the limit of this level.
  */
 .set SC_COUNT, 0
+.macro SC_ROW div, const, copy, prior, limit
+    .if \div == 0
+    .quad 0, 0
+    .elseif \div == 1
+    .quad 0, 0
+    .elseif \div == 4
+    .quad 3, 2
+    .elseif \div == 32
+    .quad 31, 5
+    .else
+    .error "unsupported StateCache divisor"
+    .endif
+    .quad \const, \copy, \prior, \limit
+.endm
 .macro SC_TREE div, const, copy
-    .quad \div, \const, \copy, 0
+    SC_ROW \div, \const, \copy, 0, (1 << 40)
     .set SC_COUNT, SC_COUNT + 1
 .endm
-/* The SR_SPINE_LEVELS trees of a progressive list: level k takes leaves (4^k - 1) / 3 to (4^(k + 1) - 1) / 3. */
 .macro SC_SPINE div, const, copy
-    .irp k, 1,2,3,4,5,6,7,8,9,10,11,12,13,14
-    .quad \div, \const, \copy, \k
+    .irp k, 0,1,2,3,4,5,6,7,8,9,10,11,12,13
+    SC_ROW \div, \const, \copy, (((1 << (2 * \k)) - 1) / 3), (1 << (2 * \k))
     .endr
     .set SC_COUNT, SC_COUNT + SR_SPINE_LEVELS
 .endm
@@ -98,6 +112,7 @@ SSZ_DEPTH SR_D_PTC, (MIN_SEED_LOOKAHEAD + 2) * SLOTS_PER_EPOCH
 .error "SC_SPINE: its levels are not SR_SPINE_LEVELS"
 .endif
 state_cache_trees:
+    .quad STATE_CACHE_FIXED, 0, 0
 .if FORK <= FORK_FULU
     SC_TREE 1, 0, STATE_CACHE_COPY_Validator
     SC_TREE 4, 0, 0
@@ -302,119 +317,110 @@ state_root_fields:
 
     .text
 
-/*
- * Lays out the trees of the StateCache table for a0 validators, into cache a1 when it is not
- * 0; a0 = the bytes of the cache. A leaf. t0 the table, t1 the offset of the next tree's bytes,
- * t2 the tree, t3 its capacity, t4 its copy bytes, t5 its header.
+/* Four pointers: validator count, descriptors, size word, optional tree storage.
+ * The cache prefix is not part of the tree output. Offsets include its 24 bytes.
  */
 LOCAL_FUNCTION lantern_sr_layout
     UNWIND_END_PROLOGUE
-    ADDRESS t0, state_cache_trees
-    li      t1, STATE_CACHE_FIXED
-    li      t2, 0
-1:  ld      a4, 0(t0)                       # divisor, constant, copy bytes
-    ld      t3, 8(t0)
-    ld      t4, 16(t0)
-    beqz    a4, 2f
-    add     t3, a0, a4
-    addi    t3, t3, -1
-    divu    t3, t3, a4                      # capacity: ceil(validators / divisor)
-2:  ld      a5, 24(t0)                      # level k of a spine: k + 1, or 0
-    beqz    a5, 21f
-    addi    a5, a5, -1
-    slli    a5, a5, 1
-    li      t6, 1
-    sll     t6, t6, a5                      # its 4^k leaves
-    addi    a2, t6, -1
-    li      a3, 3
-    divu    a2, a2, a3                      # the (4^k - 1) / 3 leaves of the levels before it
-    sub     a3, t3, a2
-    bgtu    t3, a2, 22f
-    li      a3, 0
-22: mv      t3, a3                          # the capacity: the leaves after those, at most 4^k
-    bltu    t3, t6, 21f
-    mv      t3, t6
-21: li      a5, CacheTree__mem
-    mul     t5, t2, a5
-    add     t5, t5, a1
-    addi    t5, t5, StateCache_trees
-    beqz    a1, 3f
-    sd      t3, CacheTree_capacity(t5)
-    sd      zero, CacheTree_count(t5)
-    sd      t1, CacheTree_nodes(t5)
-    sd      t4, CacheTree_copy(t5)
-3:  mv      t6, t3                          # nodes and dirty words of each level
-    li      a2, 0
-    li      a3, 0
-4:  add     a2, a2, t6
-    addi    a4, t6, 63
-    srli    a4, a4, 6
-    add     a3, a3, a4
-    li      a5, 1
-    bleu    t6, a5, 5f
-    addi    t6, t6, 1
-    srli    t6, t6, 1
-    j       4b
-5:  slli    a2, a2, 5
-    add     t1, t1, a2
-    beqz    a1, 7f
-    sd      t1, CacheTree_dirty(t5)
-    add     a4, a1, t1                      # every dirty bit 0
-    mv      a5, a3
-6:  beqz    a5, 7f
-    sd      zero, 0(a4)
-    addi    a4, a4, 8
-    addi    a5, a5, -1
-    j       6b
-7:  slli    a3, a3, 3
-    add     t1, t1, a3
+    .option push
+    .option norvc
+    ld      a0, 0(a0)
+    ld      t0, 0(a1)
+    add     t1, a1, t0
+    addi    a1, a1, 24
+    addi    t2, a3, -24
+1:  ld      t3, 16(a1)
+    bnez    t3, 2f
+    ld      t4, 0(a1)
+    add     t3, a0, t4
+    ld      t4, 8(a1)
+    srl     t3, t3, t4
+2:  ld      t4, 32(a1)
+    bgeu    t3, t4, 20f
+    li      t3, 0
+    j       21f
+20: sub     t3, t3, t4
+21: ld      t4, 40(a1)
+    bltu    t3, t4, 22f
+    mv      t3, t4
+22: ld      t4, 24(a1)
+    mv      t5, t3
+    li      t6, 0
     li      a4, 0
-    beqz    t4, 8f
-    mv      a4, t1
-    mul     a5, t3, t4
-    add     t1, t1, a5
-8:  beqz    a1, 9f
-    sd      a4, CacheTree_copies(t5)
-9:  addi    t0, t0, 32
-    addi    t2, t2, 1
-    li      a5, STATE_CACHE_TREES
-    bltu    t2, a5, 1b
-    mv      a0, t1
+3:  add     t6, t6, t5
+    addi    a5, t5, 63
+    srli    a5, a5, 6
+    add     a4, a4, a5
+    li      a5, 1
+    bgeu    a5, t5, 4f
+    addi    t5, t5, 1
+    srli    t5, t5, 1
+    j       3b
+4:  mv      t5, t0
+    slli    t6, t6, 5
+    add     t6, t0, t6
+    slli    a5, a4, 3
+    add     t0, t6, a5
+    li      a5, 0
+    beqz    t4, 5f
+    mv      a5, t0
+    mul     a6, t3, t4
+    add     t0, t0, a6
+5:  beqz    a3, 8f
+    sd      t3, 0(a3)
+    sd      zero, 8(a3)
+    sd      t5, 16(a3)
+    sd      t6, 24(a3)
+    sd      a5, 32(a3)
+    sd      t4, 40(a3)
+    addi    a3, a3, 48
+    add     a5, t2, t6
+6:  beqz    a4, 8f
+    sd      zero, 0(a5)
+    addi    a5, a5, 8
+    addi    a4, a4, -1
+    j       6b
+8:  addi    a1, a1, 48
+    bne     a1, t1, 1b
+    sd      t0, 0(a2)
+    li      a0, LANTERN_OK
     ret
+    .option pop
 END_FUNCTION lantern_sr_layout
 
-/* Locals: sp+0 size. */
 SPEC_FUNCTION state_cache_size
     FRAME 16
-    sd      a1, 0(sp)
-    ld      a0, 0(a0)
-    li      a1, 0
+    mv      a2, a1
+    ADDRESS a1, state_cache_trees
+    li      a3, 0
     call    lantern_sr_layout
-    ld      a1, 0(sp)
-    sd      a0, 0(a1)
-    li      a0, LANTERN_OK
     UNFRAME 16
 SPEC_END state_cache_size
 
-/* Locals: sp+0 cache, sp+8 validators. */
+/* Locals: sp+0 validator pointer, sp+8 cache, sp+16 size. */
 SPEC_FUNCTION state_cache_init
-    FRAME 16
-    ld      a0, 0(a0)
-    sd      a1, 0(sp)
-    sd      a0, 8(sp)
-    li      a1, 0
+    FRAME 32
+    sd      a0, 0(sp)
+    sd      a1, 8(sp)
+    ADDRESS a1, state_cache_trees
+    addi    a2, sp, 16
+    li      a3, 0
     call    lantern_sr_layout
-    ld      a1, 0(sp)
+    ld      a0, 0(sp)
+    ld      a1, 8(sp)
     ld      t0, StateCache_size(a1)
-    bltu    t0, a0, 9f
-    ld      a0, 8(sp)
-    sd      a0, StateCache_validators(a1)
+    ld      t1, 16(sp)
+    bltu    t0, t1, 9f
+    ld      t0, 0(a0)
+    sd      t0, StateCache_validators(a1)
     sd      zero, StateCache_pool(a1)
+    addi    a3, a1, StateCache_trees
+    ADDRESS a1, state_cache_trees
+    addi    a2, sp, 16
     call    lantern_sr_layout
-    li      a0, LANTERN_OK
-    UNFRAME 16
+    UNFRAME 32
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    UNFRAME 16
+    UNFRAME 32
 SPEC_END state_cache_init
 
 .if FORK > FORK_PHASE0

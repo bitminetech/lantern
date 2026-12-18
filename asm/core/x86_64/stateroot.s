@@ -79,18 +79,32 @@ SSZ_DEPTH SR_D_PTC, (MIN_SEED_LOOKAHEAD + 2) * SLOTS_PER_EPOCH
     RODATA
     .p2align 3
 /*
- * Each tree of the StateCache table: the divisor of the validators (0: a constant), the constant,
- * the copy bytes, and 0, or k + 1 for level k of a spine.
+ * Parallel to the CacheTree headers, with the same offsets and stride.
+ * Each row holds divisor minus one, shift, fixed capacity (or zero),
+ * copy width, earlier spine leaves and the limit of this level.
  */
 .set SC_COUNT, 0
+.macro SC_ROW div, const, copy, prior, limit
+    .if \div == 0
+    .quad 0, 0
+    .elseif \div == 1
+    .quad 0, 0
+    .elseif \div == 4
+    .quad 3, 2
+    .elseif \div == 32
+    .quad 31, 5
+    .else
+    .error "unsupported StateCache divisor"
+    .endif
+    .quad \const, \copy, \prior, \limit
+.endm
 .macro SC_TREE div, const, copy
-    .quad \div, \const, \copy, 0
+    SC_ROW \div, \const, \copy, 0, (1 << 40)
     .set SC_COUNT, SC_COUNT + 1
 .endm
-/* The SR_SPINE_LEVELS trees of a progressive list: level k takes leaves (4^k - 1) / 3 to (4^(k + 1) - 1) / 3. */
 .macro SC_SPINE div, const, copy
-    .irp k, 1,2,3,4,5,6,7,8,9,10,11,12,13,14
-    .quad \div, \const, \copy, \k
+    .irp k, 0,1,2,3,4,5,6,7,8,9,10,11,12,13
+    SC_ROW \div, \const, \copy, (((1 << (2 * \k)) - 1) / 3), (1 << (2 * \k))
     .endr
     .set SC_COUNT, SC_COUNT + SR_SPINE_LEVELS
 .endm
@@ -98,6 +112,7 @@ SSZ_DEPTH SR_D_PTC, (MIN_SEED_LOOKAHEAD + 2) * SLOTS_PER_EPOCH
 .error "SC_SPINE: its levels are not SR_SPINE_LEVELS"
 .endif
 state_cache_trees:
+    .quad STATE_CACHE_FIXED, 0, 0
 .if FORK <= FORK_FULU
     SC_TREE 1, 0, STATE_CACHE_COPY_Validator
     SC_TREE 4, 0, 0
@@ -302,125 +317,113 @@ state_root_fields:
 
     .text
 
-/*
- * Lays out the trees of the StateCache table for rdi validators, into cache rsi when it is
- * not 0; rax = the bytes of the cache. rbx validators, rbp cache, r12 the table, r13 the offset of
- * the next tree's bytes, r14 the tree, r15 its header, S7 its capacity, S8 its copy bytes.
+/* Four pointers: validator count, descriptors, size word, optional tree storage.
+ * The cache prefix is not part of the tree output. Offsets include its 24 bytes.
  */
 LOCAL_FUNCTION lantern_sr_layout
-    ENTER 16
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    ADDRESS %r12, state_cache_trees
-    mov     $STATE_CACHE_FIXED, %r13d
-    xor     %r14d, %r14d
-1:  mov     8(%r12), %rax                   # the constant, or ceil(validators / divisor)
-    mov     (%r12), %rcx
-    test    %rcx, %rcx
-    jz      2f
-    lea     -1(%rbx,%rcx), %rax
-    xor     %edx, %edx
-    div     %rcx
-2:  mov     24(%r12), %rcx                  # level k of a spine: k + 1, or 0
-    test    %rcx, %rcx
-    jz      21f
-    dec     %rcx
-    add     %rcx, %rcx
-    mov     $1, %edx
-    shl     %cl, %rdx                       # its 4^k leaves
-    lea     -1(%rdx), %rcx
-    movabs  $0x5555555555555555, %r8
-    and     %r8, %rcx                       # the (4^k - 1) / 3 leaves of the levels before it: k pairs of bits 01
-    xor     %r8d, %r8d
-    sub     %rcx, %rax
-    cmovbe  %r8, %rax                       # the capacity: the leaves after those, at most 4^k
-    cmp     %rdx, %rax
-    cmova   %rdx, %rax
-21: mov     %rax, S7(%rsp)
-    mov     16(%r12), %rax
-    mov     %rax, S8(%rsp)
-    imul    $CacheTree__mem, %r14, %r15
-    lea     StateCache_trees(%rbp,%r15), %r15
-    test    %rbp, %rbp
-    jz      3f
-    mov     S7(%rsp), %rax
-    mov     %rax, CacheTree_capacity(%r15)
-    movq    $0, CacheTree_count(%r15)
-    mov     %r13, CacheTree_nodes(%r15)
-    mov     S8(%rsp), %rax
-    mov     %rax, CacheTree_copy(%r15)
-3:  mov     S7(%rsp), %rcx                  # nodes and dirty words of each level
+    ENTER 0
+    mov     (%rdi), %rbx
+    mov     %rcx, %rbp
+    mov     %rdx, %r15
+    mov     (%rsi), %r13
+    lea     (%rsi,%r13), %r14
+    lea     24(%rsi), %r12
+    lea     -24(%rcx), %r9
+1:  mov     16(%r12), %rdi
+    test    %rdi, %rdi
+    jnz     2f
+    mov     (%r12), %rdi
+    add     %rbx, %rdi
+    mov     8(%r12), %rcx
+    shr     %cl, %rdi
+2:  mov     32(%r12), %rcx
+    xor     %eax, %eax
+    sub     %rcx, %rdi
+    cmovb   %rax, %rdi
+    mov     40(%r12), %rcx
+    cmp     %rcx, %rdi
+    cmova   %rcx, %rdi
+    mov     24(%r12), %rsi
+    mov     %rdi, %rcx
     xor     %edx, %edx
     xor     %r8d, %r8d
-4:  add     %rcx, %rdx
+3:  add     %rcx, %rdx
     lea     63(%rcx), %rax
     shr     $6, %rax
     add     %rax, %r8
     cmp     $1, %rcx
-    jbe     5f
-    inc     %rcx
+    jbe     4f
+    add     $1, %rcx
     shr     $1, %rcx
-    jmp     4b
-5:  shl     $5, %rdx
-    add     %rdx, %r13
-    test    %rbp, %rbp
-    jz      7f
-    mov     %r13, CacheTree_dirty(%r15)
-    lea     (%rbp,%r13), %rdi               # every dirty bit 0
-    mov     %r8, %rcx
+    jmp     3b
+4:  mov     %r13, %rcx
+    shl     $5, %rdx
+    add     %r13, %rdx
+    lea     (%rdx,%r8,8), %r13
     xor     %eax, %eax
-    rep stosq
-7:  lea     (%r13,%r8,8), %r13
+    test    %rsi, %rsi
+    jz      5f
+    mov     %r13, %rax
+    mov     %rdi, %r10
+    imul    %rsi, %r10
+    add     %r10, %r13
+5:  test    %rbp, %rbp
+    jz      8f
+    mov     %rdi, 0(%rbp)
+    movq    $0, 8(%rbp)
+    mov     %rcx, 16(%rbp)
+    mov     %rdx, 24(%rbp)
+    mov     %rax, 32(%rbp)
+    mov     %rsi, 40(%rbp)
+    add     $48, %rbp
+    lea     (%r9,%rdx), %rax
+6:  test    %r8, %r8
+    jz      8f
+    movq    $0, (%rax)
+    add     $8, %rax
+    sub     $1, %r8
+    jmp     6b
+8:  add     $48, %r12
+    cmp     %r14, %r12
+    jne     1b
+    mov     %r13, (%r15)
     xor     %eax, %eax
-    cmpq    $0, S8(%rsp)
-    je      8f
-    mov     %r13, %rax
-    mov     S7(%rsp), %rcx
-    imul    S8(%rsp), %rcx
-    add     %rcx, %r13
-8:  test    %rbp, %rbp
-    jz      9f
-    mov     %rax, CacheTree_copies(%r15)
-9:  add     $32, %r12
-    inc     %r14
-    cmp     $STATE_CACHE_TREES, %r14
-    jb      1b
-    mov     %r13, %rax
-    LEAVE 16
+    LEAVE 0
 END_FUNCTION lantern_sr_layout
 
-/* Locals: rsp+0 size. */
 SPEC_FUNCTION state_cache_size
     FRAME 16
-    mov     %rsi, (%rsp)
-    mov     (%rdi), %rdi
-    xor     %esi, %esi
+    mov     %rsi, %rdx
+    ADDRESS %rsi, state_cache_trees
+    xor     %ecx, %ecx
     call    lantern_sr_layout
-    mov     (%rsp), %rsi
-    mov     %rax, (%rsi)
-    xor     %eax, %eax
     UNFRAME 16
 SPEC_END state_cache_size
 
-/* Locals: rsp+0 cache, rsp+8 validators. */
+/* Locals: rsp+0 validator pointer, rsp+8 cache, rsp+16 size. */
 SPEC_FUNCTION state_cache_init
-    FRAME 16
-    mov     (%rdi), %rdi
-    mov     %rsi, (%rsp)
-    mov     %rdi, 8(%rsp)
-    xor     %esi, %esi
+    FRAME 32
+    mov     %rdi, (%rsp)
+    mov     %rsi, 8(%rsp)
+    ADDRESS %rsi, state_cache_trees
+    lea     16(%rsp), %rdx
+    xor     %ecx, %ecx
     call    lantern_sr_layout
-    mov     (%rsp), %rsi
+    mov     (%rsp), %rdi
+    mov     8(%rsp), %rsi
+    mov     16(%rsp), %rax
     cmp     %rax, StateCache_size(%rsi)
     jb      9f
-    mov     8(%rsp), %rdi
-    mov     %rdi, StateCache_validators(%rsi)
+    mov     (%rdi), %rax
+    mov     %rax, StateCache_validators(%rsi)
     movq    $0, StateCache_pool(%rsi)
+    lea     StateCache_trees(%rsi), %rcx
+    ADDRESS %rsi, state_cache_trees
+    lea     16(%rsp), %rdx
     call    lantern_sr_layout
-    xor     %eax, %eax
-    UNFRAME 16
+    UNFRAME 32
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    UNFRAME 16
+    UNFRAME 32
 SPEC_END state_cache_init
 
 .if FORK > FORK_PHASE0
