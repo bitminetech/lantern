@@ -3934,65 +3934,49 @@ LOCAL_FUNCTION lantern_app_step
 END_FUNCTION lantern_app_step
 
 
-/*
- * a0 = the bytes of the lantern_base64url text at a0 of a1 bytes (RFC 4648 section 5, with or without
- * padding), written at a2, at most a3; or 2^64 - 1 for a byte of no digit or too many bytes. Uses t0-t5.
- */
+/* Classify four public boot-record characters through the ETHLIB sextet
+ * table. Bits 42, 36, 30 and 24 flag non-alphabet characters. */
 LOCAL_FUNCTION lantern_app_base64url
     UNWIND_END_PROLOGUE
-    li      t0, 0                           # the bits
-    li      t1, 0                           # their count
-    li      t2, 0                           # the bytes out
-1:  beqz    a1, 8f
-    lbu     t3, 0(a0)
-    addi    a0, a0, 1
-    addi    a1, a1, -1
-    li      t4, 0x3d                        # = ends the digits
-    beq     t3, t4, 8f
-    addi    t4, t3, -0x41                   # A to Z: 0 to 25
-    li      t5, 26
-    bltu    t4, t5, 2f
-    addi    t4, t3, -0x61                   # a to z: 26 to 51
-    bgeu    t4, t5, 11f
-    addi    t4, t4, 26
-    j       2f
-11: addi    t4, t3, -0x30                   # 0 to 9: 52 to 61
-    li      t5, 10
-    bgeu    t4, t5, 12f
-    addi    t4, t4, 52
-    j       2f
-12: li      t4, 62
-    li      t5, 0x2d                        # -
-    beq     t3, t5, 2f
-    li      t4, 63
-    li      t5, 0x5f                        # _
-    bne     t3, t5, 9f
-2:  slli    t0, t0, 6
-    or      t0, t0, t4
-    addi    t1, t1, 6
-    li      t5, 8
-    bltu    t1, t5, 1b
-    addi    t1, t1, -8
-    bgeu    t2, a3, 9f
-    srl     t4, t0, t1
-    add     t5, a2, t2
-    sb      t4, 0(t5)
-    addi    t2, t2, 1
-    li      t5, 1                           # only the bits not yet out stay
-    sll     t5, t5, t1
-    addi    t5, t5, -1
-    and     t0, t0, t5
-    j       1b
-8:  mv      a0, t2
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    srli    t1, t0, 24
+    andi    t1, t1, 255
+    slli    t1, t1, 3
+    add     t1, a1, t1
+    ld      t2, 0(t1)
+    srli    t1, t0, 16
+    andi    t1, t1, 255
+    slli    t1, t1, 3
+    add     t1, a1, t1
+    ld      t1, 0(t1)
+    slli    t1, t1, 6
+    or      t2, t2, t1
+    srli    t1, t0, 8
+    andi    t1, t1, 255
+    slli    t1, t1, 3
+    add     t1, a1, t1
+    ld      t1, 0(t1)
+    slli    t1, t1, 12
+    or      t2, t2, t1
+    mv      t1, t0
+    andi    t1, t1, 255
+    slli    t1, t1, 3
+    add     t1, a1, t1
+    ld      t1, 0(t1)
+    slli    t1, t1, 18
+    or      t2, t2, t1
+    sd      t2, 0(a2)
+    li      a0, 0
     ret
-9:  li      a0, -1
-    ret
+    .option pop
 END_FUNCTION lantern_app_base64url
 
 /*
  * A NODE_EV_ENR event of each record of --boot-nodes, with commas between them; a line on
  * the standard error for one that is not "enr:" and lantern_base64url. s2 the next byte, s3 the end, s4
- * the record's start, s5 the record's number, s6 the event at APP_RECORD. Locals: L the record's length.
+ * the record's start, s5 the record's number, s6 the event at APP_RECORD. Locals at L: length, then cursor, remaining, written, group, result and count (length reused).
  */
 LOCAL_FUNCTION lantern_app_boot_nodes
     ENTER 48
@@ -4028,14 +4012,61 @@ LOCAL_FUNCTION lantern_app_boot_nodes
     call    lantern_app_name_is
     ld      a0, (L + 32)(sp)
     beqz    a0, 7f
-    addi    a0, s4, 4                       # its bytes, after the event and ByteList headers
+    addi    a0, s4, 4
     ld      a1, L(sp)
     addi    a1, a1, -4
-    addi    a2, s6, 48
-    li      a3, APP_RECORD_MAX
+    sd      a0, L(sp)
+    sd      a1, (L + 8)(sp)
+    sd      zero, (L + 16)(sp)
+961: ld      a0, L(sp)
+    ld      a1, (L + 8)(sp)
+    li      t0, 0x41414141
+    sd      t0, (L + 24)(sp)
+    addi    t1, sp, (L + 24)
+    li      t2, 0
+962: beqz    a1, 963f
+    lbu     t3, 0(a0)
+    addi    a0, a0, 1
+    addi    a1, a1, -1
+    li      t4, 0x3d
+    beq     t3, t4, 963f
+    add     t4, t1, t2
+    sb      t3, 0(t4)
+    addi    t2, t2, 1
+    li      t4, 4
+    bltu    t2, t4, 962b
+963: beqz    t2, 965f
+    sd      a0, L(sp)
+    sd      a1, (L + 8)(sp)
+    sd      t2, (L + 40)(sp)
+    mv      a0, t1
+    ADDRESS a1, app_base64url_decode
+    addi    a2, sp, (L + 32)
     call    lantern_app_base64url
-    li      t0, -1
-    beq     a0, t0, 7f
+    bnez    a0, 7f
+    ld      t0, (L + 32)(sp)
+    srli    t1, t0, 24
+    bnez    t1, 7f
+    ld      t2, (L + 40)(sp)
+    ld      t3, (L + 16)(sp)
+    addi    t4, t2, -1
+    add     t5, t3, t4
+    li      t6, APP_RECORD_MAX
+    bgtu    t5, t6, 7f
+    sd      t5, (L + 16)(sp)
+    add     t3, s6, t3
+    beqz    t4, 965f
+    srli    t1, t0, 16
+    sb      t1, 48(t3)
+    li      t6, 1
+    beq     t4, t6, 965f
+    srli    t1, t0, 8
+    sb      t1, 49(t3)
+    li      t6, 2
+    beq     t4, t6, 965f
+    sb      t0, 50(t3)
+    j       961b
+965: ld      a0, (L + 16)(sp)
     addi    t0, a0, (48 + 7)                # the event: size, NODE_EV_ENR, 0, then the ByteList
     andi    t0, t0, -8
     sd      t0, 0(s6)

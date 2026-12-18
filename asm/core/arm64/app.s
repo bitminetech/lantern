@@ -3763,62 +3763,46 @@ LOCAL_FUNCTION lantern_app_step
 END_FUNCTION lantern_app_step
 
 
-/*
- * x0 = the bytes of the lantern_base64url text at x0 of x1 bytes (RFC 4648 section 5, with or without
- * padding), written at x2, at most x3; or 2^64 - 1 for a byte of no digit or too many bytes. Uses x9-x15.
- */
+/* Classify four public boot-record characters through the ETHLIB sextet
+ * table. Bits 42, 36, 30 and 24 flag non-alphabet characters. */
 LOCAL_FUNCTION lantern_app_base64url
     UNWIND_END_PROLOGUE
-    mov     x9, #0                          /* the bits */
-    mov     x10, #0                         /* their count */
-    mov     x11, #0                         /* the bytes out */
-1:  cbz     x1, 8f
-    ldrb    w12, [x0], #1
-    sub     x1, x1, #1
-    cmp     w12, #0x3d                      /* = ends the digits */
-    b.eq    8f
-    sub     w13, w12, #0x41                 /* A to Z: 0 to 25 */
-    cmp     w13, #26
-    b.lo    2f
-    sub     w13, w12, #0x61                 /* a to z: 26 to 51 */
-    cmp     w13, #26
-    add     w13, w13, #26
-    b.lo    2f
-    sub     w13, w12, #0x30                 /* 0 to 9: 52 to 61 */
-    cmp     w13, #10
-    add     w13, w13, #52
-    b.lo    2f
-    mov     w13, #62
-    cmp     w12, #0x2d                      /* - */
-    b.eq    2f
-    mov     w13, #63
-    cmp     w12, #0x5f                      /* _ */
-    b.ne    9f
-2:  orr     x9, x13, x9, lsl #6
-    add     x10, x10, #6
-    cmp     x10, #8
-    b.lo    1b
-    sub     x10, x10, #8
-    cmp     x11, x3
-    b.hs    9f
-    lsr     x14, x9, x10
-    strb    w14, [x2, x11]
-    add     x11, x11, #1
-    mov     x15, #1                         /* only the bits not yet out stay */
-    lsl     x15, x15, x10
-    sub     x15, x15, #1
-    and     x9, x9, x15
-    b       1b
-8:  mov     x0, x11
-    ret
-9:  mov     x0, #-1
+    ldr     x9, [x0]
+    lsr     x11, x9, #24
+    and     x11, x11, #255
+    lsl     x11, x11, #3
+    add     x11, x1, x11
+    ldr     x10, [x11]
+    lsr     x11, x9, #16
+    and     x11, x11, #255
+    lsl     x11, x11, #3
+    add     x11, x1, x11
+    ldr     x11, [x11]
+    lsl     x11, x11, #6
+    orr     x10, x10, x11
+    lsr     x11, x9, #8
+    and     x11, x11, #255
+    lsl     x11, x11, #3
+    add     x11, x1, x11
+    ldr     x11, [x11]
+    lsl     x11, x11, #12
+    orr     x10, x10, x11
+    mov     x11, x9
+    and     x11, x11, #255
+    lsl     x11, x11, #3
+    add     x11, x1, x11
+    ldr     x11, [x11]
+    lsl     x11, x11, #18
+    orr     x10, x10, x11
+    str     x10, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_app_base64url
 
 /*
  * A NODE_EV_ENR event of each record of --boot-nodes, with commas between them; a line on
  * the standard error for one that is not "enr:" and lantern_base64url. x20 the next byte, x21 the end, x22
- * the record's start, x23 the record's number, x24 the event at APP_RECORD. Locals: L the record's length.
+ * the record's start, x23 the record's number, x24 the event at APP_RECORD. Locals at L: length, then cursor, remaining, written, group, result and count (length reused).
  */
 LOCAL_FUNCTION lantern_app_boot_nodes
     ENTER 48
@@ -3855,14 +3839,58 @@ LOCAL_FUNCTION lantern_app_boot_nodes
     bl      lantern_app_name_is
     ldr     x0, [sp, #(L + 32)]
     cbz     x0, 7f
-    add     x0, x22, #4                     /* its bytes, after the event and ByteList headers */
+    add     x0, x22, #4
     ldr     x1, [sp, #L]
     sub     x1, x1, #4
-    add     x2, x24, #48
-    mov     x3, #APP_RECORD_MAX
+    stp     x0, x1, [sp, #L]
+    str     xzr, [sp, #(L + 16)]
+961: ldp     x0, x1, [sp, #L]
+    mov     w9, #0x4141
+    movk    w9, #0x4141, lsl #16
+    str     x9, [sp, #(L + 24)]
+    add     x10, sp, #(L + 24)
+    mov     x11, #0
+962: cbz     x1, 963f
+    ldrb    w12, [x0], #1
+    sub     x1, x1, #1
+    cmp     w12, #0x3d
+    b.eq    963f
+    strb    w12, [x10, x11]
+    add     x11, x11, #1
+    cmp     x11, #4
+    b.lo    962b
+963: cbz     x11, 965f
+    stp     x0, x1, [sp, #L]
+    str     x11, [sp, #(L + 40)]
+    mov     x0, x10
+    ADDRESS x1, app_base64url_decode
+    add     x2, sp, #(L + 32)
     bl      lantern_app_base64url
-    cmn     x0, #1
-    b.eq    7f
+    cbnz    x0, 7f
+    ldr     x9, [sp, #(L + 32)]
+    lsr     x10, x9, #24
+    cbnz    x10, 7f
+    ldr     x11, [sp, #(L + 40)]
+    ldr     x12, [sp, #(L + 16)]
+    sub     x13, x11, #1
+    add     x14, x12, x13
+    cmp     x14, #APP_RECORD_MAX
+    b.hi    7f
+    str     x14, [sp, #(L + 16)]
+    add     x12, x24, x12
+    cmp     x13, #0
+    b.eq    965f
+    lsr     x10, x9, #16
+    strb    w10, [x12, #48]
+    cmp     x13, #1
+    b.eq    965f
+    lsr     x10, x9, #8
+    strb    w10, [x12, #49]
+    cmp     x13, #2
+    b.eq    965f
+    strb    w9, [x12, #50]
+    b       961b
+965: ldr     x0, [sp, #(L + 16)]
     add     x9, x0, #(48 + 7)               /* the event: size, NODE_EV_ENR, 0, then the ByteList */
     and     x9, x9, #~7
     mov     x10, #NODE_EV_ENR

@@ -3904,68 +3904,49 @@ LOCAL_FUNCTION lantern_app_step
 END_FUNCTION lantern_app_step
 
 
-/*
- * rax = the bytes of the lantern_base64url text at rdi of rsi bytes (RFC 4648 section 5, with or without
- * padding), written at rdx, at most rcx; or 2^64 - 1 for a byte of no digit or too many bytes.
- * Uses rcx, rsi, rdi, r8-r11.
- */
+/* Classify four public boot-record characters through the ETHLIB sextet
+ * table. Bits 42, 36, 30 and 24 flag non-alphabet characters. */
 LOCAL_FUNCTION lantern_app_base64url
     UNWIND_END_PROLOGUE
-    mov     %rcx, %r11                      # the room
-    xor     %r8d, %r8d                      # the bits
-    xor     %ecx, %ecx                      # their count
-    xor     %r9d, %r9d                      # the bytes out
-1:  test    %rsi, %rsi
-    jz      8f
-    movzbl  (%rdi), %eax
-    inc     %rdi
-    dec     %rsi
-    cmp     $0x3d, %eax                     # = ends the digits
-    je      8f
-    lea     -0x41(%rax), %r10d              # A to Z: 0 to 25
-    cmp     $26, %r10d
-    jb      2f
-    lea     -0x61(%rax), %r10d              # a to z: 26 to 51
-    cmp     $26, %r10d
-    lea     26(%r10), %r10d
-    jb      2f
-    lea     -0x30(%rax), %r10d              # 0 to 9: 52 to 61
-    cmp     $10, %r10d
-    lea     52(%r10), %r10d
-    jb      2f
-    mov     $62, %r10d
-    cmp     $0x2d, %eax                     # -
-    je      2f
-    mov     $63, %r10d
-    cmp     $0x5f, %eax                     # _
-    jne     9f
-2:  shl     $6, %r8
-    or      %r10, %r8
-    add     $6, %ecx
-    cmp     $8, %ecx
-    jb      1b
-    sub     $8, %ecx
-    cmp     %r11, %r9
-    jae     9f
+    mov     (%rdi), %r8
     mov     %r8, %rax
-    shr     %cl, %rax
-    mov     %al, (%rdx,%r9)
-    inc     %r9
-    mov     $1, %eax                        # only the bits not yet out stay
-    shl     %cl, %rax
-    dec     %rax
-    and     %rax, %r8
-    jmp     1b
-8:  mov     %r9, %rax
-    ret
-9:  mov     $-1, %rax
+    shr     $24, %rax
+    and     $255, %rax
+    shl     $3, %rax
+    add     %rsi, %rax
+    mov     (%rax), %rcx
+    mov     %r8, %rax
+    shr     $16, %rax
+    and     $255, %rax
+    shl     $3, %rax
+    add     %rsi, %rax
+    mov     (%rax), %rax
+    shl     $6, %rax
+    or      %rax, %rcx
+    mov     %r8, %rax
+    shr     $8, %rax
+    and     $255, %rax
+    shl     $3, %rax
+    add     %rsi, %rax
+    mov     (%rax), %rax
+    shl     $12, %rax
+    or      %rax, %rcx
+    mov     %r8, %rax
+    and     $255, %rax
+    shl     $3, %rax
+    add     %rsi, %rax
+    mov     (%rax), %rax
+    shl     $18, %rax
+    or      %rax, %rcx
+    mov     %rcx, (%rdx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_app_base64url
 
 /*
  * A NODE_EV_ENR event of each record of --boot-nodes, with commas between them; a line on
  * the standard error for one that is not "enr:" and lantern_base64url. rbp the next byte, r12 the end, r13
- * the record's start, r14 the record's number, r15 the event at APP_RECORD. Locals: L the record's length.
+ * the record's start, r14 the record's number, r15 the event at APP_RECORD. Locals at L: length, then cursor, remaining, written, group, result and count (length reused).
  */
 LOCAL_FUNCTION lantern_app_boot_nodes
     ENTER 48
@@ -4002,14 +3983,62 @@ LOCAL_FUNCTION lantern_app_boot_nodes
     mov     (L + 32)(%rsp), %rax
     test    %rax, %rax
     jz      7f
-    lea     4(%r13), %rdi                   # its bytes, after the event and ByteList headers
+    lea     4(%r13), %rdi
     mov     L(%rsp), %rsi
     sub     $4, %rsi
-    lea     48(%r15), %rdx
-    mov     $APP_RECORD_MAX, %ecx
+    mov     %rdi, L(%rsp)
+    mov     %rsi, (L + 8)(%rsp)
+    movq    $0, (L + 16)(%rsp)
+961: mov     L(%rsp), %rdi
+    mov     (L + 8)(%rsp), %rsi
+    movq    $0x41414141, (L + 24)(%rsp)
+    xor     %r8d, %r8d
+962: test    %rsi, %rsi
+    jz      963f
+    movzbl  (%rdi), %eax
+    inc     %rdi
+    dec     %rsi
+    cmp     $0x3d, %al
+    je      963f
+    mov     %al, (L + 24)(%rsp,%r8)
+    inc     %r8
+    cmp     $4, %r8
+    jb      962b
+963: test    %r8, %r8
+    jz      965f
+    mov     %rdi, L(%rsp)
+    mov     %rsi, (L + 8)(%rsp)
+    mov     %r8, (L + 40)(%rsp)
+    lea     (L + 24)(%rsp), %rdi
+    ADDRESS %rsi, app_base64url_decode
+    lea     (L + 32)(%rsp), %rdx
     call    lantern_app_base64url
-    cmp     $-1, %rax
-    je      7f
+    test    %rax, %rax
+    jnz     7f
+    mov     (L + 32)(%rsp), %rax
+    cmp     $0x1000000, %rax
+    jae     7f
+    mov     (L + 40)(%rsp), %rcx
+    dec     %rcx
+    mov     (L + 16)(%rsp), %rdx
+    lea     (%rdx,%rcx), %r8
+    cmp     $APP_RECORD_MAX, %r8
+    ja      7f
+    mov     %r8, (L + 16)(%rsp)
+    test    %rcx, %rcx
+    jz      965f
+    mov     %eax, %r9d
+    shr     $16, %r9d
+    mov     %r9b, 48(%r15,%rdx)
+    cmp     $1, %rcx
+    je      965f
+    mov     %ah, %cl
+    mov     %cl, 49(%r15,%rdx)
+    cmpq    $4, (L + 40)(%rsp)
+    jne     965f
+    mov     %al, 50(%r15,%rdx)
+    jmp     961b
+965: mov     (L + 16)(%rsp), %rax
     lea     (48 + 7)(%rax), %rcx            # the event: size, NODE_EV_ENR, 0, then the ByteList
     and     $-8, %rcx
     mov     %rcx, (%r15)

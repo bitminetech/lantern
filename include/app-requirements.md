@@ -9,3 +9,5 @@
 [Action handling](../docs/reference/app.md#function-lantern_app_actions) owns the lookup and mapping release around [BufferId table removal](../docs/reference/app.md#function-lantern_app_buf_drop).
 
 [Discovery](../docs/reference/app.md#function-lantern_app_discv5) groups the record bytes for [base64url encoding](../docs/reference/app.md#function-lantern_app_line_base64url).
+
+[Boot nodes](../docs/reference/app.md#function-lantern_app_boot_nodes) provide the grouping and byte limits for [base64url decoding](../docs/reference/app.md#function-lantern_app_base64url).

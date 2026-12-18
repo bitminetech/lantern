@@ -15,6 +15,7 @@ import LanternReference.AppApiNote
 import LanternReference.AppApiRoom
 import LanternReference.AppApiSlot
 import LanternReference.AppArgPath
+import LanternReference.AppBase64url
 import LanternReference.AppBufDrop
 import LanternReference.AppBufFind
 import LanternReference.AppBufGrow

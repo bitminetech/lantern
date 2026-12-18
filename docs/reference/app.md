@@ -22,7 +22,7 @@ The binary: options, startup and the loop.
 - [`lantern_app_api_start`](#function-lantern_app_api_start): starts the Beacon API and the node's identity texts.
 - [`lantern_app_arg_path`](#function-lantern_app_arg_path): holds the path of an argument in APP_PATH.
 - [`lantern_app_base58`](#function-lantern_app_base58): the base58btc text of bytes.
-- [`lantern_app_base64url`](#function-lantern_app_base64url): decodes a base64url text.
+- [`lantern_app_base64url`](#function-lantern_app_base64url) decodes one group of a boot record.
 - [`lantern_app_boot_nodes`](#function-lantern_app_boot_nodes): gives the node the records of --boot-nodes.
 - [`lantern_app_buf_add`](#function-lantern_app_buf_add): adds a BufferId table entry.
 - [`lantern_app_buf_drop`](#function-lantern_app_buf_drop) removes a BufferId table entry.
@@ -932,43 +932,60 @@ lantern_app_base58(bytes, n, out, work) -> length
 
 ## Function `lantern_app_base64url`
 
-Decodes a base64url text.
+Decode one four-character base64url group for a boot record.
 
 ### Signature
 
 ```
-lantern_app_base64url(text, n, out, room) -> bytes
+lantern_app_base64url(view, table, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `text` | input | `n` bytes |
-| `n` | input | u64 in a register |
-| `out` | output | the bytes |
-| `room` | input | u64 in a register: the room of `out` |
+| `view` | input | Little-endian u64 with four source bytes in memory order and four zero bytes |
+| `table` | input | 256 little-endian u64 entries indexed by the byte value |
+| `out` | output | One little-endian u64 holding the decoded group or invalid-character flags |
+
+### Returns
+
+- Returns `OK` (0) for every group, including those with invalid characters. The caller checks the output flags before using the decoded bytes.
+
+### Caller must
+
+- Lend public, 8-byte aligned regions of 8 and 2048 readable bytes and 8 exclusive writable bytes. The output must be disjoint from both inputs.
+- Supply ETHLIB's RFC 4648 section 5 sextet number for each valid character and 2^24 otherwise. The proof requires agreement for the indexed entries. The linked check verifies all 256 entries.
+- Supply ASCII A for any absent characters in the last group. Keep the original count to determine the number of output bytes.
 
 ### Function does
 
-- Decodes RFC 4648 section 5, with or without padding; returns the bytes written, or 2^64 - 1 for a byte of no digit or too many bytes.
+- Combine the four entries by shifting them left by 18, 12, 6 and 0 bits respectively and taking the bitwise OR. A valid result fits 24 bits. Invalid characters set the corresponding bits 42, 36, 30 or 24.
+- The first decoded byte occupies bits 16 through 23, the second bits 8 through 15 and the last bits 0 through 7.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
+- Reads the prior output, changes input bytes, calls another function or retains pointers.
+
+### Effects
+
+- Writes one output word.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use including return address is 8 bytes on x86-64 and zero on ARM64 and RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_app_base64url`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x15; rax, rcx, rsi, rdi, r8 to r11; a0, t0 to t5.
-- Argument order: `text`, `n`, `out`, `room`.
+- L0, local to the app object. The core ABI receives pointers in the order `view`, `table`, `out`.
+
+### Reference
+
+- [AppBase64url.ref](../../lean/Reference/LanternReference/AppBase64url.lean) uses ETHLIB's `decodeSextet`. Theorems `packed`, `full`, `pair` and `triple` relate the packed number and canonical groups to `decodeList`. The boot option parser retains its own termination and partial-group rules.
+
+### Proofs
+
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_base64url/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_base64url/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_base64url/Statement.lean).
 
 ## Function `lantern_app_boot_nodes`
 
@@ -984,6 +1001,7 @@ lantern_app_boot_nodes()
 
 - Queues a NODE_EV_ENR of each record of `--boot-nodes`, with commas between them.
 - Writes a line on the standard error for a record that is not "enr:" and base64url.
+- Decode groups of four through [lantern_app_base64url](#function-lantern_app_base64url). Stop at the first equals sign or the end. Fill a short final group with ASCII A, check status and reject invalid character flags before accepting the first n−1 bytes of a group of n characters. As before, discard leftover bits including a lone valid sextet. Reject a record exceeding 512 decoded bytes before queuing it.
 
 ### Function never
 
