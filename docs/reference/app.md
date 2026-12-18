@@ -79,7 +79,7 @@ The binary: options, startup and the loop.
 - [`lantern_app_lc_grow`](#function-lantern_app_lc_grow): moves a light client store to a new buffer with twice the capacities.
 - [`lantern_app_no_memory`](#function-lantern_app_no_memory): writes the no memory line and gives 2.
 - [`lantern_app_lc_start`](#function-lantern_app_lc_start): makes the light client store as BufferId 2.
-- [`lantern_app_line_base64url`](#function-lantern_app_line_base64url): adds base64url text to the log line.
+- [`lantern_app_line_base64url`](#function-lantern_app_line_base64url) encodes one group for the log line.
 - [`lantern_app_line_clear`](#function-lantern_app_line_clear): empties the log line.
 - [`lantern_app_line_end`](#function-lantern_app_line_end): writes the log line.
 - [`lantern_app_line_hex`](#function-lantern_app_line_hex): adds hex digits to the log line.
@@ -2362,6 +2362,7 @@ lantern_app_discv5()
 
 - Runs discv5_step when it has events or its WAKEUP is due.
 - Then does its actions: SEND as the shell's SEND_DATAGRAM, NODE_FOUND as a NODE_EV_ENR of the next node step, RECORD as a log line, WAKEUP as the next time. For a new record, update the identity texts. Complete the record with [lantern_app_identity_put](#function-lantern_app_identity_put) and pass all 984 bytes to lantern_app_event_put only on success.
+- For each record encoding, take successive groups of up to three octets and zero-fill a short final group. Call [lantern_app_line_base64url](#function-lantern_app_line_base64url), check status and append one more character than the number of source bytes through lantern_app_line_text. An empty record appends nothing.
 
 ### Function never
 
@@ -3486,40 +3487,59 @@ lantern_app_lc_start() -> status
 
 ## Function `lantern_app_line_base64url`
 
-Adds base64url text to the log line.
+Encode one group for an unpadded base64url log line.
 
 ### Signature
 
 ```
-lantern_app_line_base64url(bytes, n)
+lantern_app_line_base64url(view, table, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `bytes` | input | `n` bytes |
-| `n` | input | u64 in a register |
+| `view` | input | A little-endian u64 containing 24 bits, first octet in bits 16 to 23, second in bits 8 to 15 and third in bits 0 to 7 |
+| `table` | input | RFC 4648 section 5 alphabet, one ASCII code per little-endian u64 word |
+| `out` | output | An 8-byte word containing four ASCII bytes in order then four zeros |
+
+### Returns
+
+- Returns `OK` (0) for every group.
+
+### Caller must
+
+- Lend a readable 8-byte view and 512-byte alphabet and an exclusively writable 8-byte output disjoint from both. These regions are public and 8-byte aligned for the call.
+- Set the high 40 bits to zero. Supply the URL alphabet in sextet order. The proof needs the four indexed entries to agree with ETHLIB. The linked check binds the whole table.
+- Fill missing low octets with zero in a final short group. Use just the first two characters for one source byte or three for two.
 
 ### Function does
 
-- The base64url text of the bytes (RFC 4648 section 5, no padding) joins the log line.
+- Encode the four sextets in descending significance with ETHLIB's URL alphabet.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the prior output, changes inputs, retains pointers or calls another function.
+
+### Effects
+
+- Writes only the output word. The caller appends its used prefix to the line.
 
 ### Limits
 
-- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_app_line_base64url`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `bytes`, `n`.
+- L0, local to the app object. The core ABI takes pointers in the order `view`, `table`, `out`.
+
+### Reference
+
+- [AppLineBase64url.ref](../../lean/Reference/LanternReference/AppLineBase64url.lean) uses ETHLIB's `encodeSextet`. Theorems `full`, `pair` and `single` prove agreement with `encodeList` for every group length.
+
+### Proofs
+
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_line_base64url/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_line_base64url/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_line_base64url/Statement.lean).
 
 ## Function `lantern_app_line_clear`
 

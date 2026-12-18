@@ -5316,19 +5316,18 @@ LOCAL_FUNCTION lantern_app_builder_due
 9:  LEAVE 32
 END_FUNCTION lantern_app_builder_due
 
-/* The lantern_base64url text (RFC 4648 section 5, no padding) of the a1 bytes at a0 joins the log line. Locals: a0, a1, then 4 digits. */
-LOCAL_FUNCTION lantern_app_line_base64url
-    FRAME 48
-    sd      a0, 0(sp)
-    sd      a1, 8(sp)
-1:  ld      a0, 0(sp)
-    ld      a1, 8(sp)
-    beqz    a1, 9f
+/* Append the unpadded record. L holds the cursor, length, group, byte count and encoded word. */
+.macro APP_RECORD_GROUPS
+    sd      a0, L+0(sp)
+    sd      a1, L+8(sp)
+961:  ld      a0, L+0(sp)
+    ld      a1, L+8(sp)
+    beqz    a1, 969f
     li      t0, 0                           # up to 3 bytes: 24 bits, from the top
     li      t1, 0
-2:  li      t2, 3
-    bgeu    t1, t2, 3f
-    beqz    a1, 3f
+962:  li      t2, 3
+    bgeu    t1, t2, 963f
+    beqz    a1, 963f
     lbu     t2, 0(a0)
     addi    a0, a0, 1
     addi    a1, a1, -1
@@ -5338,31 +5337,60 @@ LOCAL_FUNCTION lantern_app_line_base64url
     sll     t2, t2, t3
     or      t0, t0, t2
     addi    t1, t1, 1
-    j       2b
-3:  sd      a0, 0(sp)
-    sd      a1, 8(sp)
-    ADDRESS t4, app_base64url_digits        # 1 byte: 2 digits; 2: 3; 3: 4
-    li      t2, 0
-4:  li      t3, 4
-    bgeu    t2, t3, 5f
-    li      t3, 6
-    mul     t3, t2, t3
-    li      a2, 18
-    sub     t3, a2, t3
-    srl     t3, t0, t3
-    andi    t3, t3, 63
-    add     t3, t4, t3
-    lbu     t3, 0(t3)
-    addi    a2, sp, 24
-    add     a2, a2, t2
-    sb      t3, 0(a2)
-    addi    t2, t2, 1
-    j       4b
-5:  addi    a0, sp, 24
-    addi    a1, t1, 1
+    j       962b
+963:  sd      a0, L+0(sp)
+    sd      a1, L+8(sp)
+    sd      t0, L+16(sp)
+    sd      t1, L+24(sp)
+    addi    a0, sp, L+16
+    ADDRESS a1, app_base64url_words
+    addi    a2, sp, L+32
+    call    lantern_app_line_base64url
+    bnez    a0, 969f
+    ld      a1, L+24(sp)
+    addi    a1, a1, 1
+    addi    a0, sp, L+32
     APP_LINE_TEXT
-    j       1b
-9:  UNFRAME 48
+    j       961b
+969:
+.endm
+
+/* Encode the four sextets of a zero-extended group into a little-endian word. */
+LOCAL_FUNCTION lantern_app_line_base64url
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    srli    t1, t0, 18
+    andi    t1, t1, 63
+    slli    t1, t1, 3
+    add     t1, a1, t1
+    ld      t2, 0(t1)
+    srli    t1, t0, 12
+    andi    t1, t1, 63
+    slli    t1, t1, 3
+    add     t1, a1, t1
+    ld      t1, 0(t1)
+    slli    t1, t1, 8
+    or      t2, t2, t1
+    srli    t1, t0, 6
+    andi    t1, t1, 63
+    slli    t1, t1, 3
+    add     t1, a1, t1
+    ld      t1, 0(t1)
+    slli    t1, t1, 16
+    or      t2, t2, t1
+    mv      t1, t0
+    andi    t1, t1, 63
+    slli    t1, t1, 3
+    add     t1, a1, t1
+    ld      t1, 0(t1)
+    slli    t1, t1, 24
+    or      t2, t2, t1
+    sd      t2, 0(a2)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_app_line_base64url
 
 /* (bytes, slice, events) -> status. Reject overflow before any write. */
@@ -5725,7 +5753,7 @@ LOCAL_FUNCTION lantern_app_discv5
     APP_LINE_TEXT
     ADDQ    a0, s2, DISCV5_ACT_RECORD_DATA
     LDQ     a1, s2, DISCV5_ACT_RECORD_LEN
-    call    lantern_app_line_base64url
+    APP_RECORD_GROUPS
     LDQ     a0, s1, APP_IDENTITY
     addi    a0, a0, (48 + ApiIdentity_enr)
     mv      a2, a0
@@ -5748,7 +5776,7 @@ LOCAL_FUNCTION lantern_app_discv5
     APP_LINE_TEXT
     ADDQ    a0, s2, DISCV5_ACT_RECORD_DATA
     LDQ     a1, s2, DISCV5_ACT_RECORD_LEN
-    call    lantern_app_line_base64url
+    APP_RECORD_GROUPS
     li      a0, APP_LOG_INFO
     call    lantern_app_line_end
     j       80f

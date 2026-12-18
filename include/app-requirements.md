@@ -7,3 +7,5 @@
 [Buffer insertion](../docs/reference/app.md#function-lantern_app_buf_add) checks the input limits for [table growth](../docs/reference/app.md#function-lantern_app_buf_grow) and owns the allocation, copy and release.
 
 [Action handling](../docs/reference/app.md#function-lantern_app_actions) owns the lookup and mapping release around [BufferId table removal](../docs/reference/app.md#function-lantern_app_buf_drop).
+
+[Discovery](../docs/reference/app.md#function-lantern_app_discv5) groups the record bytes for [base64url encoding](../docs/reference/app.md#function-lantern_app_line_base64url).

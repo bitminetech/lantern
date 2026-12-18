@@ -31,6 +31,7 @@ import LanternModels.RISCV64.lantern_app_forkImage
 import LanternModels.RISCV64.lantern_app_hex_digitImage
 import LanternModels.RISCV64.lantern_app_identity_putImage
 import LanternModels.RISCV64.lantern_app_ipv4Image
+import LanternModels.RISCV64.lantern_app_line_base64urlImage
 import LanternModels.RISCV64.lantern_app_line_clearImage
 import LanternModels.RISCV64.lantern_app_line_hexImage
 import LanternModels.RISCV64.lantern_app_line_ip4Image
@@ -1288,6 +1289,9 @@ import LanternProofs.RISCV64.lantern_app_identity_put.Equal
 import LanternProofs.RISCV64.lantern_app_identity_put.Program
 import LanternProofs.RISCV64.lantern_app_identity_put.Replay
 import LanternProofs.RISCV64.lantern_app_ipv4.Equal
+import LanternProofs.RISCV64.lantern_app_line_base64url.Equal
+import LanternProofs.RISCV64.lantern_app_line_base64url.Program
+import LanternProofs.RISCV64.lantern_app_line_base64url.Replay
 import LanternProofs.RISCV64.lantern_app_line_clear.Equal
 import LanternProofs.RISCV64.lantern_app_line_clear.Program
 import LanternProofs.RISCV64.lantern_app_line_clear.Replay

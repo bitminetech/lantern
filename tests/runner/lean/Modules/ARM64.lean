@@ -31,6 +31,7 @@ import LanternModels.ARM64.lantern_app_forkImage
 import LanternModels.ARM64.lantern_app_hex_digitImage
 import LanternModels.ARM64.lantern_app_identity_putImage
 import LanternModels.ARM64.lantern_app_ipv4Image
+import LanternModels.ARM64.lantern_app_line_base64urlImage
 import LanternModels.ARM64.lantern_app_line_clearImage
 import LanternModels.ARM64.lantern_app_line_hexImage
 import LanternModels.ARM64.lantern_app_line_ip4Image
@@ -889,6 +890,7 @@ import LanternProofs.ARM64.lantern_app_fork.Equal
 import LanternProofs.ARM64.lantern_app_hex_digit.Equal
 import LanternProofs.ARM64.lantern_app_identity_put.Equal
 import LanternProofs.ARM64.lantern_app_ipv4.Equal
+import LanternProofs.ARM64.lantern_app_line_base64url.Equal
 import LanternProofs.ARM64.lantern_app_line_clear.Equal
 import LanternProofs.ARM64.lantern_app_line_hex.Equal
 import LanternProofs.ARM64.lantern_app_line_ip4.Equal

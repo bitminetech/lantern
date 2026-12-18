@@ -5210,52 +5210,84 @@ LOCAL_FUNCTION lantern_app_builder_due
 9:  LEAVE 32
 END_FUNCTION lantern_app_builder_due
 
-/* The lantern_base64url text (RFC 4648 section 5, no padding) of the rsi bytes at rdi joins the log line. Locals: rdi, rsi, then 4 digits. */
-LOCAL_FUNCTION lantern_app_line_base64url
-    FRAME 48
-    mov     %rdi, (%rsp)
-    mov     %rsi, 8(%rsp)
-1:  mov     (%rsp), %rdi
-    mov     8(%rsp), %rsi
+/* Append the unpadded record. L holds the cursor, length, group, byte count and encoded word. */
+.macro APP_RECORD_GROUPS
+    mov     %rdi, L+0(%rsp)
+    mov     %rsi, L+8(%rsp)
+961:  mov     L+0(%rsp), %rdi
+    mov     L+8(%rsp), %rsi
     test    %rsi, %rsi
-    jz      9f
+    jz      969f
     xor     %r8d, %r8d                      # up to 3 bytes: 24 bits, from the top
     xor     %r9d, %r9d
-2:  cmp     $3, %r9
-    jae     3f
+962:  cmp     $(3), %r9
+    jae     963f
     test    %rsi, %rsi
-    jz      3f
+    jz      963f
     movzbl  (%rdi), %eax
     inc     %rdi
     dec     %rsi
     lea     (,%r9,8), %rcx
     neg     %rcx
-    add     $16, %rcx
+    add     $(16), %rcx
     shl     %cl, %rax
     or      %rax, %r8
     inc     %r9
-    jmp     2b
-3:  mov     %rdi, (%rsp)
-    mov     %rsi, 8(%rsp)
-    ADDRESS %rdx, app_base64url_digits      # 1 byte: 2 digits; 2: 3; 3: 4
-    xor     %r10d, %r10d
-4:  cmp     $4, %r10
-    jae     5f
-    imul    $6, %r10, %rcx
-    neg     %rcx
-    add     $18, %rcx
-    mov     %r8, %rax
-    shr     %cl, %rax
-    and     $63, %eax
-    movzbl  (%rdx,%rax), %eax
-    mov     %al, 24(%rsp,%r10)
-    inc     %r10
-    jmp     4b
-5:  lea     24(%rsp), %rdi
-    lea     1(%r9), %rsi
+    jmp     962b
+963:  mov     %rdi, L+0(%rsp)
+    mov     %rsi, L+8(%rsp)
+    mov     %r8, L+16(%rsp)
+    mov     %r9, L+24(%rsp)
+    lea     L+16(%rsp), %rdi
+    ADDRESS %rsi, app_base64url_words
+    lea     L+32(%rsp), %rdx
+    call    lantern_app_line_base64url
+    test    %rax, %rax
+    jnz     969f
+    mov     L+24(%rsp), %rsi
+    inc     %rsi
+    lea     L+32(%rsp), %rdi
     APP_LINE_TEXT
-    jmp     1b
-9:  UNFRAME 48
+    jmp     961b
+969:
+.endm
+
+/* Encode the four sextets of a zero-extended group into a little-endian word. */
+LOCAL_FUNCTION lantern_app_line_base64url
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %r8
+    mov     %r8, %rax
+    shr     $18, %rax
+    and     $63, %rax
+    shl     $3, %rax
+    add     %rsi, %rax
+    mov     (%rax), %rcx
+    mov     %r8, %rax
+    shr     $12, %rax
+    and     $63, %rax
+    shl     $3, %rax
+    add     %rsi, %rax
+    mov     (%rax), %rax
+    shl     $8, %rax
+    or      %rax, %rcx
+    mov     %r8, %rax
+    shr     $6, %rax
+    and     $63, %rax
+    shl     $3, %rax
+    add     %rsi, %rax
+    mov     (%rax), %rax
+    shl     $16, %rax
+    or      %rax, %rcx
+    mov     %r8, %rax
+    and     $63, %rax
+    shl     $3, %rax
+    add     %rsi, %rax
+    mov     (%rax), %rax
+    shl     $24, %rax
+    or      %rax, %rcx
+    mov     %rcx, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_line_base64url
 
 /* (bytes, slice, events) -> status. Reject overflow before any write. */
@@ -5600,7 +5632,7 @@ LOCAL_FUNCTION lantern_app_discv5
     APP_LINE_TEXT
     lea     DISCV5_ACT_RECORD_DATA(%rbp), %rdi
     mov     DISCV5_ACT_RECORD_LEN(%rbp), %rsi
-    call    lantern_app_line_base64url
+    APP_RECORD_GROUPS
     mov     APP_IDENTITY(%rbx), %rdi
     add     $(48 + ApiIdentity_enr), %rdi
     mov     %rdi, %rdx
@@ -5623,7 +5655,7 @@ LOCAL_FUNCTION lantern_app_discv5
     APP_LINE_TEXT
     lea     DISCV5_ACT_RECORD_DATA(%rbp), %rdi
     mov     DISCV5_ACT_RECORD_LEN(%rbp), %rsi
-    call    lantern_app_line_base64url
+    APP_RECORD_GROUPS
     mov     $APP_LOG_INFO, %edi
     call    lantern_app_line_end
     jmp     80f

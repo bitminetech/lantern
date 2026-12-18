@@ -36,6 +36,7 @@ import LanternReference.AppHandle
 import LanternReference.AppHexDigit
 import LanternReference.AppIdentityPut
 import LanternReference.AppIpv4
+import LanternReference.AppLineBase64url
 import LanternReference.AppLineClear
 import LanternReference.AppLineHex
 import LanternReference.AppLineIp4
