@@ -7,7 +7,7 @@ Enforces:
 2. Statement (`Registered.<ISA>.<fn>.Statement`)
 3. Axioms (`Registered.<ISA>.<fn>.Axioms` allowing only `propext`, `Classical.choice`, `Quot.sound`)
 4. Kernel replay (`leanchecker --fresh`)
-5. Callees (`build/linux-<isa>/calls.txt` when present)
+5. Callees (registered external relocations and any supplied build call graph)
 6. Built-code binding (`check_<isa>_artifacts.py` when present)
 
 Usage, from repo root with Lean v4.36.0 on PATH:
@@ -176,6 +176,16 @@ def _batch_lake_builds(isa_groups, reg, skip, only_functions):
         all_entries, entries = _select_entries(reg, isa, only_functions)
         ext_callees = reg_mod.external_callees(reg, isa)
         calls = load_calls(isa)
+        # A scoped check still needs the actual external proof and its fresh
+        # replay when the build supplied no supplemental call graph.
+        for fn in entries:
+            image = ac.lean_image_path(ROOT, isa, fn)
+            if image.is_file():
+                _, _, _, relocations, _ = ac.parse_lean_image(image, isa)
+                for row in relocations.values():
+                    for _, target, kind in row:
+                        if target in ext_callees and kind in ac.CALL_RELOC_KINDS[isa]:
+                            calls.setdefault(fn, set()).add(target)
         needed_ext = needed_external_callees(ext_callees, calls, entries, only_functions)
         per_isa[isa] = {
             "ns": ns,

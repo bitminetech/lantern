@@ -395,6 +395,7 @@ import LanternReference.SigFindIndexed
 import LanternReference.SortByEligibility
 import LanternReference.SortU64
 import LanternReference.SrClean
+import LanternReference.SrHash
 import LanternReference.SrLayout
 import LanternReference.SrLevelsUsed
 import LanternReference.SrZeros

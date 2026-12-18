@@ -722,3 +722,25 @@
     li      a3, 0
 93: .option pop
 .endm
+
+/* Hash a byte span with its separate length, header and digest pointers. */
+.macro SHA256_AT_BODY hash
+    FRAME 0
+    mv      a4, a0
+    mv      a0, a2
+    ld      a2, 0(a1)
+    mv      a1, a4
+    srli    a4, a2, 61
+    bnez    a4, 1f
+    sub     a4, a1, a0
+    add     a5, a4, a2
+    bltu    a5, a4, 1f
+    sd      a5, 0(a0)
+    sd      a4, 8(a0)
+    sd      a2, 16(a0)
+    mv      a1, a3
+    CALL_GLOBAL \hash
+    j       2f
+1:  li      a0, LANTERN_INVALID_OVERFLOW
+2:  UNFRAME 0
+.endm

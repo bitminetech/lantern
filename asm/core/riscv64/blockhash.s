@@ -210,24 +210,7 @@ END_FUNCTION \name
 
 HASH_AT lantern_keccak_at, crypto_keccak256
 LOCAL_FUNCTION lantern_sha256_at
-    FRAME 0
-    mv      a4, a0
-    mv      a0, a2
-    ld      a2, 0(a1)
-    mv      a1, a4
-    srli    a4, a2, 61
-    bnez    a4, 1f
-    sub     a4, a1, a0
-    add     a5, a4, a2
-    bltu    a5, a4, 1f
-    sd      a5, 0(a0)
-    sd      a4, 8(a0)
-    sd      a2, 16(a0)
-    mv      a1, a3
-    CALL_GLOBAL crypto_sha256
-    j       2f
-1:  li      a0, LANTERN_INVALID_OVERFLOW
-2:  UNFRAME 0
+    SHA256_AT_BODY crypto_sha256
 END_FUNCTION lantern_sha256_at
 
 /* ---------------------------------------------------------------- compute_ordered_trie_root */

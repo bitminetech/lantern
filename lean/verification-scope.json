@@ -79,6 +79,20 @@
               "windows-x86_64": "00e70ba8cfe1f9545657d172f7b29bcf014d499ff4b911763ad8bbc3bb1a13d7",
               "macos-x86_64": "f7fb241caaab86bd236cce79b3c53d077137fa25cacf64c4d5db43bb94bcfe1a"
             }
+          },
+          "crypto_sr_sha256": {
+            "package": "asm-crypto",
+            "commit": "160e3959870a236ec4affc7b8c9d89bd58dbb77e",
+            "source_module": "Proofs.X86_64.SerialContract",
+            "theorem": "Crypto.X86_64.sha256_serial_contract",
+            "bridge_module": "LanternProofs.X86_64.CryptoCall",
+            "bridge_theorem": "Lantern.Proofs.X86_64.CryptoCall.sha256_call",
+            "object_relpath": "deps/crypto-sr-sha256.o",
+            "object_sha256": {
+              "linux-x86_64": "633fd058166ec7c1dc6684ad72d0b5fcbb07e8c92705efe303465273c4a3f36a",
+              "windows-x86_64": "b52857536bd01f6033e773bc5bb45a9a647fdfaaa0a33fa677355b1c3c7813be",
+              "macos-x86_64": "15b5557541234e5956bc2c36afd85e2c616542d967d4b094b663e75bd618c363"
+            }
           }
         }
       },
@@ -120,6 +134,20 @@
               "windows-arm64": "300cb5bc8dfbce2a3de5a580f6e3fc98caecbb7329870bb920ce14d6316c3f96",
               "macos-arm64": "60f235745a49ccd59038e25db6ab59ca00cc2bc52bc16fdfb56d047552e5d337"
             }
+          },
+          "crypto_sr_sha256": {
+            "package": "asm-crypto",
+            "commit": "160e3959870a236ec4affc7b8c9d89bd58dbb77e",
+            "source_module": "Proofs.ARM64.ImportedVerifiedCall",
+            "theorem": "Crypto.ARM64.Imported.sha256_callable",
+            "bridge_module": "LanternProofs.ARM64.CryptoCall",
+            "bridge_theorem": "Lantern.Proofs.ARM64.CryptoCall.sha256_call",
+            "object_relpath": "deps/crypto-sr-sha256.o",
+            "object_sha256": {
+              "linux-arm64": "ddacaec27b388321c0d223aeac2ac3bd8517044940116c4c32ad58078c1ecd00",
+              "windows-arm64": "257d4e5a22185b38b1c8c74ea56c9c2000b42bb0b72d041630e1579555bb6431",
+              "macos-arm64": "350cc087720f6b968636b38ce88cccb91b6b0b2fdcbf99d186f6c1f556a0a357"
+            }
           }
         }
       },
@@ -156,6 +184,18 @@
             "object_relpath": "deps/crypto-sha256.o",
             "object_sha256": {
               "linux-riscv64": "779898bfb34a549c0eda4826bee6c7c53db27e8b4830d1a92d11a44b8a372231"
+            }
+          },
+          "crypto_sr_sha256": {
+            "package": "asm-crypto",
+            "commit": "160e3959870a236ec4affc7b8c9d89bd58dbb77e",
+            "source_module": "Proofs.RISCV64.SailCall",
+            "theorem": "Crypto.RISCV64.SailPort.sha256_sail_call",
+            "bridge_module": "LanternProofs.RISCV64.CryptoCall",
+            "bridge_theorem": "Lantern.Proofs.RISCV64.CryptoCall.sha256_call",
+            "object_relpath": "deps/crypto-sr-sha256.o",
+            "object_sha256": {
+              "linux-riscv64": "a3924a233904f21c894d0ff2a9233492bb7649367aa24b5bd9b447e2b709ea42"
             }
           }
         }
@@ -11196,6 +11236,42 @@
           "control_trace": "Lantern.RISCV64.lantern_beacon_state_copy_size.controlTrace",
           "modules": [
             "LanternProofs.RISCV64.lantern_beacon_state_copy_size.Equal"
+          ]
+        }
+      },
+      "lantern_sr_hash": {
+        "contract": "Lantern.Reference.SrHash",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_sr_hash.equal",
+          "step_bound": "Lantern.X86_64.lantern_sr_hash.stepBound",
+          "machine": "Lantern.X86_64.lantern_sr_hash.machine",
+          "public_trace": "Lantern.X86_64.lantern_sr_hash.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_sr_hash.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_sr_hash.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_sr_hash.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_sr_hash.equal",
+          "step_bound": "Lantern.ARM64.lantern_sr_hash.stepBound",
+          "machine": "Lantern.ARM64.lantern_sr_hash.machine",
+          "public_trace": "Lantern.ARM64.lantern_sr_hash.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_sr_hash.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_sr_hash.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_sr_hash.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_sr_hash.equal",
+          "step_bound": "Lantern.RISCV64.lantern_sr_hash.stepBound",
+          "machine": "Lantern.RISCV64.lantern_sr_hash.machine",
+          "public_trace": "Lantern.RISCV64.lantern_sr_hash.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_sr_hash.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_sr_hash.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_sr_hash.Equal"
           ]
         }
       },

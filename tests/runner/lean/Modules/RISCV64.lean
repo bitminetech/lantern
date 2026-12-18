@@ -362,6 +362,7 @@ import LanternModels.RISCV64.lantern_sig_find_indexedImage
 import LanternModels.RISCV64.lantern_sort_by_eligibilityImage
 import LanternModels.RISCV64.lantern_sort_u64Image
 import LanternModels.RISCV64.lantern_sr_cleanImage
+import LanternModels.RISCV64.lantern_sr_hashImage
 import LanternModels.RISCV64.lantern_sr_layoutImage
 import LanternModels.RISCV64.lantern_sr_levels_usedImage
 import LanternModels.RISCV64.lantern_sr_zerosImage
@@ -2329,6 +2330,7 @@ import LanternProofs.RISCV64.lantern_sig_find_indexed.Replay
 import LanternProofs.RISCV64.lantern_sort_by_eligibility.Equal
 import LanternProofs.RISCV64.lantern_sort_u64.Equal
 import LanternProofs.RISCV64.lantern_sr_clean.Equal
+import LanternProofs.RISCV64.lantern_sr_hash.Equal
 import LanternProofs.RISCV64.lantern_sr_layout.Equal
 import LanternProofs.RISCV64.lantern_sr_levels_used.Equal
 import LanternProofs.RISCV64.lantern_sr_levels_used.Program

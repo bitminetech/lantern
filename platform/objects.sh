@@ -66,6 +66,12 @@ build_objects() {
     # of bls_off.c take their names. $deps_off is $deps with that copy.
     prefix=""
     [ "$os" = macos ] && prefix=_
+    # sr_hash needs the serial implementation proved by asm-crypto in both
+    # profiles. Rename its entry, leaving the original text and ABI intact.
+    llvm-objcopy --redefine-sym "${prefix}crypto_sha256=${prefix}crypto_sr_sha256" \
+        "$out/deps/crypto-sha256.o" "$out/deps/crypto-sr-sha256.o"
+    deps="$deps $out/deps/crypto-sr-sha256.o"
+
     renames=""
     for fn in crypto_bls_verify crypto_bls_fast_aggregate_verify crypto_bls_eth_fast_aggregate_verify \
               crypto_bls_fast_aggregate_verify_cached; do

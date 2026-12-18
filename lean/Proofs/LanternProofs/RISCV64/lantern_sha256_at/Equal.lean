@@ -121,17 +121,16 @@ private def nvBase : Addr := 0x80000000#64
 private def nvSp : Addr := 0x90000000#64
 private def nvRa : Addr := 0x80001000#64
 private def nvArgs : Args :=
-  { bytes := 0x81000020, lengthAddr := 0x81000100, header := 0x81000000,
-    out := 0x82000000, length := 0 }
+  { bytes := 0x81000018, lengthAddr := 0x81000100, header := 0x81000000,
+    out := 0x82000000, length := 64 }
 
 private def nvMem : Lantern.Reference.Memory := fun p =>
   if 0x80000000 ≤ p.toNat ∧ p.toNat < 0x80000000 + witnessTextSize then
     imageCodeBytes[p.toNat - 0x80000000]!
-  else
-    0#8
+  else if p.toNat = 0x81000100 then 64#8 else 0#8
 
 private def nvSailMem : Std.ExtHashMap Nat (BitVec 8) :=
-  fillBytes (fillZeros ∅ 0x80000000 0x80000000) 0x80000000 imageCodeBytes
+  (fillBytes (fillZeros ∅ 0x80000000 0x80000000) 0x80000000 imageCodeBytes).insert 0x81000100 64#8
 
 private def nvCpu : CPU :=
   { pc := nvBase
@@ -157,6 +156,12 @@ private theorem nvSail_view : StateAgrees ramWindowPred nvSail nvCpu := by
   rw [ramWindowPred, decide_eq_true_eq] at hp
   change nvSailMem.get? p.toNat = some (nvMem p)
   dsimp only [nvSailMem]
+  change ((fillBytes (fillZeros ∅ 0x80000000 0x80000000) 0x80000000 imageCodeBytes).insert 0x81000100 64#8)[p.toNat]? = some (nvMem p)
+  rw [Std.ExtHashMap.getElem?_insert]
+  by_cases hp64 : p.toNat = 0x81000100
+  · simp [nvMem, hp64, witnessTextSize]
+  simp only [beq_iff_eq, Ne.symm hp64, ↓reduceIte]
+  change (fillBytes (fillZeros ∅ 0x80000000 0x80000000) 0x80000000 imageCodeBytes).get? p.toNat = some (nvMem p)
   by_cases hk : 0x80000000 ≤ p.toNat ∧ p.toNat < 0x80000000 + witnessTextSize
   · have hlen : p.toNat - 0x80000000 < imageCodeBytes.length := by
       rw [imageCodeBytes_length]; omega
@@ -170,7 +175,7 @@ private theorem nvSail_view : StateAgrees ramWindowPred nvSail nvCpu := by
   · have hmiss := fillBytes_get?_miss (fillZeros ∅ 0x80000000 0x80000000) 0x80000000
       imageCodeBytes p.toNat (by rw [imageCodeBytes_length]; omega)
     rw [hmiss, fillZeros_get? ∅ 0x80000000 0x80000000 p.toNat ⟨hp.1, by have := hp.2; omega⟩]
-    simp [nvMem, hk]
+    simp [nvMem, hk, hp64]
 
 private theorem nvMem_codeLoaded : WitnessLoaded nvBase nvMem := by
   intro k hk
@@ -214,7 +219,7 @@ private def nvEnv : Lantern.Proofs.RISCV64.Contract.Env :=
 private theorem nvEnv_fix : fixEnv nvEnv := by
   exact ⟨rfl, by decide, by decide, by decide, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-private theorem nvCount : HoldsU64 nvMem nvArgs.lengthAddr 0 := by
+private theorem nvCount : HoldsU64 nvMem nvArgs.lengthAddr 64 := by
   unfold HoldsU64 u64At readLE nvArgs nvMem witnessTextSize
   decide +kernel
 
@@ -290,8 +295,13 @@ private theorem nvAdm : machine.admissible nvEnv nvMem nvArgs := by
         have hcw : ramWindowPred p 1 = true := by rw [ramWindowPred, decide_eq_true_eq]; exact hw
         exact ⟨hcw, hcw⟩ }
 
-theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a :=
-  ⟨nvEnv, nvMem, nvArgs, nvEntry, nvAdm⟩
+theorem pairWitness : ∃ e m a, spec.entry m a ∧ machine.admissible e m a ∧
+    a.bytes = a.header + 24 ∧ a.length = 64 ∧ Apart a.header 88 a.lengthAddr 8 :=
+  ⟨nvEnv, nvMem, nvArgs, nvEntry, nvAdm, rfl, rfl, by unfold Apart nvArgs; decide⟩
+
+theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := by
+  obtain ⟨e, m, a, he, ha, _⟩ := pairWitness
+  exact ⟨e, m, a, he, ha⟩
 
 end Lantern.Proofs.RISCV64.lantern_sha256_at
 

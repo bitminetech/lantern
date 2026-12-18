@@ -16,6 +16,11 @@
  * docs/reference/state.md#function-lantern_zero
  */
 
+/* lantern_sr_hash(pair, length, header, out) from Altair onward.
+ * docs/reference/state.md#function-lantern_sr_hash
+ * Its only call is the pinned serial crypto_sha256 under the alias crypto_sr_sha256.
+ */
+
 /* ------------------------------------------------------------ phase0 */
 
 /* lantern_phase0_initialize_beacon_state_from_eth1_size callable requirements:

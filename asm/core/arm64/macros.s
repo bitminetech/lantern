@@ -649,3 +649,24 @@
     mov     x3, #0
 93:
 .endm
+
+/* Hash a byte span with its separate length, header and digest pointers. */
+.macro SHA256_AT_BODY hash
+    FRAME 0
+    mov     x4, x0
+    mov     x0, x2
+    ldr     x2, [x1]
+    mov     x1, x4
+    lsr     x4, x2, #61
+    cbnz    x4, 1f
+    sub     x4, x1, x0
+    adds    x5, x4, x2
+    b.cs    1f
+    stp     x5, x4, [x0]
+    str     x2, [x0, #16]
+    mov     x1, x3
+    CALL_GLOBAL \hash
+    b       2f
+1:  mov     x0, #LANTERN_INVALID_OVERFLOW
+2:  UNFRAME 0
+.endm

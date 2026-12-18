@@ -14,7 +14,7 @@ Copies of states, and their hash caches.
 - [`lantern_state_root`](#function-lantern_state_root): the hash tree root of a state, from a hash cache it brings up to date.
 - [`lantern_state_root_pool`](#function-lantern_state_root_pool): lantern_state_root, with the large trees hashed by jobs on a pool of threads.
 - [`lantern_sr_root`](#function-lantern_sr_root): lantern_state_root with a pool or none.
-- [`lantern_sr_hash`](#function-lantern_sr_hash): sHA-256 of two 32-byte nodes.
+- [`lantern_sr_hash`](#function-lantern_sr_hash): SHA-256 of two 32-byte nodes.
 - [`lantern_sr_layout`](#function-lantern_sr_layout): lays out the trees of a StateCache for a number of validators.
 - [`lantern_sr_tree`](#function-lantern_sr_tree): the root of one field of a state, from its CacheTree.
 - [`lantern_sr_spine`](#function-lantern_sr_spine): the root of a progressive list from its spine of CacheTrees, one for each level.
@@ -473,41 +473,53 @@ lantern_sr_root(state, cache, scratch, out, pool) -> status
 
 ## Function `lantern_sr_hash`
 
-SHA-256 of two 32-byte nodes.
+Hash the ordered pair of 32-byte state-tree roots.
 
 ### Signature
 
 ```
-lantern_sr_hash(left, right, out)
+lantern_sr_hash(pair, length, header, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `left` | input | 32 bytes |
-| `right` | input | 32 bytes |
-| `out` | output | 32 bytes; it may be `left` or `right` |
+| `pair` | input | 64 bytes, left root followed by right root |
+| `length` | input | u64 equal to 64 |
+| `header` | output | 24-byte ByteList header |
+| `out` | output | 32-byte root |
+
+### Returns
+
+- `LANTERN_OK`. The digest and header are complete.
+
+### Caller must
+
+- Provide 8-byte aligned pointers. The pair immediately follows the header in one 88-byte allocation. The length and digest are separate from the allocation and each other.
+- Stage both roots in the pair before the call. This allows an in-place tree reduction to write the digest to a former child slot. Each job uses its own area.
 
 ### Function does
 
-- Writes SHA-256 of the 64 bytes `left` then `right` to `out`, with crypto_sha256 of asm-crypto.
+- Writes size 88, offset 24 and count 64 into the header, then writes ETHLIB's hash of the ordered pair into `out`.
+- Calls the serial `crypto_sha256` from pinned asm-crypto under the link name `crypto_sr_sha256` in both profiles. The binding check compares the loaded callee with the serial model.
 
 ### Function never
 
-- Makes an OS call.
+- Writes the pair or the length.
+- Makes an OS call or retains any pointer.
+- Branches on the roots or uses their contents to select addresses.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack including SHA-256 and return addresses is at most 528 bytes on x86-64, 432 on ARM64 and 496 on RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_sr_hash`, local to its object.
+- Symbol: `lantern_sr_hash`, local to each fork object from Altair through Gloas.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the work area in x23, r14, s5.
-- Argument order: `left`, `right`, `out`.
+- Argument order: `pair`, `length`, `header`, `out`.
 
 ## Function `lantern_sr_layout`
 

@@ -554,3 +554,28 @@
     xor     %r8d, %r8d
 93:
 .endm
+
+/* Hash a byte span with its separate length, header and digest pointers. */
+.macro SHA256_AT_BODY hash
+    FRAME 0
+    mov     %rdi, %r8
+    mov     %rdx, %rdi
+    mov     (%rsi), %rdx
+    mov     %r8, %rsi
+    mov     %rdx, %r8
+    shr     $(61), %r8
+    jnz     1f
+    mov     %rsi, %rax
+    sub     %rdi, %rax
+    mov     %rax, %r8
+    add     %rdx, %r8
+    jc      1f
+    mov     %r8, (%rdi)
+    mov     %rax, 8(%rdi)
+    mov     %rdx, 16(%rdi)
+    mov     %rcx, %rsi
+    CALL_GLOBAL \hash
+    jmp     2f
+1:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+2:  UNFRAME 0
+.endm

@@ -2611,7 +2611,7 @@ section Witness
 private def wBase : BitVec 64 := 0x100000#64
 private def wShaBase : BitVec 64 := wBase + 80#64
 private def wSp : BitVec 64 := 0x400000#64
-private def wArgs : Args := ⟨0x200000, 0x200040, 32, 0x300000, 0x200080⟩
+private def wArgs : Args := ⟨0x200000, 0x200018, 64, 0x300000, 0x200080⟩
 
 private def wProg : Arm64.Program :=
   Arm64.Program.ofWords wBase (Linked.relocatedWords 24#64).toList [] Arm64.noSyscalls
@@ -2624,7 +2624,7 @@ private def wMem : Arm64.Memory :=
         some (some Perm.rx, wProg.code[p.toNat - 0x100000]!)
       else if 0x100050 ≤ p.toNat ∧ p.toNat < 0x100050 + 896 then
         some (some Perm.rx, wShaProg.code[p.toNat - 0x100050]!)
-      else some (some Perm.rw, if p = addr wArgs.lengthAddr then 32#8 else 0#8) }
+      else some (some Perm.rw, if p = addr wArgs.lengthAddr then 64#8 else 0#8) }
 
 private def wMemory : Reference.Memory := fun p => wMem.read8 p
 
@@ -2687,7 +2687,7 @@ private theorem wShaProg_loaded : wShaProg.CodeLoaded wMem := by
 
 private theorem wCanRW (p : Reference.Address) (high : 0x100050 + 896 ≤ p.toNat) :
     wMem.canRead p 1 = true ∧ wMem.canWrite p 1 = true := by
-  have hcell : wMem.cells p = some (some Perm.rw, if p = addr wArgs.lengthAddr then 32#8 else 0#8) := by
+  have hcell : wMem.cells p = some (some Perm.rw, if p = addr wArgs.lengthAddr then 64#8 else 0#8) := by
     dsimp only [wMem]
     rw [ite_eq_right (by omega : ¬ (0x100000 ≤ p.toNat ∧ p.toNat < 0x100000 + 76)),
       ite_eq_right (by omega : ¬ (0x100050 ≤ p.toNat ∧ p.toNat < 0x100050 + 896))]
@@ -2707,8 +2707,9 @@ private theorem wWriteHigh (p : Reference.Address) (h : spec.writable wMemory wA
 
 set_option maxRecDepth 16384 in
 set_option maxHeartbeats 1600000 in
-theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := by
-  refine ⟨wEnv, wMemory, wArgs, ?_, ?_⟩
+theorem pairWitness : ∃ e m a, spec.entry m a ∧ machine.admissible e m a ∧
+    a.bytes = a.header + 24 ∧ a.length = 64 ∧ Apart a.header 88 a.lengthAddr 8 := by
+  refine ⟨wEnv, wMemory, wArgs, ?_, ?_, rfl, rfl, by unfold Apart wArgs; decide⟩
   · change entry wMemory wArgs
     unfold entry Fits Apart validSize byteListSize HoldsU64
     decide +kernel
@@ -2741,7 +2742,7 @@ theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := b
       · intro hp
         rcases hp with hp | ⟨_, hp⟩
         · have high := hp.2; change p.toNat < 0x200080 + 8 at high; omega
-        · have high := hp.2; change p.toNat < 0x200000 + 96 at high; omega
+        · have high := hp.2; change p.toNat < 0x200000 + 88 at high; omega
       · intro hp
         rcases hp with hp | hp
         · have high := hp.2; change p.toNat < 0x200000 + 24 at high; omega
@@ -2762,6 +2763,10 @@ theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := b
 
 end Witness
 
+
+theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := by
+  obtain ⟨e, m, a, he, ha, _⟩ := pairWitness
+  exact ⟨e, m, a, he, ha⟩
 
 end Lantern.Proofs.ARM64.lantern_sha256_at
 

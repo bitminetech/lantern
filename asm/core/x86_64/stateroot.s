@@ -5,8 +5,8 @@
 /* The area at the end of scratch that lantern_state_root keeps for itself. */
 .set STATE_ROOT_ZEROS, 0                            /* the zero hash of each depth, 0 to 40 */
 .set STATE_ROOT_LEAVES, 41 * 32                     /* the root of each field, then zeros to the width */
-.set STATE_ROOT_HASH, STATE_ROOT_LEAVES + 64 * 32   /* a ByteList of the 64 bytes to hash */
-.set STATE_ROOT_CHUNK, STATE_ROOT_HASH + 24 + 64    /* a last chunk, padded, or a length */
+.set STATE_ROOT_HASH, STATE_ROOT_LEAVES + 64 * 32   /* a ByteList followed by a separate length word */
+.set STATE_ROOT_CHUNK, STATE_ROOT_HASH + 24 + 64 + 8 /* a last chunk, padded, or a length */
 .set STATE_ROOT_SUB, STATE_ROOT_CHUNK + 32          /* the root of one level of a spine */
 .set STATE_ROOT_AREA, 4096
 
@@ -427,18 +427,22 @@ SPEC_FUNCTION state_cache_init
 SPEC_END state_cache_init
 
 .if FORK > FORK_PHASE0
-/* SHA-256 of the 32 bytes at rdi and the 32 bytes at rsi, to rdx, which may be rdi or rsi. r14 the area. */
-LOCAL_FUNCTION lantern_sr_hash
-    FRAME 16
-    mov     %rdx, (%rsp)
+/* Stage the pair before writing its root, even if the tree reuses a child slot. */
+.macro SR_HASH_PAIR
+    mov     %rdx, %rcx
     lea     (STATE_ROOT_HASH + 24)(%r14), %rax
     COPY32  %rax, %rdi
-    add     $32, %rax
+    add     $(32), %rax
     COPY32  %rax, %rsi
-    lea     STATE_ROOT_HASH(%r14), %rdi
-    mov     (%rsp), %rsi
-    CALL_GLOBAL crypto_sha256
-    UNFRAME 16
+    lea     STATE_ROOT_HASH(%r14), %rdx
+    lea     24(%rdx), %rdi
+    lea     88(%rdx), %rsi
+    call    lantern_sr_hash
+.endm
+
+/* (pair, length, header, out) with length 64 and a separate output. */
+LOCAL_FUNCTION lantern_sr_hash
+    SHA256_AT_BODY crypto_sr_sha256
 END_FUNCTION lantern_sr_hash
 
 /* Copy the 41 zero roots from the first pointer to the work area at the second. */
@@ -570,9 +574,7 @@ LOCAL_FUNCTION lantern_sr_tree
     mov     %r14, %rsi
     mov     $(41 * 32), %edx
     call    lantern_copy
-    movq    $(24 + 64), (SR_JOB_AREA + STATE_ROOT_HASH)(%r13)
-    movq    $24, (SR_JOB_AREA + STATE_ROOT_HASH + 8)(%r13)
-    movq    $64, (SR_JOB_AREA + STATE_ROOT_HASH + 16)(%r13)
+    movq    $64, (SR_JOB_AREA + STATE_ROOT_HASH + 88)(%r13)
     lea     SR_JOB_SCRATCH(%r13), %rax      # its scratch
     movq    $(SR_JOB_BYTES - SR_JOB_SCRATCH), (%rax)
     mov     %rax, SrCtx_scratch(%r13)
@@ -876,7 +878,7 @@ LOCAL_FUNCTION lantern_sr_levels
 26: mov     %rcx, %rdx
     shl     $5, %rdx
     add     L(%rsp), %rdx
-    call    lantern_sr_hash
+    SR_HASH_PAIR
     mov     (L + 24)(%rsp), %rcx            # the parent is dirty
     mov     (L + 8)(%rsp), %rax
     mov     %rcx, %rdx
@@ -940,7 +942,7 @@ LOCAL_FUNCTION lantern_sr_post
     shl     $5, %rsi
     add     %r14, %rsi
     mov     %rdi, %rdx
-    call    lantern_sr_hash
+    SR_HASH_PAIR
     inc     %r13
     jmp     32b
 33: cmpq    $0, SrCtx_list(%rbx)            # a list: mix_in_length
@@ -953,7 +955,7 @@ LOCAL_FUNCTION lantern_sr_post
     movq    $0, 24(%rsi)
     mov     SrCtx_out(%rbx), %rdi
     mov     %rdi, %rdx
-    call    lantern_sr_hash
+    SR_HASH_PAIR
 34: mov     SrCtx_leaves(%rbx), %rax
     mov     SrCtx_tree(%rbx), %rcx
     mov     %rax, CacheTree_count(%rcx)
@@ -1086,7 +1088,7 @@ LOCAL_FUNCTION lantern_sr_spine
     lea     STATE_ROOT_SUB(%r14), %rdi
     mov     S10(%rsp), %rsi
     mov     %rsi, %rdx
-    call    lantern_sr_hash
+    SR_HASH_PAIR
     jmp     4b
 8:  lea     STATE_ROOT_CHUNK(%r14), %rsi    # mix_in_length
     mov     %r15, (%rsi)
@@ -1095,7 +1097,7 @@ LOCAL_FUNCTION lantern_sr_spine
     movq    $0, 24(%rsi)
     mov     S10(%rsp), %rdi
     mov     %rdi, %rdx
-    call    lantern_sr_hash
+    SR_HASH_PAIR
     xor     %eax, %eax
 9:  LEAVE 16
 END_FUNCTION lantern_sr_spine
@@ -1160,7 +1162,7 @@ LOCAL_FUNCTION lantern_sr_level
 5:  mov     %r15, %rdx
     shl     $5, %rdx
     add     %r12, %rdx
-    call    lantern_sr_hash
+    SR_HASH_PAIR
     inc     %r15
     jmp     4b
 6:  mov     S8(%rsp), %r13
@@ -1209,7 +1211,7 @@ LOCAL_FUNCTION lantern_sr_top
     mov     %rdx, %rdi
     mov     %rbx, %rsi
     mov     %rbx, %rdx
-    call    lantern_sr_hash
+    SR_HASH_PAIR
     jmp     1b
 8:  lea     STATE_ROOT_CHUNK(%r14), %rsi    # mix in the active fields word
     MOVQ    %rax, (1 << SR_COUNT) - 1
@@ -1219,7 +1221,7 @@ LOCAL_FUNCTION lantern_sr_top
     movq    $0, 24(%rsi)
     mov     %rbx, %rdi
     mov     %rbx, %rdx
-    call    lantern_sr_hash
+    SR_HASH_PAIR
     LEAVE 0
 END_FUNCTION lantern_sr_top
 .endif
@@ -1372,9 +1374,7 @@ LOCAL_FUNCTION lantern_sr_root
     sub     $STATE_ROOT_AREA, %rax
     mov     %rax, S10(%rsp)
     lea     (%r12,%rax), %r14
-    movq    $(24 + 64), STATE_ROOT_HASH(%r14)   # the hash input: a ByteList of 64 bytes
-    movq    $24, (STATE_ROOT_HASH + 8)(%r14)
-    movq    $64, (STATE_ROOT_HASH + 16)(%r14)
+    movq    $64, (STATE_ROOT_HASH + 88)(%r14)
     mov     %r14, %rsi
     ADDRESS %rdi, sr_zero_hashes
     call    lantern_sr_zeros
@@ -1407,7 +1407,7 @@ LOCAL_FUNCTION lantern_sr_root
     lea     32(%rdi), %rsi
     shl     $5, %rax
     add     %rax, %rdx
-    call    lantern_sr_hash
+    SR_HASH_PAIR
     incq    S7(%rsp)
     cmp     %r15, S7(%rsp)
     jb      54b
@@ -1482,9 +1482,7 @@ SPEC_FUNCTION state_branch
     sub     $STATE_ROOT_AREA, %rax
     mov     %rax, S10(%rsp)
     lea     (%r12,%rax), %r14
-    movq    $(24 + 64), STATE_ROOT_HASH(%r14)   # the hash input: a ByteList of 64 bytes
-    movq    $24, (STATE_ROOT_HASH + 8)(%r14)
-    movq    $64, (STATE_ROOT_HASH + 16)(%r14)
+    movq    $64, (STATE_ROOT_HASH + 88)(%r14)
     mov     %r14, %rsi
     ADDRESS %rdi, sr_zero_hashes
     call    lantern_sr_zeros
@@ -1542,7 +1540,7 @@ SPEC_FUNCTION state_branch
     lea     STATE_ROOT_LEAVES(%r14,%rdx), %rdi
     mov     S8(%rsp), %rsi
     mov     %rsi, %rdx
-    call    lantern_sr_hash
+    SR_HASH_PAIR
     jmp     61b
 62: addq    $32, S8(%rsp)
     mov     S7(%rsp), %rbp                  # the roots of the levels before k, from level k - 1 down
@@ -1606,7 +1604,7 @@ SPEC_FUNCTION state_branch
     lea     32(%rdi), %rsi
     shl     $5, %rax
     add     %rax, %rdx
-    call    lantern_sr_hash
+    SR_HASH_PAIR
     incq    S7(%rsp)
     cmp     %rbp, S7(%rsp)
     jb      6b

@@ -36,9 +36,9 @@ def check_adapter(isa, caller, start, site, path):
     # The second pointer is the work area. The first comes from the
     # relocated address immediately before each direct call.
     before = bytes.fromhex({
-        "x86_64": "49c786300d0000400000004c89f6",
-        "arm64": "892900a98b0900f9e10317aa",
-        "riscv64": "9302000423385300d685",
+        "x86_64": "49c786780d0000400000004c89f6",
+        "arm64": "0b0880d2ec8234918b2d00f9e10317aa",
+        "riscv64": "0563130303d2569393020004233c5304d685",
     }[isa])
     at = site - (7 if isa == "x86_64" else 8)
     ac.require(at >= len(before) and caller[at-len(before):at] == before,

@@ -5,8 +5,8 @@
 /* The area at the end of scratch that lantern_state_root keeps for itself. */
 .set STATE_ROOT_ZEROS, 0                            /* the zero hash of each depth, 0 to 40 */
 .set STATE_ROOT_LEAVES, 41 * 32                     /* the root of each field, then zeros to the width */
-.set STATE_ROOT_HASH, STATE_ROOT_LEAVES + 64 * 32   /* a ByteList of the 64 bytes to hash */
-.set STATE_ROOT_CHUNK, STATE_ROOT_HASH + 24 + 64    /* a last chunk, padded, or a length */
+.set STATE_ROOT_HASH, STATE_ROOT_LEAVES + 64 * 32   /* a ByteList followed by a separate length word */
+.set STATE_ROOT_CHUNK, STATE_ROOT_HASH + 24 + 64 + 8 /* a last chunk, padded, or a length */
 .set STATE_ROOT_SUB, STATE_ROOT_CHUNK + 32          /* the root of one level of a spine */
 .set STATE_ROOT_AREA, 4096
 
@@ -419,18 +419,22 @@ SPEC_FUNCTION state_cache_init
 SPEC_END state_cache_init
 
 .if FORK > FORK_PHASE0
-/* SHA-256 of the 32 bytes at x0 and the 32 bytes at x1, to x2, which may be x0 or x1. x23 the area. */
-LOCAL_FUNCTION lantern_sr_hash
-    FRAME 16
-    str     x2, [sp, #16]
-    add     x9, x23, #(STATE_ROOT_HASH + 24)
+/* Stage the pair before writing its root, even if the tree reuses a child slot. */
+.macro SR_HASH_PAIR
+    mov     x3, x2
+    add     x2, x23, #STATE_ROOT_HASH
+    add     x9, x2, #24
     COPY32  x9, x0
     add     x9, x9, #32
     COPY32  x9, x1
-    add     x0, x23, #STATE_ROOT_HASH
-    ldr     x1, [sp, #16]
-    CALL_GLOBAL crypto_sha256
-    UNFRAME 16
+    add     x0, x2, #24
+    add     x1, x2, #88
+    bl      lantern_sr_hash
+.endm
+
+/* (pair, length, header, out) with length 64 and a separate output. */
+LOCAL_FUNCTION lantern_sr_hash
+    SHA256_AT_BODY crypto_sr_sha256
 END_FUNCTION lantern_sr_hash
 
 /* Copy the 41 zero roots from the first pointer to the work area at the second. */
@@ -549,11 +553,8 @@ LOCAL_FUNCTION lantern_sr_tree
     mov     x2, #(41 * 32)
     bl      lantern_copy
     add     x12, x22, #(SR_JOB_AREA + STATE_ROOT_HASH)
-    mov     x9, #(24 + 64)
-    mov     x10, #24
-    stp     x9, x10, [x12]
     mov     x11, #64
-    str     x11, [x12, #16]
+    str     x11, [x12, #88]
     MOVQ    x9, (SR_JOB_BYTES - SR_JOB_SCRATCH)    /* its scratch */
     ADDQ    x10, x22, SR_JOB_SCRATCH
     str     x9, [x10]
@@ -825,7 +826,7 @@ LOCAL_FUNCTION lantern_sr_levels
     add     x1, x23, x22, lsl #5
 26: ldr     x2, [sp, #L]
     add     x2, x2, x13, lsl #5
-    bl      lantern_sr_hash
+    SR_HASH_PAIR
     ldp     x12, x13, [sp, #(L + 16)]
     ldr     x10, [sp, #(L + 8)]             /* the parent is dirty */
     lsr     x9, x13, #6
@@ -884,7 +885,7 @@ LOCAL_FUNCTION lantern_sr_post
     ldr     x0, [x19, #SrCtx_out]
     add     x1, x23, x22, lsl #5
     mov     x2, x0
-    bl      lantern_sr_hash
+    SR_HASH_PAIR
     add     x22, x22, #1
     b       32b
 33: ldr     x9, [x19, #SrCtx_list]          /* a list: mix_in_length */
@@ -895,7 +896,7 @@ LOCAL_FUNCTION lantern_sr_post
     stp     xzr, xzr, [x1, #16]
     ldr     x0, [x19, #SrCtx_out]
     mov     x2, x0
-    bl      lantern_sr_hash
+    SR_HASH_PAIR
 34: ldr     x9, [x19, #SrCtx_leaves]
     ldr     x10, [x19, #SrCtx_tree]
     str     x9, [x10, #CacheTree_count]
@@ -1006,14 +1007,14 @@ LOCAL_FUNCTION lantern_sr_spine
     add     x0, x23, #STATE_ROOT_SUB
     mov     x1, x28
     mov     x2, x28
-    bl      lantern_sr_hash
+    SR_HASH_PAIR
     b       4b
 8:  add     x1, x23, #STATE_ROOT_CHUNK      /* mix_in_length */
     stp     x24, xzr, [x1]
     stp     xzr, xzr, [x1, #16]
     mov     x0, x28
     mov     x2, x28
-    bl      lantern_sr_hash
+    SR_HASH_PAIR
     mov     x0, #0
 9:  LEAVE 16
 END_FUNCTION lantern_sr_spine
@@ -1068,7 +1069,7 @@ LOCAL_FUNCTION lantern_sr_level
     b.lo    5f
     add     x1, x23, x25, lsl #5            /* the zero hash of the depth */
 5:  add     x2, x21, x24, lsl #5
-    bl      lantern_sr_hash
+    SR_HASH_PAIR
     add     x24, x24, #1
     b       4b
 6:  mov     x22, x26
@@ -1115,7 +1116,7 @@ LOCAL_FUNCTION lantern_sr_top
     mov     x0, x1
     mov     x1, x19
     mov     x2, x19
-    bl      lantern_sr_hash
+    SR_HASH_PAIR
     b       1b
 8:  add     x1, x23, #STATE_ROOT_CHUNK      /* mix in the active fields word */
     MOVQ    x9, (1 << SR_COUNT) - 1
@@ -1123,7 +1124,7 @@ LOCAL_FUNCTION lantern_sr_top
     stp     xzr, xzr, [x1, #16]
     mov     x0, x19
     mov     x2, x19
-    bl      lantern_sr_hash
+    SR_HASH_PAIR
     LEAVE 0
 END_FUNCTION lantern_sr_top
 .endif
@@ -1288,12 +1289,9 @@ LOCAL_FUNCTION lantern_sr_root
     b.lo    99f
     sub     x28, x27, #STATE_ROOT_AREA
     add     x23, x21, x28
-    mov     x9, #(24 + 64)                  /* the hash input: a ByteList of 64 bytes */
-    mov     x10, #24
     mov     x11, #64
     add     x12, x23, #STATE_ROOT_HASH
-    stp     x9, x10, [x12]
-    str     x11, [x12, #16]
+    str     x11, [x12, #88]
     mov     x1, x23
     ADDRESS x0, sr_zero_hashes
     bl      lantern_sr_zeros
@@ -1320,7 +1318,7 @@ LOCAL_FUNCTION lantern_sr_root
     add     x0, x2, x24, lsl #6
     add     x1, x0, #32
     add     x2, x2, x24, lsl #5
-    bl      lantern_sr_hash
+    SR_HASH_PAIR
     add     x24, x24, #1
     cmp     x24, x25
     b.lo    54b
@@ -1402,12 +1400,9 @@ SPEC_FUNCTION state_branch
     b.lo    99f
     sub     x28, x27, #STATE_ROOT_AREA
     add     x23, x21, x28
-    mov     x9, #(24 + 64)                  /* the hash input: a ByteList of 64 bytes */
-    mov     x10, #24
     mov     x11, #64
     add     x12, x23, #STATE_ROOT_HASH
-    stp     x9, x10, [x12]
-    str     x11, [x12, #16]
+    str     x11, [x12, #88]
     mov     x1, x23
     ADDRESS x0, sr_zero_hashes
     bl      lantern_sr_zeros
@@ -1458,7 +1453,7 @@ SPEC_FUNCTION state_branch
     add     x0, x0, x13, lsl #5
     mov     x1, x26
     mov     x2, x26
-    bl      lantern_sr_hash
+    SR_HASH_PAIR
     b       61b
 62: add     x26, x26, #32
     mov     x20, x25                        /* the roots of the levels before k, from level k - 1 down */
@@ -1507,7 +1502,7 @@ SPEC_FUNCTION state_branch
     add     x0, x2, x20, lsl #6
     add     x1, x0, #32
     add     x2, x2, x20, lsl #5
-    bl      lantern_sr_hash
+    SR_HASH_PAIR
     add     x20, x20, #1
     cmp     x20, x25
     b.lo    6b

@@ -2531,7 +2531,7 @@ private def wShaBase : Val := wBase + 80#64
 private def wTextSize : Nat := 80 + 1200
 private def wRsp : Val := 0x300008#64
 private def wRet : Val := 0x400000#64
-private def wArgs : Args := ⟨0x200000, 0x200020, 32, 0x200100, 0x200080⟩
+private def wArgs : Args := ⟨0x200000, 0x200018, 64, 0x200100, 0x200080⟩
 private def wShaBytes : ByteArray := ByteArray.mk Crypto.X86_64.image
 
 private theorem wShaBytes_size : wShaBytes.size = 1200 := by
@@ -2703,8 +2703,9 @@ private def wMemory : Lantern.Reference.Memory := fun p => wMem.read p
 
 end Witness
 
-theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := by
-  refine ⟨wEnv, wMemory, wArgs, ?_, ?_⟩
+theorem pairWitness : ∃ e m a, spec.entry m a ∧ machine.admissible e m a ∧
+    a.bytes = a.header + 24 ∧ a.length = 64 ∧ Apart a.header 88 a.lengthAddr 8 := by
+  refine ⟨wEnv, wMemory, wArgs, ?_, ?_, rfl, rfl, by unfold Apart wArgs; decide⟩
   · change entry wMemory wArgs
     have hlen : HoldsU64 wMemory wArgs.lengthAddr wArgs.length := by
       refine ⟨by decide, ?_⟩
@@ -2808,6 +2809,10 @@ theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := b
         · unfold Within wArgs at hw; dsimp only at hw; bv_omega
         · unfold Within wArgs at hw; dsimp only at hw; bv_omega
     · rfl
+
+theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := by
+  obtain ⟨e, m, a, he, ha, _⟩ := pairWitness
+  exact ⟨e, m, a, he, ha⟩
 
 end Lantern.Proofs.X86_64.lantern_sha256_at
 

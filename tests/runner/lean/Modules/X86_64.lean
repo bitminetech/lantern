@@ -362,6 +362,7 @@ import LanternModels.X86_64.lantern_sig_find_indexedImage
 import LanternModels.X86_64.lantern_sort_by_eligibilityImage
 import LanternModels.X86_64.lantern_sort_u64Image
 import LanternModels.X86_64.lantern_sr_cleanImage
+import LanternModels.X86_64.lantern_sr_hashImage
 import LanternModels.X86_64.lantern_sr_layoutImage
 import LanternModels.X86_64.lantern_sr_levels_usedImage
 import LanternModels.X86_64.lantern_sr_zerosImage
@@ -1691,6 +1692,7 @@ import LanternProofs.X86_64.lantern_sig_find_indexed.Equal
 import LanternProofs.X86_64.lantern_sort_by_eligibility.Equal
 import LanternProofs.X86_64.lantern_sort_u64.Equal
 import LanternProofs.X86_64.lantern_sr_clean.Equal
+import LanternProofs.X86_64.lantern_sr_hash.Equal
 import LanternProofs.X86_64.lantern_sr_layout.Equal
 import LanternProofs.X86_64.lantern_sr_levels_used.Equal
 import LanternProofs.X86_64.lantern_sr_zeros.Equal
