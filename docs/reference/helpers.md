@@ -2358,7 +2358,7 @@ lantern_compute_domain(domain_type, fork_version, genesis_validators_root, scrat
 
 ## Function `lantern_get_domain`
 
-lantern_compute_domain with the state's previous fork version before the fork epoch and its current one after.
+Use the previous fork version before the state's fork epoch and the current version at or after that epoch. Pass the selected version and the genesis validators root to `lantern_compute_domain`.
 
 ### Signature
 
@@ -2379,12 +2379,19 @@ lantern_get_domain(state, domain_type, epoch, scratch, out) -> status
 ### Returns
 
 - `LANTERN_OK`: `out` holds the domain.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` has fewer than `LANTERN_SCRATCH_FIXED` bytes.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` has fewer than `LANTERN_SCRATCH_FIXED` bytes. Output and scratch remain unchanged.
 
 ### Caller must
 
-- Pass the current epoch when the spec passes None.
+- Pass a pointer to the current epoch when the spec passes None.
+- Align state, epoch and scratch to eight bytes and the domain type and output to four bytes. Store the scratch capacity in its first eight bytes.
+- Keep scratch and output disjoint from one another and from all inputs.
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function does
+
+- Read the requested epoch and the fork epoch from their respective buffers. Select the previous version for a strictly earlier request and the current version otherwise.
+- Pass the domain type, selected version, genesis validators root, scratch and output to `lantern_compute_domain`. Return its status.
 
 ### Function never
 
@@ -2393,7 +2400,9 @@ lantern_get_domain(state, domain_type, epoch, scratch, out) -> status
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), zero bytes on ARM64 and RISC-V.
+- The tail transfer reuses the return address. Including all callees, stack use is bounded by 592 bytes on x86-64, 496 bytes on ARM64 and 560 bytes on RISC-V.
+- The requested epoch, the state's fork epoch and the scratch capacity are public for the trace proof.
 
 ### ABI
 

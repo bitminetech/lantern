@@ -612,18 +612,6 @@ SPEC_END get_beacon_proposer_indices
 
 /* ---------------------------------------------------------------- Domains and signing roots */
 
-SPEC_LEAF get_domain
-    mov     (%rdx), %rax
-    lea     (BeaconState_fork + Fork_previous_version)(%rdi), %r9
-    lea     (BeaconState_fork + Fork_current_version)(%rdi), %r10
-    cmp     (BeaconState_fork + Fork_epoch)(%rdi), %rax
-    cmovae  %r10, %r9                       # previous_version before the fork epoch
-    lea     BeaconState_genesis_validators_root(%rdi), %rdx
-    mov     %rsi, %rdi
-    mov     %r9, %rsi
-    jmp     lantern_compute_domain
-SPEC_END get_domain
-
 /* Locals: rsp+0 the SigningData value (object_root, domain), rsp+64 domain, rsp+72 scratch, rsp+80 out. */
 SPEC_FUNCTION compute_signing_root
     FRAME 96

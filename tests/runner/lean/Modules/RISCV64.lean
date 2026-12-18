@@ -133,6 +133,7 @@ import LanternModels.RISCV64.lantern_get_consolidation_churn_limitImage
 import LanternModels.RISCV64.lantern_get_current_epochImage
 import LanternModels.RISCV64.lantern_get_current_slotImage
 import LanternModels.RISCV64.lantern_get_current_store_epochImage
+import LanternModels.RISCV64.lantern_get_domainImage
 import LanternModels.RISCV64.lantern_get_eligible_validator_indicesImage
 import LanternModels.RISCV64.lantern_get_exit_churn_limitImage
 import LanternModels.RISCV64.lantern_get_finality_delayImage
@@ -759,6 +760,16 @@ import LanternProofs.RISCV64.GetAncestor.Safety
 import LanternProofs.RISCV64.GetAncestor.Segment
 import LanternProofs.RISCV64.GetAncestor.Stack
 import LanternProofs.RISCV64.GetAncestor.Witness
+import LanternProofs.RISCV64.GetDomain.Decode0
+import LanternProofs.RISCV64.GetDomain.Decode1
+import LanternProofs.RISCV64.GetDomain.Equal
+import LanternProofs.RISCV64.GetDomain.Pick
+import LanternProofs.RISCV64.GetDomain.Prepare
+import LanternProofs.RISCV64.GetDomain.Program
+import LanternProofs.RISCV64.GetDomain.Scalar
+import LanternProofs.RISCV64.GetDomain.Tail
+import LanternProofs.RISCV64.GetDomain.Walk
+import LanternProofs.RISCV64.GetDomain.Witness
 import LanternProofs.RISCV64.GloasConsolidation.Arithmetic
 import LanternProofs.RISCV64.GloasConsolidation.Body
 import LanternProofs.RISCV64.GloasConsolidation.Branches
@@ -1676,6 +1687,7 @@ import LanternProofs.RISCV64.lantern_get_consolidation_churn_limit.Equal
 import LanternProofs.RISCV64.lantern_get_current_epoch.Equal
 import LanternProofs.RISCV64.lantern_get_current_slot.Equal
 import LanternProofs.RISCV64.lantern_get_current_store_epoch.Equal
+import LanternProofs.RISCV64.lantern_get_domain.Equal
 import LanternProofs.RISCV64.lantern_get_eligible_validator_indices.Equal
 import LanternProofs.RISCV64.lantern_get_eligible_validator_indices.Program
 import LanternProofs.RISCV64.lantern_get_eligible_validator_indices.Replay

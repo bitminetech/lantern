@@ -133,6 +133,7 @@ import LanternModels.X86_64.lantern_get_consolidation_churn_limitImage
 import LanternModels.X86_64.lantern_get_current_epochImage
 import LanternModels.X86_64.lantern_get_current_slotImage
 import LanternModels.X86_64.lantern_get_current_store_epochImage
+import LanternModels.X86_64.lantern_get_domainImage
 import LanternModels.X86_64.lantern_get_eligible_validator_indicesImage
 import LanternModels.X86_64.lantern_get_exit_churn_limitImage
 import LanternModels.X86_64.lantern_get_finality_delayImage
@@ -653,6 +654,14 @@ import LanternProofs.X86_64.GetAncestor.Program
 import LanternProofs.X86_64.GetAncestor.Safety
 import LanternProofs.X86_64.GetAncestor.Steps
 import LanternProofs.X86_64.GetAncestor.Witness
+import LanternProofs.X86_64.GetDomain.Equal
+import LanternProofs.X86_64.GetDomain.Prepare
+import LanternProofs.X86_64.GetDomain.Program
+import LanternProofs.X86_64.GetDomain.Safety
+import LanternProofs.X86_64.GetDomain.Scalar
+import LanternProofs.X86_64.GetDomain.Steps
+import LanternProofs.X86_64.GetDomain.Tail
+import LanternProofs.X86_64.GetDomain.Witness
 import LanternProofs.X86_64.GloasConsolidation.Arithmetic
 import LanternProofs.X86_64.GloasConsolidation.Branch
 import LanternProofs.X86_64.GloasConsolidation.Calculate
@@ -1251,6 +1260,7 @@ import LanternProofs.X86_64.lantern_get_consolidation_churn_limit.Equal
 import LanternProofs.X86_64.lantern_get_current_epoch.Equal
 import LanternProofs.X86_64.lantern_get_current_slot.Equal
 import LanternProofs.X86_64.lantern_get_current_store_epoch.Equal
+import LanternProofs.X86_64.lantern_get_domain.Equal
 import LanternProofs.X86_64.lantern_get_eligible_validator_indices.Equal
 import LanternProofs.X86_64.lantern_get_exit_churn_limit.Equal
 import LanternProofs.X86_64.lantern_get_finality_delay.Equal

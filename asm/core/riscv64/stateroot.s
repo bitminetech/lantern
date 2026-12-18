@@ -497,6 +497,21 @@ SPEC_FUNCTION compute_domain
     .option pop
 SPEC_END compute_domain
 
+SPEC_LEAF get_domain
+    .option push
+    .option norvc
+    ld      t0, 0(a2)
+    LDQ     t1, a0, BeaconState_fork + Fork_epoch
+    ADDQ    t2, a0, BeaconState_fork + Fork_previous_version
+    bltu    t0, t1, 1f                      # previous_version before the fork epoch
+    ADDQ    t2, a0, BeaconState_fork + Fork_current_version
+1:  ADDQ    a2, a0, BeaconState_genesis_validators_root
+    mv      a0, a1
+    mv      a1, t2
+    j       lantern_compute_domain
+    .option pop
+SPEC_END get_domain
+
 .if FORK > FORK_PHASE0
 
 /* Copy the 41 zero roots from the first pointer to the work area at the second. */

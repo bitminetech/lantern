@@ -634,6 +634,8 @@ import Registered.RISCV64.lantern_compute_fork_data_root.Statement
 import Registered.RISCV64.lantern_compute_fork_data_root.Axioms
 import Registered.RISCV64.lantern_compute_domain.Statement
 import Registered.RISCV64.lantern_compute_domain.Axioms
+import Registered.RISCV64.lantern_get_domain.Statement
+import Registered.RISCV64.lantern_get_domain.Axioms
 import Registered.RISCV64.lantern_sr_zeros.Statement
 import Registered.RISCV64.lantern_sr_zeros.Axioms
 import Registered.RISCV64.lantern_merkle_zeros.Statement

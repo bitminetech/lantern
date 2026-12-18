@@ -634,6 +634,8 @@ import Registered.X86_64.lantern_compute_fork_data_root.Statement
 import Registered.X86_64.lantern_compute_fork_data_root.Axioms
 import Registered.X86_64.lantern_compute_domain.Statement
 import Registered.X86_64.lantern_compute_domain.Axioms
+import Registered.X86_64.lantern_get_domain.Statement
+import Registered.X86_64.lantern_get_domain.Axioms
 import Registered.X86_64.lantern_sr_zeros.Statement
 import Registered.X86_64.lantern_sr_zeros.Axioms
 import Registered.X86_64.lantern_merkle_zeros.Statement

@@ -497,6 +497,19 @@ SPEC_FUNCTION compute_domain
 1:  UNFRAME 48
 SPEC_END compute_domain
 
+SPEC_LEAF get_domain
+    mov     (%rdx), %rax
+    lea     (BeaconState_fork + Fork_previous_version)(%rdi), %r9
+    lea     (BeaconState_fork + Fork_current_version)(%rdi), %r10
+    mov     (BeaconState_fork + Fork_epoch)(%rdi), %r11
+    cmp     %r11, %rax
+    cmovae  %r10, %r9                       # previous_version before the fork epoch
+    lea     BeaconState_genesis_validators_root(%rdi), %rdx
+    mov     %rsi, %rdi
+    mov     %r9, %rsi
+    jmp     lantern_compute_domain
+SPEC_END get_domain
+
 .if FORK > FORK_PHASE0
 
 /* Copy the 41 zero roots from the first pointer to the work area at the second. */

@@ -16,6 +16,11 @@
  * docs/reference/state.md#function-lantern_zero
  */
 
+/* lantern_get_domain(state, domain_type, epoch, scratch, out)
+ * docs/reference/helpers.md#function-lantern_get_domain
+ * Five pointers. Select the version at *epoch and tail-call lantern_compute_domain.
+ */
+
 /* lantern_compute_domain(domain_type, fork_version, genesis_validators_root, scratch, out)
  * docs/reference/helpers.md#function-lantern_compute_domain
  * Five pointers. Calls lantern_compute_fork_data_root with a stack-local digest.

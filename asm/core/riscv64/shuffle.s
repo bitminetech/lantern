@@ -616,21 +616,6 @@ SPEC_END get_beacon_proposer_indices
 
 /* ---------------------------------------------------------------- Domains and signing roots */
 
-SPEC_FUNCTION get_domain
-    FRAME 0
-    ld      t0, 0(a2)
-    LDQ     t1, a0, BeaconState_fork + Fork_epoch
-    ADDQ    t2, a0, BeaconState_fork + Fork_previous_version
-    bltu    t0, t1, 1f                      # previous_version before the fork epoch
-    ADDQ    t2, a0, BeaconState_fork + Fork_current_version
-1:  mv      t3, a0
-    mv      a0, a1
-    mv      a1, t2
-    ADDQ    a2, t3, BeaconState_genesis_validators_root
-    call    lantern_compute_domain
-    UNFRAME 0
-SPEC_END get_domain
-
 /* Locals: sp+0 the SigningData value (object_root, domain), sp+64 domain, sp+72 scratch, sp+80 out. */
 SPEC_FUNCTION compute_signing_root
     FRAME 96
