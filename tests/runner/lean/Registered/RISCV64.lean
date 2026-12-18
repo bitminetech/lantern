@@ -588,6 +588,8 @@ import Registered.RISCV64.lantern_sort_by_eligibility.Statement
 import Registered.RISCV64.lantern_sort_by_eligibility.Axioms
 import Registered.RISCV64.lantern_store_justified_checkpoint_state.Statement
 import Registered.RISCV64.lantern_store_justified_checkpoint_state.Axioms
+import Registered.RISCV64.lantern_produce_slashed.Statement
+import Registered.RISCV64.lantern_produce_slashed.Axioms
 import Registered.RISCV64.lantern_seen_init.Statement
 import Registered.RISCV64.lantern_seen_init.Axioms
 import Registered.RISCV64.lantern_db_init.Statement

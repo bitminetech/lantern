@@ -160,10 +160,11 @@ def quiet (e : Env) (i : Nat) : Event := ⟨pcAt e i, e.state.sp, [], none⟩
 def finishLog (e : Env) (a : Args) : List Event :=
   [⟨pcAt e 31,e.state.sp,[⟨true,addr a.out,8⟩],none⟩, quiet e 32, quiet e 33]
 
-private def Runs (e : Env) (m : Lantern.Reference.Memory) (a : Args) (s : State)
+def Runs (e : Env) (m : Lantern.Reference.Memory) (a : Args) (s : State)
     (n : Nat) (log : List Event) : Prop :=
   ∃ f, DWalk e.prog e.mkEvent 0 s f log ∧ machine.returned e f ∧
     (get f 0).toNat = Status.OK ∧ HoldsU64 f.mem.read8 a.out n ∧
+    f.mem = e.state.mem.write64 (addr a.out) (addr n) ∧
     (∀ p, ¬contract.writable m a p → f.mem.read8 p = m p)
 
 private theorem apartReg {k j : Nat} (lo : 18 ≤ k) (hi : k ≤ 30) (small : j < 18) :
@@ -225,7 +226,7 @@ private theorem finish {e : Env} {m : Lantern.Reference.Memory} {a : Args}
   have third : Fragment e c d (quiet e 32) :=
     one (s := c) (i := ⟨32,by decide⟩) ha.1 loaded' h.running pc rfl rfl
       (movZStep e.prog c 0 0) (Event.mk.injEq .. |>.mpr ⟨pc,h.sp,rfl,rfl⟩)
-  refine ⟨f,second _ _ (third _ _ done),⟨⟨rfl,h.sp,?_,?_⟩,h.fp⟩,?_,?_,?_⟩
+  refine ⟨f,second _ _ (third _ _ done),⟨⟨rfl,h.sp,?_,?_⟩,h.fp⟩,?_,?_,rfl,?_⟩
   · intro j lo up
     exact saved j (by omega) (by omega)
   · exact saved 18 (by decide) (by decide)
@@ -908,7 +909,7 @@ theorem execution (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   exact ⟨f,step0 _ _ (step1 _ _ (step2 _ _ (step3 _ _ (step4 _ _ (step5 _ _ (step6 _ _ (step7 _ _ (step8 _ _ (step9 _ _ (walk)))))))))),post⟩
 
 
-private structure Safe (e : Env) (a : Args) (l : List Event) (fuel : Nat) : Prop where
+structure Safe (e : Env) (a : Args) (l : List Event) (fuel : Nat) : Prop where
   sp : ∀ ev ∈ l, ev.low = e.state.sp
   silent : calls e l = []
   accesses : ∀ x ∈ l.flatMap Event.accesses,
@@ -989,7 +990,7 @@ private theorem safeBegin (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   simp only [beginLog,base,Nat.add_assoc] at safe ⊢
   exact safe.raise (by omega)
 
-private theorem safety (e : Env) (m : Lantern.Reference.Memory) (a : Args) (_he : Entry m a) :
+theorem safety (e : Env) (m : Lantern.Reference.Memory) (a : Args) (_he : Entry m a) :
     Safe e a (footprint e m a) (stepBound m a) := by
   have hit : Safe e a (hitLog e a) 6 := ((((safeFinish e a).skip 29).skip 28).skip 23)
   have later := safeBegin e m a _ _ hit (by decide) (mid a) a.second (by unfold total;omega)
@@ -1026,7 +1027,7 @@ theorem equal : spec.Equal .arm64 stepBound machine := by
   have hs := safety e m a he
   have runOK := execution e m a he ha
   generalize footprint e m a = l at hs runOK
-  obtain ⟨t,walk,retOk,status,out,frame⟩ := runOK
+  obtain ⟨t,walk,retOk,status,out,_,frame⟩ := runOK
   refine ⟨⟨t, project e t l, l, walk, rfl⟩, ?_⟩
   intro f run ex
   obtain ⟨trace, hw, rfl⟩ := ex
@@ -1041,8 +1042,8 @@ theorem equal : spec.Equal .arm64 stepBound machine := by
   · exact Nat.le_of_eq (stackUse_eq_zero_of_sp e _ hs.sp)
 
 
-private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
-    (he : Entry m₁ a) (hp : SamePublic e₁ e₂)
+theorem sameLogAt {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    (he : Entry m₁ a) (hb : e₁.base = e₂.base) (hs : e₁.state.sp = e₂.state.sp)
     (hm : ∀ p, contract.readable m₁ a p → ¬contract.secret m₁ a p → m₁ p = m₂ p) :
     footprint e₁ m₁ a = footprint e₂ m₂ a := by
 
@@ -1065,16 +1066,16 @@ private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory}
       walkLog e₁ m₁ a l₁ d n = walkLog e₂ m₂ a l₂ d n := by
     subst l₁
     induction n generalizing d with
-    | zero => simp only [walkLog,missLog,quiet,shortLog,readLog,finishLog,pcAt,hp.1,hp.2.2.2.2.2.1]
+    | zero => simp only [walkLog,missLog,quiet,shortLog,readLog,finishLog,pcAt,hb,hs]
     | succ n ih =>
       have next := ih (d+8) (by omega)
-      simp only [walkLog,nd,val d (by omega),next,quiet,shortLog,readLog,finishLog,pcAt,hp.1,hp.2.2.2.2.2.1]
-  have hit : hitLog e₁ a = hitLog e₂ a := by simp only [hitLog,quiet,shortLog,readLog,finishLog,pcAt,hp.1,hp.2.2.2.2.2.1]
+      simp only [walkLog,nd,val d (by omega),next,quiet,shortLog,readLog,finishLog,pcAt,hb,hs]
+  have hit : hitLog e₁ a = hitLog e₂ a := by simp only [hitLog,quiet,shortLog,readLog,finishLog,pcAt,hb,hs]
   have second : secondLog e₁ m₁ a = secondLog e₂ m₂ a := by
     have later := aux _ _ hit (mid a+228) a.second (by unfold total;omega)
-    simp only [secondLog,beginLog,later,quiet,shortLog,readLog,finishLog,pcAt,hp.1,hp.2.2.2.2.2.1]
+    simp only [secondLog,beginLog,later,quiet,shortLog,readLog,finishLog,pcAt,hb,hs]
   have first := aux _ _ second (8+228) a.first (by unfold total mid;omega)
-  simp only [footprint,beginLog,first,quiet,shortLog,readLog,finishLog,pcAt,hp.1,hp.2.2.2.2.2.1]
+  simp only [footprint,beginLog,first,quiet,shortLog,readLog,finishLog,pcAt,hb,hs]
 
 theorem publicTrace : contract.PublicTrace (machine) := by
   intro e₁ e₂ m₁ m₂ a f₁ f₂ run₁ run₂ he₁ he₂ ha₁ ha₂ hp hm ex₁ ex₂
@@ -1084,7 +1085,7 @@ theorem publicTrace : contract.PublicTrace (machine) := by
   obtain ⟨t₂, hx₂, rfl⟩ := ex₂
   rw [(DWalk.unique hx₁ hw₁).2, (DWalk.unique hx₂ hw₂).2]
 
-  have same := sameLog he₁ hp hm
+  have same := sameLogAt he₁ hp.1 hp.2.2.2.2.2.1 hm
   have hs := (safety e₁ m₁ a he₁).silent
   have ht := (safety e₂ m₂ a he₂).silent
   generalize footprint e₁ m₁ a = l at hs same ⊢
@@ -1106,7 +1107,7 @@ theorem controlTrace : ControlTrace := by
   obtain ⟨t₁, hx₁, rfl⟩ := ex₁
   obtain ⟨t₂, hx₂, rfl⟩ := ex₂
   rw [(DWalk.unique hx₁ hw₁).2, (DWalk.unique hx₂ hw₂).2]
-  exact congrArg (List.map Event.pc) (sameLog he₁ hp hm)
+  exact congrArg (List.map Event.pc) (sameLogAt he₁ hp.1 hp.2.2.2.2.2.1 hm)
 
 private def sampleArgs : Args := ⟨0x2000038, 0x2010000, 0x2100000, 0, 0⟩
 private def sampleBase : Lantern.Reference.Address := 0x37b040

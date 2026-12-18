@@ -317,6 +317,7 @@ import LanternModels.ARM64.lantern_produce_healthImage
 import LanternModels.ARM64.lantern_produce_in_slashingImage
 import LanternModels.ARM64.lantern_produce_roomImage
 import LanternModels.ARM64.lantern_produce_same_dataImage
+import LanternModels.ARM64.lantern_produce_slashedImage
 import LanternModels.ARM64.lantern_produce_takes_slashingImage
 import LanternModels.ARM64.lantern_ptc_atImage
 import LanternModels.ARM64.lantern_ptc_voteImage
@@ -663,6 +664,18 @@ import LanternProofs.ARM64.ProduceAttBits
 import LanternProofs.ARM64.ProduceCopyBits
 import LanternProofs.ARM64.ProduceInSlashing
 import LanternProofs.ARM64.ProduceRoom
+import LanternProofs.ARM64.ProduceSlashed
+import LanternProofs.ARM64.ProduceSlashed.Blocks
+import LanternProofs.ARM64.ProduceSlashed.Call
+import LanternProofs.ARM64.ProduceSlashed.Equal
+import LanternProofs.ARM64.ProduceSlashed.Execute
+import LanternProofs.ARM64.ProduceSlashed.Frame
+import LanternProofs.ARM64.ProduceSlashed.Leave
+import LanternProofs.ARM64.ProduceSlashed.Loop
+import LanternProofs.ARM64.ProduceSlashed.Program
+import LanternProofs.ARM64.ProduceSlashed.Safety
+import LanternProofs.ARM64.ProduceSlashed.Steps
+import LanternProofs.ARM64.ProduceSlashed.Tests
 import LanternProofs.ARM64.ProduceTakesSlashing
 import LanternProofs.ARM64.ProposerReward.Args
 import LanternProofs.ARM64.ProposerReward.Children
@@ -1431,6 +1444,7 @@ import LanternProofs.ARM64.lantern_produce_health.Equal
 import LanternProofs.ARM64.lantern_produce_in_slashing.Equal
 import LanternProofs.ARM64.lantern_produce_room.Equal
 import LanternProofs.ARM64.lantern_produce_same_data.Equal
+import LanternProofs.ARM64.lantern_produce_slashed.Equal
 import LanternProofs.ARM64.lantern_produce_takes_slashing.Equal
 import LanternProofs.ARM64.lantern_ptc_at.Encode
 import LanternProofs.ARM64.lantern_ptc_at.Equal

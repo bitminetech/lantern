@@ -5397,13 +5397,17 @@ SPEC_FUNCTION node_produce_fold
     je      8f
 4:  cmpq    $GOSSIP_VOLUNTARY_EXIT, S7(%rsp)
     jne     5f
-    mov     8(%rbp), %rdi
+    mov     8(%rbp), %rax
+    mov     %rax, L(%rsp)
+    lea     L(%rsp), %rdi
     lea     PRODUCE_DRAFT_OPS(%r13), %rsi
-    mov     ProduceDraft_ops(%r13), %rdx
-    add     %rsi, %rdx
+    lea     ProduceDraft_ops(%r13), %rdx
+    lea     (L + 16)(%rsp), %rcx
     call    lantern_produce_slashed
     test    %rax, %rax
     jnz     8f
+    cmpq    $0, (L + 16)(%rsp)
+    jne     8f
 5:  mov     ProduceDraft_ops(%r13), %rcx
     lea     PRODUCE_DRAFT_OPS(%r13,%rcx), %rsi
     lea     (16 + 7)(%r12), %rax
@@ -8023,6 +8027,46 @@ LOCAL_FUNCTION lantern_produce_room
 1:  ret
 END_FUNCTION lantern_produce_room
 
+/* Four pointers: validator index, records, byte count, result flag.
+ * Pass the caller's aligned index and output directly to the membership
+ * check. Only inspect its output after the callee has initialized it. */
+LOCAL_FUNCTION lantern_produce_slashed
+    ENTER 0
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     (%rdx), %r12
+    mov     %rcx, %r13
+1:  test    %r12, %r12
+    jz      8f
+    mov     (%rbp), %rax
+    cmp     $GOSSIP_PROPOSER_SLASHING, %rax
+    jne     2f
+    mov     (%rbx), %rax
+    cmp     %rax, 24(%rbp)
+    je      9f
+    jmp     3f
+2:  cmp     $GOSSIP_ATTESTER_SLASHING, %rax
+    jne     3f
+    mov     %rbx, %rdi
+    mov     %rbp, %rsi
+    mov     %r13, %rdx
+    call    lantern_produce_in_slashing
+    cmpq    $0, (%r13)
+    jne     9f
+3:  mov     8(%rbp), %rax
+    add     $23, %rax
+    and     $-8, %rax
+    sub     %rax, %r12
+    add     %rax, %rbp
+    jmp     1b
+8:  xor     %eax, %eax
+    jmp     10f
+9:  mov     $1, %eax
+10: mov     %rax, (%r13)
+    xor     %eax, %eax
+    LEAVE 0
+END_FUNCTION lantern_produce_slashed
+
 /* Three pointers: validator index, drafted attester slashing, result flag.
  * Search both SSZ index lists. Write one exactly when both contain the index. */
 LOCAL_FUNCTION lantern_produce_in_slashing
@@ -8176,44 +8220,6 @@ LOCAL_FUNCTION lantern_produce_attester_slashings
     mov     %r15, %rdx
     LEAVE 16
 END_FUNCTION lantern_produce_attester_slashings
-
-/*
- * (index rdi, records rsi, their end rdx) -> rax = 1 when a proposer slashing record of
- * [rsi, rdx) has the index as its proposer, or an attester slashing record has it in both
- * attestations; else 0. rbx the index, rbp a record, r12 the end.
- */
-LOCAL_FUNCTION lantern_produce_slashed
-    ENTER 16
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-1:  cmp     %r12, %rbp
-    jae     8f
-    mov     (%rbp), %rax
-    cmp     $GOSSIP_PROPOSER_SLASHING, %rax
-    jne     2f
-    cmp     %rbx, (16 + 8)(%rbp)            # signed_header_1.message.proposer_index
-    je      9f
-    jmp     3f
-2:  cmp     $GOSSIP_ATTESTER_SLASHING, %rax
-    jne     3f
-    mov     %rbx, L(%rsp)
-    lea     L(%rsp), %rdi
-    mov     %rbp, %rsi
-    lea     (L + 8)(%rsp), %rdx
-    call    lantern_produce_in_slashing
-    cmpq    $0, (L + 8)(%rsp)
-    jnz     9f
-3:  mov     8(%rbp), %rax
-    add     $(16 + 7), %rax
-    and     $-8, %rax
-    add     %rax, %rbp
-    jmp     1b
-8:  xor     %eax, %eax
-    LEAVE 16
-9:  mov     $1, %eax
-    LEAVE 16
-END_FUNCTION lantern_produce_slashed
 
 /* SSZ bytes, lengths (SSZ and draft), draft records, output flag.
  * Check both SSZ offsets before walking the two sorted lists. For a common

@@ -17,7 +17,7 @@ set_option linter.unusedSimpArgs false
 
 
 
-private structure Safe (e : Env) (a : Args) (l : List Event) (fuel : Nat) : Prop where
+structure Safe (e : Env) (a : Args) (l : List Event) (fuel : Nat) : Prop where
   sp : ∀ ev ∈ l, ev.sp = e.cpu.reg 2
   silent : calls e l = []
   accesses : ∀ x ∈ l.flatMap Event.accesses,
@@ -99,7 +99,7 @@ private theorem safeBegin (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   simp only [beginLog,base,Nat.add_assoc] at safe ⊢
   exact safe.raise (by omega)
 
-private theorem safety (e : Env) (m : Lantern.Reference.Memory) (a : Args) (_he : Entry m a) :
+theorem safety (e : Env) (m : Lantern.Reference.Memory) (a : Args) (_he : Entry m a) :
     Safe e a (footprint e m a) (stepBound m a) := by
   have hit : Safe e a (hitLog e a) 6 := ((((safeFinish e a).skip 120).skip 116).skip 96)
   have later := safeBegin e m a _ _ hit (by decide) (mid a) a.second (by unfold total;omega)
@@ -131,8 +131,8 @@ private theorem access {e : Env} {m : Lantern.Reference.Memory} {a : Args} (he :
     rw [Nat.mod_eq_of_lt (by omega)]
     omega
 
-private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
-    (he : Entry m₁ a) (hp : SamePublic e₁ e₂)
+theorem sameLogAt {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    (he : Entry m₁ a) (hb : e₁.base = e₂.base) (hs : e₁.cpu.reg 2 = e₂.cpu.reg 2)
     (hm : ∀ p, contract.readable m₁ a p → ¬contract.secret m₁ a p → m₁ p = m₂ p) :
     footprint e₁ m₁ a = footprint e₂ m₂ a := by
 
@@ -155,16 +155,16 @@ private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory}
       walkLog e₁ m₁ a l₁ d n = walkLog e₂ m₂ a l₂ d n := by
     subst l₁
     induction n generalizing d with
-    | zero => simp only [walkLog,missLog,quiet,shortLog,readLog,finishLog,pcAt,hp.1,hp.2.2.2.2.2.2.1,writeLog]
+    | zero => simp only [walkLog,missLog,quiet,shortLog,readLog,finishLog,pcAt,hb,hs,writeLog]
     | succ n ih =>
       have next := ih (d+8) (by omega)
-      simp only [walkLog,nd,val d (by omega),next,quiet,shortLog,readLog,finishLog,pcAt,hp.1,hp.2.2.2.2.2.2.1,writeLog]
-  have hit : hitLog e₁ a = hitLog e₂ a := by simp only [hitLog,quiet,shortLog,readLog,finishLog,pcAt,hp.1,hp.2.2.2.2.2.2.1,writeLog]
+      simp only [walkLog,nd,val d (by omega),next,quiet,shortLog,readLog,finishLog,pcAt,hb,hs,writeLog]
+  have hit : hitLog e₁ a = hitLog e₂ a := by simp only [hitLog,quiet,shortLog,readLog,finishLog,pcAt,hb,hs,writeLog]
   have second : secondLog e₁ m₁ a = secondLog e₂ m₂ a := by
     have later := aux _ _ hit (mid a+228) a.second (by unfold total;omega)
-    simp only [secondLog,beginLog,later,quiet,shortLog,readLog,finishLog,pcAt,hp.1,hp.2.2.2.2.2.2.1,writeLog]
+    simp only [secondLog,beginLog,later,quiet,shortLog,readLog,finishLog,pcAt,hb,hs,writeLog]
   have first := aux _ _ second (8+228) a.first (by unfold total mid;omega)
-  simp only [footprint,beginLog,first,quiet,shortLog,readLog,finishLog,pcAt,hp.1,hp.2.2.2.2.2.2.1,writeLog]
+  simp only [footprint,beginLog,first,quiet,shortLog,readLog,finishLog,pcAt,hb,hs,writeLog]
 
 private theorem stackZero (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : Entry m a) : stackUse e (footprint e m a) = 0 := by
   have allSp := (safety e m a he).sp
@@ -225,7 +225,7 @@ theorem publicTrace : contract.PublicTrace (machine) := by
   obtain ⟨_, hr₂⟩ := expectedRun e₂ m₂ a ha₂ rep₂ ex₂
   rw [hr₁, hr₂]
   change Env at e₁ e₂
-  have same := sameLog he₁ hpub hmem
+  have same := sameLogAt he₁ hpub.1 hpub.2.2.2.2.2.2.1 hmem
   obtain ⟨hb, ht, _, hk, _, _, hp, _⟩ := hpub
   have hd (w : Bool) : dataBytes e₁ w (footprint e₁ m₁ a) = dataBytes e₂ w (footprint e₂ m₂ a) := by
     simp only [dataBytes,same,stack,image,hb,ht,hk,hp]
@@ -252,7 +252,7 @@ theorem controlTrace : ControlTrace := by
   have h₂ := (GenericSailWalk.unique hw₂ r₂.walk).2.2
   change Env at e₁ e₂
   rw [h₁, h₂]
-  exact congrArg (List.map Event.pc) (sameLog he₁ hpub hmem)
+  exact congrArg (List.map Event.pc) (sameLogAt he₁ hpub.1 hpub.2.2.2.2.2.2.1 hmem)
 
 private theorem rangePairwise (a n : Nat) :
     (List.range' a n).Pairwise (fun x y => (x == y) = false) := by

@@ -14360,40 +14360,60 @@ lantern_produce_same_data(a, b, out) -> status
 
 ## Function `lantern_produce_slashed`
 
-Whether drafted slashings slash an index.
+Tests whether any previously drafted slashing covers a validator index.
 
 ### Signature
 
 ```
-lantern_produce_slashed(index, records, end) -> flag
+lantern_produce_slashed(index, records, length, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `index` | input | u64 in a register |
-| `records` | input | the first draft record |
-| `end` | input | the end of the records |
+| `index` | input | u64 validator index |
+| `records` | input | sequence of draft records |
+| `length` | input | u64 byte count of the records including padding |
+| `out` | output | u64 flag |
+
+### Returns
+
+- Returns `LANTERN_OK`. The output is 1 if a matching record exists and 0 otherwise.
+
+### Caller must
+
+- Supply four 8-byte-aligned pointers with independently known readable input extents. The output word is writable and disjoint from the inputs. All data is public.
+- The draft occupies fewer than 2³² bytes. Each record contains a u64 kind, a u64 payload length, the payload and enough padding to align the next record to 8 bytes.
+- A proposer slashing has its proposer index at byte 8 of its payload. An attester slashing satisfies the [two-list framing requirements](#function-lantern_produce_in_slashing). Other payloads and padding are arbitrary.
 
 ### Function does
 
-- Returns 1 when a proposer slashing record has the index as its proposer, or an attester slashing record has it in both attestations; else 0.
+- Check the proposer index of each proposer slashing. For an attester slashing, call `lantern_produce_in_slashing` to test membership in both lists. Stop on the first match.
 
 ### Function never
 
-- Makes an OS call.
+- Changes input bytes, retains pointers or makes OS calls.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- The function uses 96 bytes of stack on all three ISAs. The nested call increases the x86-64 peak to 104 bytes including both return addresses.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_produce_slashed`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `index`, `records`, `end`.
+- The section 6 core ABI passes pointers to `index`, `records`, `length`, and `out` in that order. The integer return register holds the status.
+
+### Reference
+
+The [reference](../../lean/Reference/LanternReference/ProduceSlashed.lean) searches the draft. For a proposer slashing it compares the validator with the proposer of ETHLIB's first signed header. For an attester slashing it proves that membership in both lists agrees with ETHLIB's `slashableIndices`. The caller is responsible for record framing and slashing validity.
+
+### Proofs
+
+- The [record traversal proof](../../lean/Proofs/LanternProofs/ProduceSlashed.lean) establishes each field's extent and the entry conditions for [the nested membership check](#function-lantern_produce_in_slashing).
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_produce_slashed/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_produce_slashed/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_produce_slashed/Statement.lean) cover status, the flag, memory, ABI preservation, events and bounds. The proofs assume valid mappings and public inputs. The x86-64 and ARM64 models omit the x87 control word and FPCR respectively. RISC-V uses scalar Sail RAM.
+- The [linked checker](../../tests/runner/check_produce_slashed_linked.py) checks the call from the fold, the resolved nested call and both bodies. [Vectors](../../tests/runner/produce_slashed.c) run the linked pair with guarded inputs.
 
 ## Function `lantern_produce_standin`
 

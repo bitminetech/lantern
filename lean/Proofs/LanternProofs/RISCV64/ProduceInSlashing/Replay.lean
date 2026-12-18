@@ -125,7 +125,8 @@ def readLog (e : Env) (i p : Nat) : Event :=
 private def Runs (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     (u : SailMachine) (s : CPU) (log : List Event) : Prop :=
   ∃ f : Final, SailWalk e.canRead u s f.sail f.cpu log ∧ Returned e f ∧
-    SystemRegistersAgree u f.sail ∧ contract.result m a (f.cpu.reg 10).toNat f.cpu.mem ∧
+    SystemRegistersAgree u f.sail ∧ ScalarBoard f.sail ∧ StateAgrees e.canRead f.sail f.cpu ∧
+    contract.result m a (f.cpu.reg 10).toNat f.cpu.mem ∧
     (∀ q, ¬contract.writable m a q → f.cpu.mem q = m q)
 
 def writeLog (e : Env) (i p : Nat) : Event :=
@@ -206,12 +207,12 @@ private theorem close (ha : admitted e m a) (h : Ready e k u s)
     Runs e m a u s [quiet e k] := by
   have even : (s.reg 1).toNat % 2 = 0 := by
     rw [h.unchanged 1 (by decide)];exact ha.2.1.raEven
-  obtain ⟨v,rt,_,ag,sys⟩ := retireReturn u s h.agree h.board even
+  obtain ⟨v,rt,bd,ag,sys⟩ := retireReturn u s h.agree h.board even
   have step := step16 h.agree h.board h.code k evenK lim h.pc room returnInst wide dec rt
   let final : Final := ⟨v,cpuStep s returnInst⟩
   have obs : (⟨s.pc,s.reg 2,accesses s returnInst,none⟩ : Event) = quiet e k := by
     rw [h.pc,h.sp];rfl
-  refine ⟨final,?_,⟨?_,?_⟩,sys,ok⟩
+  refine ⟨final,?_,⟨?_,?_⟩,sys,bd,ag,ok⟩
   · rw [← obs]
     exact .last rfl step rfl ag
   · change s.reg 1 &&& ~~~(1#64) = e.cpu.reg 1
@@ -769,6 +770,8 @@ structure Replay (e : Env) (m : Lantern.Reference.Memory) (a : Args) where
   final : Final
   walk : SailWalk e.canRead e.sail e.cpu final.sail final.cpu (footprint e m a)
   returnAbi : Returned e final ∧ SystemRegistersAgree e.sail final.sail
+  boardEnd : ScalarBoard final.sail
+  agreesEnd : StateAgrees e.canRead final.sail final.cpu
   written : contract.result m a (final.cpu.reg 10).toNat final.cpu.mem
   frame : ∀ q, ¬contract.writable m a q → final.cpu.mem q = m q
 
@@ -880,7 +883,7 @@ theorem replay (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       (by simp (config := {decide := true}) only [s40, s36, s32, s28, s24, s20, s16, s12, s8, s4, putSelf, putOther, regPC, he.off1, he.off2, he.length, mid] <;> rfl)
   have run := step0.pre (step4.pre (step8.pre (step12.pre (step16.pre (step20.pre (step24.pre (step28.pre (step32.pre (step36.pre (rest))))))))))
 
-  obtain ⟨f,hw,ret,sys,w,frame⟩ := run
-  exact ⟨⟨f,hw,⟨ret,sys⟩,w,frame⟩⟩
+  obtain ⟨f,hw,ret,sys,bd,ag,w,frame⟩ := run
+  exact ⟨⟨f,hw,⟨ret,sys⟩,bd,ag,w,frame⟩⟩
 
 end Lantern.Proofs.RISCV64.ProduceInSlashing

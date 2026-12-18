@@ -10479,6 +10479,42 @@
           ]
         }
       },
+      "lantern_produce_slashed": {
+        "contract": "Lantern.Reference.ProduceSlashed",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_produce_slashed.equal",
+          "step_bound": "Lantern.X86_64.lantern_produce_slashed.stepBound",
+          "machine": "Lantern.X86_64.lantern_produce_slashed.machine",
+          "public_trace": "Lantern.X86_64.lantern_produce_slashed.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_produce_slashed.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_produce_slashed.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_produce_slashed.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_produce_slashed.equal",
+          "step_bound": "Lantern.ARM64.lantern_produce_slashed.stepBound",
+          "machine": "Lantern.ARM64.lantern_produce_slashed.machine",
+          "public_trace": "Lantern.ARM64.lantern_produce_slashed.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_produce_slashed.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_produce_slashed.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_produce_slashed.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_produce_slashed.equal",
+          "step_bound": "Lantern.RISCV64.lantern_produce_slashed.stepBound",
+          "machine": "Lantern.RISCV64.lantern_produce_slashed.machine",
+          "public_trace": "Lantern.RISCV64.lantern_produce_slashed.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_produce_slashed.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_produce_slashed.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_produce_slashed.Equal"
+          ]
+        }
+      },
       "lantern_seen_init": {
         "contract": "Lantern.Reference.SeenInit",
         "x86_64": {

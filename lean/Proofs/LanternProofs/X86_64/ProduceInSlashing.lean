@@ -184,12 +184,12 @@ private theorem codeRetAddr (e : Env) (h : Image e) (j : Nat) (hj : j < 8) :
 
 
 abbrev Log := List (Val × Instr)
-private def output (e : Env) (a : Args) (v : Nat) :=
+def output (e : Env) (a : Args) (v : Nat) :=
   e.cpu.mem.writeSize .q (addr a.out) (addr v)
 
-private def Runs (e : Env) (a : Args) (s : Cpu) (v : Nat) (tr : Log) (acc : List DataAccess) : Prop :=
+def Runs (e : Env) (a : Args) (s : Cpu) (v : Nat) (tr : Log) (acc : List DataAccess) : Prop :=
   ∃ f, Run e.fetch s tr f ∧ closes 0 tr = true ∧ (f.regs.get .rax).toNat = Status.OK ∧
-    machine.returned e f ∧ f.mem = output e a v ∧ accessList (observe s (tr.map Prod.snd)) = acc ∧
+    machine.returned e f ∧ f.ms = none ∧ f.mem = output e a v ∧ accessList (observe s (tr.map Prod.snd)) = acc ∧
     calls e (observe s (tr.map Prod.snd)) = [] ∧
     (∀ x ∈ observe s (tr.map Prod.snd), x.1.regs.get .rsp = e.cpu.regs.get .rsp)
 
@@ -227,11 +227,11 @@ private theorem prepend {e : Env} {m : Memory} {a : Args} (ha : admitted e m a)
     {n : Nat} {rest : Log} {remaining : List DataAccess}
     (tail : Runs e a t n rest remaining) :
     Runs e a s n ((e.base+addr i,op)::rest) (items ++ remaining) := by
-  obtain ⟨f,walk,closed,status,abi,frame,data,callsTail,sp⟩ := tail
+  obtain ⟨f,walk,closed,status,abi,liveF,frame,data,callsTail,sp⟩ := tail
   have obs : observe s (((e.base+addr i,op)::rest).map Prod.snd) =
       (s,op)::observe t (rest.map Prod.snd) := by
     rw [ht]; rfl
-  refine ⟨f,?_,?_,status,abi,frame,?_,?_,?_⟩
+  refine ⟨f,?_,?_,status,abi,liveF,frame,?_,?_,?_⟩
   · rw [← h.pc]
     refine .step h.live (encodedFetch ha.1 bytes h.pc found (by rw [bodySize]; exact fits)) ?_
     rw [← ht]; exact walk
@@ -260,7 +260,7 @@ private theorem done {e : Env} {m : Memory} {a : Args} (he : Entry m a) (ha : ad
     exact unchanged he _ (fun hw => (ha.2.stackApart _ (codeRetAddr e ha.1 j hj)).2.2 hw)
   have can : canonical (s.mem.readSize .q (s.regs.get .rsp)) = true := mem.symm ▸ ha.2.returnCanonical
   let f := step returnInstr s
-  obtain ⟨_,mf,pcf,dff,spf,gf⟩ := Lantern.Proofs.X86_64.lantern_app_fork.step_i36 s p.live can
+  obtain ⟨liveF,mf,pcf,dff,spf,gf⟩ := Lantern.Proofs.X86_64.lantern_app_fork.step_i36 s p.live can
   have preserved : Returned e f := by
     refine ⟨pcf.trans mem,spf.trans (congrArg (· + 8) p.sp),?_,dff.trans p.direction⟩
     intro g hg
@@ -270,7 +270,7 @@ private theorem done {e : Env} {m : Memory} {a : Args} (he : Entry m a) (ha : ad
     apply p.regs <;> rcases hg with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   have post : (f.regs.get .rax).toNat = Status.OK :=
     congrArg BitVec.toNat ((gf .rax (by decide)).trans zero)
-  refine ⟨f,?_,rfl,post,⟨preserved,(returnFP p.live can).trans p.fp⟩,mf.trans p.memory,?_,rfl,?_⟩
+  refine ⟨f,?_,rfl,post,⟨preserved,(returnFP p.live can).trans p.fp⟩,liveF,mf.trans p.memory,?_,rfl,?_⟩
   · rw [← p.pc]
     exact .step p.live (encodedFetch ha.1 (p.memory.symm ▸ afterStore he ha v) p.pc op
       (by rw [bodySize]; exact bound)) (.nil _)
@@ -1299,11 +1299,11 @@ private theorem writeAccess {a : Args} {m : Memory} (he : Entry m a) {q : Val}
 
 
 
-private def okAccess (e : Env) (a : Args) (x : DataAccess) : Prop :=
+def okAccess (e : Env) (a : Args) (x : DataAccess) : Prop :=
     x = ⟨false,e.cpu.regs.get .rsp,8⟩ ∨ x = ⟨true,addr a.out,8⟩ ∨
       x = ⟨false,addr a.index,8⟩ ∨ ∃ d n, d+n ≤ extent a ∧ x = ⟨false,addr (a.record+d),n⟩
 
-private theorem allowed (e : Env) (m : Memory) (a : Args) (_he : Entry m a) (x : DataAccess)
+theorem allowed (e : Env) (m : Memory) (a : Args) (_he : Entry m a) (x : DataAccess)
     (h : x ∈ accesses e m a) : okAccess e a x := by
   have exit (hx : x ∈ exitData e a) : okAccess e a x := by
     simp [exitData] at hx
@@ -1374,7 +1374,7 @@ private theorem stackExact {e : Env} {obs : List (Cpu × Instr)}
 
 
 
-private theorem lengthBound (e : Env) (m : Memory) (a : Args) (_he : Entry m a) :
+theorem lengthBound (e : Env) (m : Memory) (a : Args) (_he : Entry m a) :
     (trace e m a).length ≤ stepBound m a := by
   have aux (tail : Log) (cap : 4 ≤ tail.length) (d n : Nat) :
       (path e m a tail d n).length ≤ 7*n+3+tail.length := by
@@ -1404,7 +1404,7 @@ theorem equal : spec.Equal .x86_64 stepBound machine := by
   have live : (trace e m a).map Prod.snd ≠ [] := by
     simp [trace]
   generalize trace e m a = tr at hrun len live
-  obtain ⟨f,hr,hcl,hs,habi,mem,hacc,hc,hsp⟩ := hrun
+  obtain ⟨f,hr,hcl,hs,habi,_,mem,hacc,hc,hsp⟩ := hrun
   refine ⟨⟨f,project e f tr,⟨tr,hr,hcl,rfl⟩⟩,?_⟩
   intro f' run ⟨tr',hr',hcl',hrun'⟩
   obtain ⟨rfl,rfl⟩ := closes_unique hr hcl hr' hcl'
@@ -1443,8 +1443,9 @@ private theorem sameData {e₁ e₂ : Env} {l₁ l₂ : List (Cpu × Instr)}
   rfl
 
 
-private theorem samePath {e₁ e₂ : Env} {m₁ m₂ : Memory} {a : Args}
-    (he : Entry m₁ a) (hp : SamePublic e₁ e₂)
+theorem samePath {e₁ e₂ : Env} {m₁ m₂ : Memory} {a : Args}
+    (he : Entry m₁ a) (hb : e₁.base = e₂.base)
+    (hsp : e₁.cpu.regs.get .rsp = e₂.cpu.regs.get .rsp)
     (hm : ∀ p, contract.readable m₁ a p → ¬contract.secret m₁ a p → m₁ p = m₂ p) :
     trace e₁ m₁ a = trace e₂ m₂ a ∧ accesses e₁ m₁ a = accesses e₂ m₂ a := by
 
@@ -1468,43 +1469,43 @@ private theorem samePath {e₁ e₂ : Env} {m₁ m₂ : Memory} {a : Args}
         path e₁ m₁ a l₁ d n = path e₂ m₂ a l₂ d n := by
       subst l₁
       induction n generalizing d with
-      | zero => simp only [path,missPath,hp.1,endLog]
+      | zero => simp only [path,missPath,hb,endLog]
       | succ n ih =>
         have next := ih (d+8) (by omega)
-        simp only [path,nd,val d (by omega),next,hp.1,endLog]
-    have hit : hitPath e₁ a = hitPath e₂ a := by simp only [hitPath,hp.1,endLog]
+        simp only [path,nd,val d (by omega),next,hb,endLog]
+    have hit : hitPath e₁ a = hitPath e₂ a := by simp only [hitPath,hb,endLog]
     have second : secondPath e₁ m₁ a = secondPath e₂ m₂ a := by
       have later := aux _ _ hit (mid a+228) a.second (by unfold total;omega)
-      simp only [secondPath,beginPath,later,hp.1,endLog]
+      simp only [secondPath,beginPath,later,hb,endLog]
     have first := aux _ _ second (8+228) a.first (by unfold total mid;omega)
-    simp only [trace,beginPath,first,hp.1,endLog]
+    simp only [trace,beginPath,first,hb,endLog]
   · have aux (l₁ l₂ : List DataAccess) (same : l₁ = l₂) (d n : Nat) (fit : d+8*n ≤ total a) :
         items e₁ m₁ a l₁ d n = items e₂ m₂ a l₂ d n := by
       subst l₁
       induction n generalizing d with
-      | zero => simp only [items,missItems,hp.2.2.2.2.2.1,exitData]
+      | zero => simp only [items,missItems,hsp,exitData]
       | succ n ih =>
         have next := ih (d+8) (by omega)
-        simp only [items,nd,val d (by omega),next,hp.2.2.2.2.2.1,exitData]
-    have hit : hitItems e₁ a = hitItems e₂ a := by simp only [hitItems,hp.2.2.2.2.2.1,exitData]
+        simp only [items,nd,val d (by omega),next,hsp,exitData]
+    have hit : hitItems e₁ a = hitItems e₂ a := by simp only [hitItems,hsp,exitData]
     have second : secondItems e₁ m₁ a = secondItems e₂ m₂ a := by
       have later := aux _ _ hit (mid a+228) a.second (by unfold total;omega)
-      simp only [secondItems,beginItems,later,hp.2.2.2.2.2.1,exitData]
+      simp only [secondItems,beginItems,later,hsp,exitData]
     have first := aux _ _ second (8+228) a.first (by unfold total mid;omega)
-    simp only [accesses,beginItems,first,hp.2.2.2.2.2.1,exitData]
+    simp only [accesses,beginItems,first,hsp,exitData]
 
 theorem publicTrace : contract.PublicTrace (machine) := by
   intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ he₁ he₂ ha₁ ha₂ hpub hm hx₁ hx₂
 
   have u := execution e₁ m₁ a he₁ ha₁
   have v := execution e₂ m₂ a he₂ ha₂
-  obtain ⟨ht,hd⟩ := samePath he₁ hpub hm
+  obtain ⟨ht,hd⟩ := samePath he₁ hpub.1 hpub.2.2.2.2.2.1 hm
   generalize trace e₁ m₁ a = t₁ at u ht
   generalize trace e₂ m₂ a = t₂ at v ht
   generalize accesses e₁ m₁ a = x₁ at u hd
   generalize accesses e₂ m₂ a = x₂ at v hd
-  obtain ⟨_,hw₁,hcl₁,_,_,_,hacc₁,hc₁,_⟩ := u
-  obtain ⟨_,hw₂,hcl₂,_,_,_,hacc₂,hc₂,_⟩ := v
+  obtain ⟨_,hw₁,hcl₁,_,_,_,_,hacc₁,hc₁,_⟩ := u
+  obtain ⟨_,hw₂,hcl₂,_,_,_,_,hacc₂,hc₂,_⟩ := v
   obtain ⟨l₁, hr₁, hclose₁, hp₁⟩ := hx₁
   obtain ⟨l₂, hr₂, hclose₂, hp₂⟩ := hx₂
   obtain ⟨rfl, rfl⟩ := closes_unique hw₁ hcl₁ hr₁ hclose₁
@@ -1527,7 +1528,7 @@ theorem controlTrace : ControlTrace := by
   obtain ⟨l₂, hr₂, hclose₂, rfl⟩ := hx₂
   obtain ⟨rfl, rfl⟩ := closes_unique hw₁ hcl₁ hr₁ hclose₁
   obtain ⟨rfl, rfl⟩ := closes_unique hw₂ hcl₂ hr₂ hclose₂
-  exact congrArg (List.map Prod.fst) (samePath he₁ hpub hm).1
+  exact congrArg (List.map Prod.fst) (samePath he₁ hpub.1 hpub.2.2.2.2.2.1 hm).1
 
 set_option maxHeartbeats 7000000 in
 theorem nonVacuity : ∃ e m a, spec.entry m a ∧ (machine).admissible e m a := by

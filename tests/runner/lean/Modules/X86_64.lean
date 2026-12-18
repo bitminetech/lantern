@@ -317,6 +317,7 @@ import LanternModels.X86_64.lantern_produce_healthImage
 import LanternModels.X86_64.lantern_produce_in_slashingImage
 import LanternModels.X86_64.lantern_produce_roomImage
 import LanternModels.X86_64.lantern_produce_same_dataImage
+import LanternModels.X86_64.lantern_produce_slashedImage
 import LanternModels.X86_64.lantern_produce_takes_slashingImage
 import LanternModels.X86_64.lantern_ptc_atImage
 import LanternModels.X86_64.lantern_ptc_voteImage
@@ -716,6 +717,19 @@ import LanternProofs.X86_64.ProduceCopyBits
 import LanternProofs.X86_64.ProduceCopyBits.Program
 import LanternProofs.X86_64.ProduceInSlashing
 import LanternProofs.X86_64.ProduceRoom
+import LanternProofs.X86_64.ProduceSlashed
+import LanternProofs.X86_64.ProduceSlashed.Blocks
+import LanternProofs.X86_64.ProduceSlashed.Decide
+import LanternProofs.X86_64.ProduceSlashed.Equal
+import LanternProofs.X86_64.ProduceSlashed.Invoke
+import LanternProofs.X86_64.ProduceSlashed.Leave
+import LanternProofs.X86_64.ProduceSlashed.Loop
+import LanternProofs.X86_64.ProduceSlashed.Nested
+import LanternProofs.X86_64.ProduceSlashed.Program
+import LanternProofs.X86_64.ProduceSlashed.Safety
+import LanternProofs.X86_64.ProduceSlashed.Scalar
+import LanternProofs.X86_64.ProduceSlashed.Stack
+import LanternProofs.X86_64.ProduceSlashed.Tests
 import LanternProofs.X86_64.ProduceTakesSlashing
 import LanternProofs.X86_64.ProposerReward.Branch
 import LanternProofs.X86_64.ProposerReward.Chunk
@@ -1513,6 +1527,7 @@ import LanternProofs.X86_64.lantern_produce_health.Equal
 import LanternProofs.X86_64.lantern_produce_in_slashing.Equal
 import LanternProofs.X86_64.lantern_produce_room.Equal
 import LanternProofs.X86_64.lantern_produce_same_data.Equal
+import LanternProofs.X86_64.lantern_produce_slashed.Equal
 import LanternProofs.X86_64.lantern_produce_takes_slashing.Equal
 import LanternProofs.X86_64.lantern_ptc_at.Encode
 import LanternProofs.X86_64.lantern_ptc_at.Equal
