@@ -1704,27 +1704,22 @@ LOCAL_FUNCTION lantern_app_bytes_join
 9:  LEAVE 32
 END_FUNCTION lantern_app_bytes_join
 
-/* The buffer of the id x0 goes back to the OS, and the last entry takes its place. */
+/* Decrement the count and replace the selected row with the final one. */
 LOCAL_FUNCTION lantern_app_buf_drop
-    FRAME 48
-    APP_FIND_BUF (16 + 16)
-    cbz     x0, 9f
-    str     x0, [sp, #16]
-    add     x1, x0, #16
-    add     x0, x0, #8
-    CALL_GLOBAL lantern_shell_unmap
-    ldr     x9, [sp, #16]
-    add     x12, x19, #APP_BUFS
-    ldp     x10, x11, [x12]
-    sub     x11, x11, #1
-    str     x11, [x12, #8]
-    mov     x13, #APP_BUF_ENTRY
-    madd    x10, x11, x13, x10
-    ldp     x13, x14, [x10]
-    stp     x13, x14, [x9]
-    ldr     x13, [x10, #16]
-    str     x13, [x9, #16]
-9:  UNFRAME 48
+    UNWIND_END_PROLOGUE
+    ldr     x13, [x1]
+    sub     x9, x13, #1
+    mov     x10, #APP_BUF_ENTRY
+    madd    x11, x9, x10, x2
+    ldr     x10, [x0]
+    add     x12, x2, x10
+    str     x9, [x1]
+    .irp off, 0, 8, 16
+    ldr     x9, [x11, #\off]
+    str     x9, [x12, #\off]
+    .endr
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_app_buf_drop
 
 /*
@@ -3607,7 +3602,20 @@ LOCAL_FUNCTION lantern_app_actions
     ccmp    x9, #NODE_ACT_BYTES_FREE, #4, ne
     b.ne    4f
     ldr     x0, [x20, #16]                  /* STATE_FREE, BYTES_FREE */
+    APP_FIND_BUF (L + 0)
+    cbz     x0, 8f
+    ldr     x2, [x19, #APP_BUFS]
+    sub     x9, x0, x2
+    ldp     x10, x11, [x0, #8]
+    str     x9, [sp, #L]
+    stp     x10, x11, [sp, #(L + 8)]
+    add     x0, sp, #L
+    ADDQ    x1, x19, (APP_BUFS + 8)
     bl      lantern_app_buf_drop
+    cbnz    x0, 8f
+    add     x0, sp, #(L + 8)
+    add     x1, sp, #(L + 16)
+    CALL_GLOBAL lantern_shell_unmap
     b       8f
 4:  cmp     x9, #NODE_ACT_WORK
     b.ne    5f

@@ -1808,30 +1808,26 @@ LOCAL_FUNCTION lantern_app_bytes_join
 9:  LEAVE 32
 END_FUNCTION lantern_app_bytes_join
 
-/* The buffer of the id a0 goes back to the OS, and the last entry takes its place. */
+/* Decrement the count and replace the selected row with the final one. */
 LOCAL_FUNCTION lantern_app_buf_drop
-    FRAME 48
-    APP_FIND_BUF (0 + 16)
-    beqz    a0, 9f
-    sd      a0, 0(sp)
-    addi    a1, a0, 16
-    addi    a0, a0, 8
-    CALL_GLOBAL lantern_shell_unmap
-    ld      t0, 0(sp)                       # the entry
-    LDQ     t1, s1, APP_BUFS
-    LDQ     t2, s1, (APP_BUFS + 8)
-    addi    t2, t2, -1
-    STQ     t2, s1, (APP_BUFS + 8)
-    li      t3, APP_BUF_ENTRY
-    mul     t3, t2, t3
-    add     t1, t1, t3                      # the last entry
-    ld      t3, 0(t1)
-    sd      t3, 0(t0)
-    ld      t3, 8(t1)
-    sd      t3, 8(t0)
-    ld      t3, 16(t1)
-    sd      t3, 16(t0)
-9:  UNFRAME 48
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a1)
+    addi    t0, t0, -1
+    li      t1, APP_BUF_ENTRY
+    mul     t2, t0, t1
+    add     t2, a2, t2
+    ld      t3, 0(a0)
+    add     t3, a2, t3
+    sd      t0, 0(a1)
+    .irp off, 0, 8, 16
+    ld      t0, \off(t2)
+    sd      t0, \off(t3)
+    .endr
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_app_buf_drop
 
 /*
@@ -3773,7 +3769,22 @@ LOCAL_FUNCTION lantern_app_actions
     li      t1, NODE_ACT_BYTES_FREE
     bne     t0, t1, 4f
 31: ld      a0, 16(s2)                      # STATE_FREE, BYTES_FREE
+    APP_FIND_BUF (L + 0)
+    beqz    a0, 8f
+    LDQ     a2, s1, APP_BUFS
+    sub     t0, a0, a2
+    ld      t1, 8(a0)
+    ld      t2, 16(a0)
+    sd      t0, L(sp)
+    sd      t1, L+8(sp)
+    sd      t2, L+16(sp)
+    addi    a0, sp, L
+    ADDQ    a1, s1, (APP_BUFS + 8)
     call    lantern_app_buf_drop
+    bnez    a0, 8f
+    addi    a0, sp, L+8
+    addi    a1, sp, L+16
+    CALL_GLOBAL lantern_shell_unmap
     j       8f
 4:  li      t1, NODE_ACT_WORK
     bne     t0, t1, 5f

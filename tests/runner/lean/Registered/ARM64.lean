@@ -562,6 +562,8 @@ import Registered.ARM64.lantern_app_db_history.Statement
 import Registered.ARM64.lantern_app_db_history.Axioms
 import Registered.ARM64.lantern_app_buf_grow.Statement
 import Registered.ARM64.lantern_app_buf_grow.Axioms
+import Registered.ARM64.lantern_app_buf_drop.Statement
+import Registered.ARM64.lantern_app_buf_drop.Axioms
 import Registered.ARM64.lantern_seen_init.Statement
 import Registered.ARM64.lantern_seen_init.Axioms
 import Registered.ARM64.lantern_db_init.Statement

@@ -562,6 +562,8 @@ import Registered.RISCV64.lantern_app_db_history.Statement
 import Registered.RISCV64.lantern_app_db_history.Axioms
 import Registered.RISCV64.lantern_app_buf_grow.Statement
 import Registered.RISCV64.lantern_app_buf_grow.Axioms
+import Registered.RISCV64.lantern_app_buf_drop.Statement
+import Registered.RISCV64.lantern_app_buf_drop.Axioms
 import Registered.RISCV64.lantern_seen_init.Statement
 import Registered.RISCV64.lantern_seen_init.Axioms
 import Registered.RISCV64.lantern_db_init.Statement

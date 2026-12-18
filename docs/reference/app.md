@@ -25,7 +25,7 @@ The binary: options, startup and the loop.
 - [`lantern_app_base64url`](#function-lantern_app_base64url): decodes a base64url text.
 - [`lantern_app_boot_nodes`](#function-lantern_app_boot_nodes): gives the node the records of --boot-nodes.
 - [`lantern_app_buf_add`](#function-lantern_app_buf_add): adds a BufferId table entry.
-- [`lantern_app_buf_drop`](#function-lantern_app_buf_drop): gives the buffer of an id back to the OS.
+- [`lantern_app_buf_drop`](#function-lantern_app_buf_drop) removes a BufferId table entry.
 - [`lantern_app_buf_find`](#function-lantern_app_buf_find): the BufferId table entry of an id.
 - [`lantern_app_buf_grow`](#function-lantern_app_buf_grow) sizes a doubled BufferId table.
 - [`lantern_app_builder_answer`](#function-lantern_app_builder_answer): queues the NODE_EV_BUILDER of a builder slot's call.
@@ -329,6 +329,7 @@ lantern_app_actions()
 - First lantern_app_sigs: the gossip attestation signatures of the step, checked at once on the pool.
 - Does BYTES_PUT, STATE_COPY, STATE_FREE and BYTES_FREE on the BufferId table, and each WORK with lantern_app_work, in the order of the step's actions.
 - Hands each Beacon API, database, discv5, engine and builder action to its part of the app.
+- For STATE_FREE and BYTES_FREE, look up the id and skip absent entries. Save the mapping address and size, call [lantern_app_buf_drop](#function-lantern_app_buf_drop) with the selected byte offset, and release the saved mapping only after success.
 
 ### Function never
 
@@ -1044,39 +1045,58 @@ lantern_app_buf_add(id, memory, bytes) -> status
 
 ## Function `lantern_app_buf_drop`
 
-Gives the buffer of an id back to the OS.
+Remove one occupied BufferId entry by moving the last row into its place.
 
 ### Signature
 
 ```
-lantern_app_buf_drop(id)
+lantern_app_buf_drop(index, count, rows) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `id` | input | u64 in a register |
+| `index` | input | Byte offset of the selected entry, little-endian u64 |
+| `count` | state | Number of live entries, little-endian u64 |
+| `rows` | state | Occupied prefix of the table, 24 bytes per entry, each an id, address and size in little-endian u64 words |
+
+### Returns
+
+- Returns `OK` (0) for every valid selection.
+
+### Caller must
+
+- Lend disjoint, 8-byte-aligned public regions. Supply 8 readable bytes for the index and 8 exclusively accessible bytes for the count. Establish the table extent independently and lend the live prefix exclusively for this call.
+- The count must match the occupied prefix and the byte offset must select one complete row at a multiple of 24. The action handler checks the lookup before deriving the offset and saves the removed mapping for release.
 
 ### Function does
 
-- Unmaps the buffer, and the table's last entry takes its place.
+- Decrement count. Replace the selected row with all three original words of the final entry. Removing the final entry itself changes only the logical count.
 
 ### Function never
 
-- Makes an OS call.
+- Follows a recorded pointer, retains a pointer, calls another function or accesses the OS.
+
+### Effects
+
+- Writes only count and the selected row. The caller retains ownership of all mappings.
 
 ### Limits
 
-- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V. Takes 15 instructions on x86-64 and ARM64 and 16 on RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_app_buf_drop`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `id`.
+- L0, local to the app object. The core ABI takes pointers in the order `index`, `count`, `rows`.
+
+### Reference
+
+- [AppBufDrop.ref](../../lean/Reference/LanternReference/AppBufDrop.lean) decodes the count and the three source words with ETHLIB.
+
+### Proofs
+
+- See the `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_buf_drop/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_buf_drop/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_buf_drop/Statement.lean).
 
 ## Function `lantern_app_buf_find`
 

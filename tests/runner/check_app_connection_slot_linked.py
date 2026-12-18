@@ -20,11 +20,10 @@ BUFFER = "lantern_app_buf_find"
 BUFFER_FRAMES = {
     "lantern_app_buf_add": (32, 48, 32, 1),
     "lantern_app_bytes_join": (32, 96, 0, 2),
-    "lantern_app_buf_drop": (16, 32, 16, 1),
     "lantern_app_db_append": (16, 32, 16, 1),
     "lantern_app_db_archive": (336, 400, 304, 1),
     "lantern_app_db_state": (128, 192, 96, 2),
-    "lantern_app_actions": (32, 96, 0, 2),
+    "lantern_app_actions": (32, 96, 0, 3),
     "lantern_app_state_bytes": (80, 144, 48, 1),
     "lantern_app_met_sources": (64, 128, 32, 2),
 }

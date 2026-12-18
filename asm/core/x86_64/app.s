@@ -1783,29 +1783,22 @@ LOCAL_FUNCTION lantern_app_bytes_join
 9:  LEAVE 32
 END_FUNCTION lantern_app_bytes_join
 
-/* The buffer of the id rdi goes back to the OS, and the last entry takes its place. */
+/* Decrement the count and replace the selected row with the final one. */
 LOCAL_FUNCTION lantern_app_buf_drop
-    FRAME 48
-    APP_FIND_BUF (0 + 16)
-    test    %rax, %rax
-    jz      9f
-    mov     %rax, (%rsp)
-    lea     8(%rax), %rdi
-    lea     16(%rax), %rsi
-    CALL_GLOBAL lantern_shell_unmap
-    mov     (%rsp), %rdi                    # the entry
-    mov     (APP_BUFS + 8)(%rbx), %rcx
-    dec     %rcx
-    mov     %rcx, (APP_BUFS + 8)(%rbx)
-    imul    $APP_BUF_ENTRY, %rcx, %rax
-    add     APP_BUFS(%rbx), %rax            # the last entry
-    mov     (%rax), %rdx
-    mov     %rdx, (%rdi)
-    mov     8(%rax), %rdx
-    mov     %rdx, 8(%rdi)
-    mov     16(%rax), %rdx
-    mov     %rdx, 16(%rdi)
-9:  UNFRAME 48
+    UNWIND_END_PROLOGUE
+    mov     (%rsi), %r9
+    lea     -1(%r9), %rax
+    imul    $APP_BUF_ENTRY, %rax, %r10
+    add     %rdx, %r10
+    mov     (%rdi), %r8
+    add     %rdx, %r8
+    mov     %rax, (%rsi)
+    .irp off, 0, 8, 16
+    mov     \off(%r10), %rax
+    mov     %rax, \off(%r8)
+    .endr
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_buf_drop
 
 /*
@@ -3740,7 +3733,24 @@ LOCAL_FUNCTION lantern_app_actions
     cmp     $NODE_ACT_BYTES_FREE, %rax
     jne     4f
 31: mov     16(%rbp), %rdi                  # STATE_FREE, BYTES_FREE
+    APP_FIND_BUF (L + 0)
+    test    %rax, %rax
+    jz      8f
+    mov     8(%rax), %rcx
+    mov     %rcx, L+8(%rsp)
+    mov     16(%rax), %rcx
+    mov     %rcx, L+16(%rsp)
+    mov     APP_BUFS(%rbx), %rdx
+    sub     %rdx, %rax
+    mov     %rax, L(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (APP_BUFS + 8)(%rbx), %rsi
     call    lantern_app_buf_drop
+    test    %rax, %rax
+    jnz     8f
+    lea     L+8(%rsp), %rdi
+    lea     L+16(%rsp), %rsi
+    CALL_GLOBAL lantern_shell_unmap
     jmp     8f
 4:  cmp     $NODE_ACT_WORK, %rax
     jne     5f

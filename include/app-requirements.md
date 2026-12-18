@@ -5,3 +5,5 @@
 [Startup](../docs/reference/app.md#function-lantern_app_start) bounds the discovered segment range for [history sizing](../docs/reference/app.md#function-lantern_app_db_history).
 
 [Buffer insertion](../docs/reference/app.md#function-lantern_app_buf_add) checks the input limits for [table growth](../docs/reference/app.md#function-lantern_app_buf_grow) and owns the allocation, copy and release.
+
+[Action handling](../docs/reference/app.md#function-lantern_app_actions) owns the lookup and mapping release around [BufferId table removal](../docs/reference/app.md#function-lantern_app_buf_drop).
