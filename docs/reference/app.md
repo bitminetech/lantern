@@ -36,7 +36,7 @@ The binary: options, startup and the loop.
 - [`lantern_app_builder_handle`](#function-lantern_app_builder_handle): the Handle of a builder slot's connection.
 - [`lantern_app_builder_request`](#function-lantern_app_builder_request): starts a NODE_ACT_BUILDER call.
 - [`lantern_app_bytes_join`](#function-lantern_app_bytes_join): does a NODE_ACT_BYTES_JOIN.
-- [`lantern_app_categories`](#function-lantern_app_categories): reads the metrics categories of --metrics.
+- [`lantern_app_categories`](#function-lantern_app_categories) matches a category for --metrics.
 - [`lantern_app_checkpoint`](#function-lantern_app_checkpoint): reads the anchor of --checkpoint-state and --checkpoint-block.
 - [`lantern_app_db_append`](#function-lantern_app_db_append): does a NODE_ACT_DB_APPEND.
 - [`lantern_app_db_archive`](#function-lantern_app_db_archive): does a NODE_ACT_DB_ARCHIVE.
@@ -1596,44 +1596,58 @@ lantern_app_bytes_join(action)
 
 ## Function `lantern_app_categories`
 
-Reads the metrics categories of --metrics.
+Select a category mask by matching one command-line name against a table row.
 
 ### Signature
 
 ```
-lantern_app_categories(start, end) -> (status, bits)
+lantern_app_categories(view, row, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `start` | input | the text's first byte |
-| `end` | input | the address after its last byte |
+| `view` | input | A 32-byte key containing a little-endian u64 name length and 24 name bytes |
+| `row` | input | A little-endian u64 category mask followed by a 32-byte key |
+| `out` | output | A little-endian u64 |
+
+### Returns
+
+- Returns OK (0). The output equals the row mask if all 32 key bytes match and zero otherwise.
+
+### Caller must
+
+- Lend aligned, public, readable buffers of 32 and 40 bytes and a separate 8-byte aligned writable output. All three start on 8-byte boundaries.
+- The comparison accepts any key bytes and mask. For option parsing, use a nonempty name of at most 24 bytes with zero padding and rows with nonzero masks from the [option table](../../include/app_options.inc).
 
 ### Function does
 
-- Returns 0 and the bits of the categories: names of `app_categories_table` with commas between them, none or more.
-- Returns 1 for another text.
+- Compare the length and padded name byte for byte, including zero bytes, and select the matching mask.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads the prior result, retains pointers, modifies inputs or calls any other function.
+
+### Effects
+
+- Writes only the output word.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use including return address is 8 bytes on x86-64 and zero on ARM64 and RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_app_categories`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x1, x9 to x15; rax, rcx, rdx, rdi, r8 to r10; a0, a1, t0 to t6.
-- Argument order: `start`, `end`.
+- L0, local to the common object. Pass pointers to the key, row and result under the core ABI.
+
+### Reference
+
+- [AppCategories.ref](../../lean/Reference/LanternReference/AppCategories.lean) uses ETHLIB packed byte equality and little-endian decoding.
+
+### Proofs
+
+- The `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_categories/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_categories/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_categories/Statement.lean).
 
 ## Function `lantern_app_checkpoint`
 

@@ -18,6 +18,7 @@ import LanternModels.RISCV64.lantern_app_buf_findImage
 import LanternModels.RISCV64.lantern_app_buf_growImage
 import LanternModels.RISCV64.lantern_app_builder_failImage
 import LanternModels.RISCV64.lantern_app_builder_handleImage
+import LanternModels.RISCV64.lantern_app_categoriesImage
 import LanternModels.RISCV64.lantern_app_db_fileImage
 import LanternModels.RISCV64.lantern_app_db_fitImage
 import LanternModels.RISCV64.lantern_app_db_historyImage
@@ -1253,6 +1254,9 @@ import LanternProofs.RISCV64.lantern_app_builder_fail.Equal
 import LanternProofs.RISCV64.lantern_app_builder_fail.Program
 import LanternProofs.RISCV64.lantern_app_builder_fail.Replay
 import LanternProofs.RISCV64.lantern_app_builder_handle.Equal
+import LanternProofs.RISCV64.lantern_app_categories.Equal
+import LanternProofs.RISCV64.lantern_app_categories.Program
+import LanternProofs.RISCV64.lantern_app_categories.Replay
 import LanternProofs.RISCV64.lantern_app_db_file.Equal
 import LanternProofs.RISCV64.lantern_app_db_fit.Equal
 import LanternProofs.RISCV64.lantern_app_db_fit.Program

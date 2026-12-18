@@ -18,6 +18,7 @@ import LanternModels.X86_64.lantern_app_buf_findImage
 import LanternModels.X86_64.lantern_app_buf_growImage
 import LanternModels.X86_64.lantern_app_builder_failImage
 import LanternModels.X86_64.lantern_app_builder_handleImage
+import LanternModels.X86_64.lantern_app_categoriesImage
 import LanternModels.X86_64.lantern_app_db_fileImage
 import LanternModels.X86_64.lantern_app_db_fitImage
 import LanternModels.X86_64.lantern_app_db_historyImage
@@ -944,6 +945,7 @@ import LanternProofs.X86_64.lantern_app_buf_find.Equal
 import LanternProofs.X86_64.lantern_app_buf_grow.Equal
 import LanternProofs.X86_64.lantern_app_builder_fail.Equal
 import LanternProofs.X86_64.lantern_app_builder_handle.Equal
+import LanternProofs.X86_64.lantern_app_categories.Equal
 import LanternProofs.X86_64.lantern_app_db_file.Equal
 import LanternProofs.X86_64.lantern_app_db_fit.Equal
 import LanternProofs.X86_64.lantern_app_db_history.Equal

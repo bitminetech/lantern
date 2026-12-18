@@ -83,48 +83,30 @@ LOCAL_FUNCTION lantern_app_ipv4
     ret
 END_FUNCTION lantern_app_ipv4
 
-/*
- * rax = 0 and rdx = the bits of the metrics categories rdi to rsi, names of app_categories_table
- * with commas between them, none or more; else rax = 1. Uses rcx, rdi, r8-r10.
- */
+/* Select a row mask by comparing the complete padded key, including length. */
 LOCAL_FUNCTION lantern_app_categories
     UNWIND_END_PROLOGUE
-    xor     %edx, %edx                      # the bits
-    cmp     %rsi, %rdi
-    je      8f                              # no category
-1:  mov     %rdi, %r8                       # a name: up to a comma or the end
-2:  cmp     %rsi, %r8
-    jae     3f
-    cmpb    $0x2c, (%r8)                    # ,
-    je      3f
-    inc     %r8
-    jmp     2b
-3:  mov     %r8, %r9                        # its length: 1 or more
-    sub     %rdi, %r9
-    jz      9f
-    lea     app_categories_table(%rip), %r10
-4:  lea     app_categories_end(%rip), %rax
-    cmp     %rax, %r10
-    jae     9f                              # not a category
-    cmp     8(%r10), %r9
-    jne     6f
-    xor     %ecx, %ecx
-5:  movzbl  (%rdi,%rcx), %eax
-    cmp     16(%r10,%rcx), %al
-    jne     6f
-    inc     %rcx
-    cmp     %r9, %rcx
-    jb      5b
-    or      (%r10), %rdx
-    cmp     %rsi, %r8                       # the next name, past the comma
-    jae     8f
-    lea     1(%r8), %rdi
-    jmp     1b
-6:  add     $APP_CATEGORY_BYTES, %r10
-    jmp     4b
-8:  xor     %eax, %eax
-    ret
-9:  mov     $1, %eax
+    mov     (%rdi), %rax
+    mov     8(%rsi), %r9
+    xor     %r9, %rax
+    mov     8(%rdi), %rcx
+    mov     16(%rsi), %r9
+    xor     %r9, %rcx
+    or      %rcx, %rax
+    mov     16(%rdi), %rcx
+    mov     24(%rsi), %r9
+    xor     %r9, %rcx
+    or      %rcx, %rax
+    mov     24(%rdi), %rcx
+    mov     32(%rsi), %r9
+    xor     %r9, %rcx
+    or      %rcx, %rax
+    mov     (%rsi), %r8
+    xor     %r9d, %r9d
+    test    %rax, %rax
+    cmovne  %r9, %r8
+    mov     %r8, (%rdx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_app_categories
 
@@ -135,7 +117,7 @@ END_FUNCTION lantern_app_categories
  * L+8 its length, L+16 the option's argument, L+24 a log level.
  */
 FUNCTION lantern_app_options
-    ENTER 32
+    ENTER 112
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -331,13 +313,57 @@ FUNCTION lantern_app_options
     jmp     25b
 26: mov     (L + 24)(%rsp), %rdx
     jmp     23b
-27: mov     S8(%rsp), %rdi                  # metrics categories: their bits; an empty value has none
+27: mov     S8(%rsp), %rdi
     add     %rbx, %rdi
     mov     S9(%rsp), %rsi
     add     %rdi, %rsi
+    mov     %rsi, (L + 40)(%rsp)
+    movq    $0, (L + 48)(%rsp)
+    cmp     %rsi, %rdi
+    je      289f
+281: movq    $0, (L + 72)(%rsp)
+    movq    $0, (L + 80)(%rsp)
+    movq    $0, (L + 88)(%rsp)
+    xor     %ecx, %ecx
+282: cmp     %rsi, %rdi
+    jae     283f
+    movzbl  (%rdi), %eax
+    cmp     $44, %al
+    je      283f
+    cmp     $24, %rcx
+    jae     90f
+    mov     %al, (L + 72)(%rsp,%rcx)
+    inc     %rcx
+    inc     %rdi
+    jmp     282b
+283: test    %rcx, %rcx
+    jz      90f
+    mov     %rdi, (L + 32)(%rsp)
+    mov     %rcx, (L + 64)(%rsp)
+    ADDRESS %rsi, app_categories_table
+284: ADDRESS %rax, app_categories_end
+    cmp     %rax, %rsi
+    jae     90f
+    mov     %rsi, (L + 56)(%rsp)
+    lea     (L + 64)(%rsp), %rdi
+    lea     (L + 96)(%rsp), %rdx
     call    lantern_app_categories
     test    %rax, %rax
     jnz     90f
+    mov     (L + 96)(%rsp), %rax
+    test    %rax, %rax
+    jnz     285f
+    mov     (L + 56)(%rsp), %rsi
+    add     $APP_CATEGORY_BYTES, %rsi
+    jmp     284b
+285: or      %rax, (L + 48)(%rsp)
+    mov     (L + 32)(%rsp), %rdi
+    mov     (L + 40)(%rsp), %rsi
+    cmp     %rsi, %rdi
+    jae     289f
+    inc     %rdi
+    jmp     281b
+289: mov     (L + 48)(%rsp), %rdx
     jmp     23b
 50: mov     %r13, S10(%rsp)                 # --network-dir is required
     cmpq    $0, (AppOptions_network_dir + 8)(%rbp)
@@ -354,11 +380,11 @@ FUNCTION lantern_app_options
     je      90f
 51: movq    $0, (%r12)
     xor     %eax, %eax
-    LEAVE 32
+    LEAVE 112
 91: mov     (L + 16)(%rsp), %rax            # a fault of the option's argument
     mov     %rax, S10(%rsp)
 90: mov     S10(%rsp), %rax                 # a fault of the value's argument
     mov     %rax, (%r12)
     mov     $LANTERN_INVALID_OPTION, %eax
-    LEAVE 32
+    LEAVE 112
 END_FUNCTION lantern_app_options

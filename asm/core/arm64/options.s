@@ -82,53 +82,30 @@ LOCAL_FUNCTION lantern_app_ipv4
     ret
 END_FUNCTION lantern_app_ipv4
 
-/*
- * x0 = 0 and x1 = the bits of the metrics categories x0 to x1, names of app_categories_table
- * with commas between them, none or more; else x0 = 1. Uses x9-x15.
- */
+/* Select a row mask by comparing the complete padded key, including length. */
 LOCAL_FUNCTION lantern_app_categories
     UNWIND_END_PROLOGUE
-    mov     x9, #0                          /* the bits */
-    cmp     x0, x1
-    b.eq    8f                              /* no category */
-1:  mov     x10, x0                         /* a name: up to a comma or the end */
-2:  cmp     x10, x1
-    b.hs    3f
-    ldrb    w11, [x10]
-    cmp     w11, #0x2c                      /* , */
-    b.eq    3f
-    add     x10, x10, #1
-    b       2b
-3:  subs    x11, x10, x0                    /* its length: 1 or more */
-    b.eq    9f
-    ADDRESS x12, app_categories_table
-4:  ADDRESS x13, app_categories_end
-    cmp     x12, x13
-    b.hs    9f                              /* not a category */
-    ldr     x13, [x12, #8]
-    cmp     x13, x11
-    b.ne    6f
+    ldr     x9, [x0]
+    ldr     x11, [x1, #8]
+    eor     x9, x9, x11
+    ldr     x10, [x0, #8]
+    ldr     x11, [x1, #16]
+    eor     x10, x10, x11
+    orr     x9, x9, x10
+    ldr     x10, [x0, #16]
+    ldr     x11, [x1, #24]
+    eor     x10, x10, x11
+    orr     x9, x9, x10
+    ldr     x10, [x0, #24]
+    ldr     x11, [x1, #32]
+    eor     x10, x10, x11
+    orr     x9, x9, x10
+    ldr     x12, [x1]
     mov     x13, #0
-5:  ldrb    w14, [x0, x13]
-    add     x15, x12, #16
-    ldrb    w15, [x15, x13]
-    cmp     w14, w15
-    b.ne    6f
-    add     x13, x13, #1
-    cmp     x13, x11
-    b.lo    5b
-    ldr     x13, [x12]
-    orr     x9, x9, x13
-    cmp     x10, x1                         /* the next name, past the comma */
-    b.hs    8f
-    add     x0, x10, #1
-    b       1b
-6:  add     x12, x12, #APP_CATEGORY_BYTES
-    b       4b
-8:  mov     x1, x9
+    cmp     x9, #0
+    csel    x12, x12, x13, eq
+    str     x12, [x2]
     mov     x0, #0
-    ret
-9:  mov     x0, #1
     ret
 END_FUNCTION lantern_app_categories
 
@@ -139,7 +116,7 @@ END_FUNCTION lantern_app_categories
  * L+8 its length, L+16 the option's argument, L+24 a log level.
  */
 FUNCTION lantern_app_options
-    ENTER (32 + 16)
+    ENTER 112
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -322,10 +299,52 @@ FUNCTION lantern_app_options
     b       25b
 26: ldr     x1, [sp, #(L + 24)]
     b       23b
-27: add     x0, x19, x26                    /* metrics categories: their bits; an empty value has none */
-    add     x1, x0, x27
+27: add     x9, x19, x26
+    add     x10, x9, x27
+    str     x10, [sp, #(L + 40)]
+    str     xzr, [sp, #(L + 48)]
+    cbz     x27, 289f
+281: stp     xzr, xzr, [sp, #(L + 72)]
+    str     xzr, [sp, #(L + 88)]
+    add     x11, sp, #(L + 72)
+    mov     x12, #0
+282: cmp     x9, x10
+    b.hs    283f
+    ldrb    w13, [x9]
+    cmp     w13, #44
+    b.eq    283f
+    cmp     x12, #24
+    b.hs    90f
+    strb    w13, [x11, x12]
+    add     x12, x12, #1
+    add     x9, x9, #1
+    b       282b
+283: cbz     x12, 90f
+    str     x9, [sp, #(L + 32)]
+    str     x12, [sp, #(L + 64)]
+    ADDRESS x1, app_categories_table
+284: ADDRESS x10, app_categories_end
+    cmp     x1, x10
+    b.hs    90f
+    str     x1, [sp, #(L + 56)]
+    add     x0, sp, #(L + 64)
+    add     x2, sp, #(L + 96)
     bl      lantern_app_categories
     cbnz    x0, 90f
+    ldr     x9, [sp, #(L + 96)]
+    cbnz    x9, 285f
+    ldr     x1, [sp, #(L + 56)]
+    add     x1, x1, #APP_CATEGORY_BYTES
+    b       284b
+285: ldr     x10, [sp, #(L + 48)]
+    orr     x10, x10, x9
+    str     x10, [sp, #(L + 48)]
+    ldp     x9, x10, [sp, #(L + 32)]
+    cmp     x9, x10
+    b.hs    289f
+    add     x9, x9, #1
+    b       281b
+289: ldr     x1, [sp, #(L + 48)]
     b       23b
 50: ldr     x9, [x20, #(AppOptions_network_dir + 8)]    /* --network-dir is required */
     mov     x28, x22
@@ -344,9 +363,9 @@ FUNCTION lantern_app_options
     cbz     x9, 90f
 51: str     xzr, [x21]
     mov     x0, #LANTERN_OK
-    LEAVE (32 + 16)
+    LEAVE 112
 91: ldr     x28, [sp, #(L + 16)]            /* a fault of the option's argument */
 90: str     x28, [x21]                      /* a fault of the value's argument */
     mov     x0, #LANTERN_INVALID_OPTION
-    LEAVE (32 + 16)
+    LEAVE 112
 END_FUNCTION lantern_app_options

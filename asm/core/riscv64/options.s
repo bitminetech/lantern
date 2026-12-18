@@ -87,48 +87,34 @@ LOCAL_FUNCTION lantern_app_ipv4
     ret
 END_FUNCTION lantern_app_ipv4
 
-/*
- * a0 = 0 and a1 = the bits of the metrics categories a0 to a1, names of app_categories_table
- * with commas between them, none or more; else a0 = 1. Uses t0-t6.
- */
+/* Select a row mask by comparing the complete padded key, including length. */
 LOCAL_FUNCTION lantern_app_categories
     UNWIND_END_PROLOGUE
-    li      t0, 0                           # the bits
-    beq     a0, a1, 8f                      # no category
-1:  mv      t1, a0                          # a name: up to a comma or the end
-2:  bgeu    t1, a1, 3f
-    lbu     t2, 0(t1)
-    li      t3, 0x2c                        # ,
-    beq     t2, t3, 3f
-    addi    t1, t1, 1
-    j       2b
-3:  sub     t2, t1, a0                      # its length: 1 or more
-    beqz    t2, 9f
-    ADDRESS t3, app_categories_table
-4:  ADDRESS t4, app_categories_end
-    bgeu    t3, t4, 9f                      # not a category
-    ld      t4, 8(t3)
-    bne     t4, t2, 6f
-    li      t4, 0
-5:  add     t5, a0, t4
-    lbu     t5, 0(t5)
-    add     t6, t3, t4
-    lbu     t6, 16(t6)
-    bne     t5, t6, 6f
-    addi    t4, t4, 1
-    bltu    t4, t2, 5b
-    ld      t4, 0(t3)
-    or      t0, t0, t4
-    bgeu    t1, a1, 8f                      # the next name, past the comma
-    addi    a0, t1, 1
-    j       1b
-6:  addi    t3, t3, APP_CATEGORY_BYTES
-    j       4b
-8:  mv      a1, t0
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t2, 8(a1)
+    xor     t0, t0, t2
+    ld      t1, 8(a0)
+    ld      t2, 16(a1)
+    xor     t1, t1, t2
+    or      t0, t0, t1
+    ld      t1, 16(a0)
+    ld      t2, 24(a1)
+    xor     t1, t1, t2
+    or      t0, t0, t1
+    ld      t1, 24(a0)
+    ld      t2, 32(a1)
+    xor     t1, t1, t2
+    or      t0, t0, t1
+    ld      t1, 0(a1)
+    sltu    t0, zero, t0
+    addi    t0, t0, -1
+    and     t0, t1, t0
+    sd      t0, 0(a2)
     li      a0, 0
     ret
-9:  li      a0, 1
-    ret
+    .option pop
 END_FUNCTION lantern_app_categories
 
 /*
@@ -138,13 +124,13 @@ END_FUNCTION lantern_app_categories
  * the option's argument, L+24 a log level.
  */
 FUNCTION lantern_app_options
-    ENTER 32
+    ENTER 112
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
     mv      a0, s2                          # the defaults
     li      a1, AppOptions__size
-    ZERO_ALIGNED a0, a1, (88 + 32)
+    ZERO_ALIGNED a0, a1, (88 + 112)
     li      t0, APP_DEFAULT_PORT
     sd      t0, AppOptions_port(s2)
     li      t0, APP_DEFAULT_HTTP_PORT
@@ -323,10 +309,52 @@ FUNCTION lantern_app_options
     j       25b
 26: ld      a1, (L + 24)(sp)
     j       23b
-27: add     a0, s1, s8                      # metrics categories: their bits; an empty value has none
-    add     a1, a0, s9
+27: add     t0, s1, s8
+    add     t1, t0, s9
+    sd      t1, (L + 40)(sp)
+    sd      zero, (L + 48)(sp)
+    beqz    s9, 289f
+281: sd      zero, (L + 72)(sp)
+    sd      zero, (L + 80)(sp)
+    sd      zero, (L + 88)(sp)
+    addi    t2, sp, (L + 72)
+    li      t3, 0
+282: bgeu    t0, t1, 283f
+    lbu     t4, 0(t0)
+    li      t5, 44
+    beq     t4, t5, 283f
+    li      t5, 24
+    bgeu    t3, t5, 90f
+    add     t5, t2, t3
+    sb      t4, 0(t5)
+    addi    t3, t3, 1
+    addi    t0, t0, 1
+    j       282b
+283: beqz    t3, 90f
+    sd      t0, (L + 32)(sp)
+    sd      t3, (L + 64)(sp)
+    ADDRESS a1, app_categories_table
+284: ADDRESS t1, app_categories_end
+    bgeu    a1, t1, 90f
+    sd      a1, (L + 56)(sp)
+    addi    a0, sp, (L + 64)
+    addi    a2, sp, (L + 96)
     call    lantern_app_categories
     bnez    a0, 90f
+    ld      t0, (L + 96)(sp)
+    bnez    t0, 285f
+    ld      a1, (L + 56)(sp)
+    addi    a1, a1, APP_CATEGORY_BYTES
+    j       284b
+285: ld      t1, (L + 48)(sp)
+    or      t1, t1, t0
+    sd      t1, (L + 48)(sp)
+    ld      t0, (L + 32)(sp)
+    ld      t1, (L + 40)(sp)
+    bgeu    t0, t1, 289f
+    addi    t0, t0, 1
+    j       281b
+289: ld      a1, (L + 48)(sp)
     j       23b
 50: mv      s10, s4                         # --network-dir is required
     ld      t0, (AppOptions_network_dir + 8)(s2)
@@ -342,9 +370,9 @@ FUNCTION lantern_app_options
     beqz    t0, 90f
 51: sd      zero, 0(s3)
     li      a0, LANTERN_OK
-    LEAVE 32
+    LEAVE 112
 91: ld      s10, (L + 16)(sp)               # a fault of the option's argument
 90: sd      s10, 0(s3)                      # a fault of the value's argument
     li      a0, LANTERN_INVALID_OPTION
-    LEAVE 32
+    LEAVE 112
 END_FUNCTION lantern_app_options

@@ -21,6 +21,7 @@ import LanternReference.AppBufFind
 import LanternReference.AppBufGrow
 import LanternReference.AppBuilderFail
 import LanternReference.AppBuilderHandle
+import LanternReference.AppCategories
 import LanternReference.AppConnectionSlot
 import LanternReference.AppDbFile
 import LanternReference.AppDbFit

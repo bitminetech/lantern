@@ -570,6 +570,8 @@ import Registered.ARM64.lantern_app_base64url.Statement
 import Registered.ARM64.lantern_app_base64url.Axioms
 import Registered.ARM64.lantern_node_type_of_kind.Statement
 import Registered.ARM64.lantern_node_type_of_kind.Axioms
+import Registered.ARM64.lantern_app_categories.Statement
+import Registered.ARM64.lantern_app_categories.Axioms
 import Registered.ARM64.lantern_seen_init.Statement
 import Registered.ARM64.lantern_seen_init.Axioms
 import Registered.ARM64.lantern_db_init.Statement
