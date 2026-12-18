@@ -34,6 +34,17 @@
     mov     %r11, (\reg)
 .endm
 
+/* Spill the bound set and value into two available caller words and pass
+ * the selected Histogram directly, without an implicit App argument. */
+.macro APP_OBSERVE pos
+    mov     %rsi, (L + \pos)(%rsp)
+    mov     %rdx, (L + \pos + 8)(%rsp)
+    lea     APP_METRICS(%rbx,%rdi), %rdi
+    lea     (L + \pos)(%rsp), %rsi
+    lea     (L + \pos + 8)(%rsp), %rdx
+    call    lantern_app_met_obs
+.endm
+
 /* Read slot and the portable fork schedule prefix, write the active fork, return status 0. */
 LOCAL_FUNCTION lantern_app_fork
     UNWIND_END_PROLOGUE
@@ -3431,7 +3442,7 @@ LOCAL_FUNCTION lantern_app_db_state
     mov     %rax, %rdx
     mov     $AppMetrics_anchor_seconds, %edi
     mov     $METRIC_BOUNDS_DEFAULT, %esi
-    call    lantern_app_met_obs
+    APP_OBSERVE 96
     jmp     98f
 89: lea     (L + 56)(%rsp), %rdi            # the file closes
     CALL_GLOBAL lantern_shell_close
@@ -3800,7 +3811,7 @@ END_FUNCTION lantern_app_actions
  * events leave the queue and the actions run. rbp p2p, r12 tick, r13 the tries, r14 a size.
  */
 LOCAL_FUNCTION lantern_app_step
-    ENTER 0
+    ENTER 16
     mov     %rdi, %rbp
     mov     %rsi, %r12
     xor     %r13d, %r13d
@@ -3827,7 +3838,7 @@ LOCAL_FUNCTION lantern_app_step
     mov     %rax, %rdx
     mov     $AppMetrics_step_seconds, %edi
     mov     $METRIC_BOUNDS_WORK, %esi
-    call    lantern_app_met_obs
+    APP_OBSERVE 0
     mov     APP_MET_ST(%rbx), %rax
     test    %rax, %rax
     jz      3f
@@ -3875,12 +3886,12 @@ LOCAL_FUNCTION lantern_app_step
     call    lantern_app_line_u64
     mov     $APP_LOG_ERROR, %edi
     call    lantern_app_line_end
-    LEAVE 0
+    LEAVE 16
 2:  mov     %rax, %rdx                      # a node step: status <n>
     ADDRESS %rdi, app_m_step
     mov     $app_m_step_len, %esi
     call    lantern_app_fail_status
-    LEAVE 0
+    LEAVE 16
 3:  mov     APP_EVENTS(%rbx), %rax          # the accepted events leave the queue
     mov     16(%rax), %rcx
     lea     24(%rax), %rsi
@@ -3900,7 +3911,7 @@ LOCAL_FUNCTION lantern_app_step
     mov     %rcx, %rdx
     call    lantern_copy
     call    lantern_app_actions
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_app_step
 
 
@@ -6668,16 +6679,11 @@ LOCAL_FUNCTION lantern_app_met_us
     UNFRAME 0
 END_FUNCTION lantern_app_met_us
 
-/* The value rdx joins the AppMetrics Histogram at offset rdi, of the bound set rsi. Locals: the bound set, the value. */
+/* The caller supplies the histogram and pointers to selector and sample. */
 LOCAL_FUNCTION lantern_app_met_obs
-    FRAME 16
-    mov     %rsi, (%rsp)
-    mov     %rdx, 8(%rsp)
-    lea     APP_METRICS(%rbx,%rdi), %rdi
-    mov     %rsp, %rsi
-    lea     8(%rsp), %rdx
+    FRAME 0
     CALL_GLOBAL lantern_metrics_observe
-    UNFRAME 16
+    UNFRAME 0
 END_FUNCTION lantern_app_met_obs
 
 /* (slot, duration, now, genesis) in a four-word view. Subtract with a
@@ -6730,7 +6736,7 @@ LOCAL_FUNCTION lantern_app_met_work
     add     $AppMetrics_work_seconds, %rdi
     mov     $METRIC_BOUNDS_WORK, %esi
     mov     %r14, %rdx
-    call    lantern_app_met_obs
+    APP_OBSERVE 16
     cmpq    $0, NodeEvent_result(%rbp)
     je      1f
     incq    (APP_METRICS + AppMetrics_work_failures)(%rbx,%r15,8)
@@ -6760,7 +6766,7 @@ LOCAL_FUNCTION lantern_app_met_work
     add     $AppMetrics_gossip_seconds, %rdi
     mov     $METRIC_BOUNDS_WORK, %esi
     mov     %r14, %rdx
-    call    lantern_app_met_obs
+    APP_OBSERVE 16
     mov     L(%rsp), %rcx
     mov     (L + 8)(%rsp), %rdx
     cmp     $GOSSIP_DATA_COLUMN_SIDECAR, %rcx
@@ -6772,7 +6778,7 @@ LOCAL_FUNCTION lantern_app_met_work
 41: mov     $AppMetrics_gossip_verification, %edi
     mov     $METRIC_BOUNDS_DEFAULT, %esi
     mov     %r14, %rdx
-    call    lantern_app_met_obs
+    APP_OBSERVE 16
     jmp     99f
 5:  cmp     $GOSSIP_BEACON_AGGREGATE_AND_PROOF, %rcx
     jne     6f
@@ -6800,7 +6806,7 @@ LOCAL_FUNCTION lantern_app_met_work
     mov     $AppMetrics_attestation_delay, %edi
     mov     $METRIC_BOUNDS_DELAY, %esi
     mov     (L + 32)(%rsp), %rdx
-    call    lantern_app_met_obs
+    APP_OBSERVE 16
     jmp     99f
 7:  cmp     $GOSSIP_ATTESTER_SLASHING, %rcx
     jne     8f
@@ -6834,7 +6840,7 @@ LOCAL_FUNCTION lantern_app_met_work
     mov     $AppMetrics_block_delay, %edi
     mov     $METRIC_BOUNDS_DELAY, %esi
     mov     (L + 32)(%rsp), %rdx
-    call    lantern_app_met_obs
+    APP_OBSERVE 16
     jmp     99f
 20: cmp     $NODE_WORK_SERVE, %r12
     jne     30f
@@ -6849,7 +6855,7 @@ LOCAL_FUNCTION lantern_app_met_work
     mov     $AppMetrics_reconstruction, %edi
     mov     $METRIC_BOUNDS_DEFAULT, %esi
     mov     %r14, %rdx
-    call    lantern_app_met_obs
+    APP_OBSERVE 16
     cmpq    $0, NodeEvent_result(%rbp)
     jne     99f
     test    %r13, %r13                      # the columns it rebuilt: NUMBER_OF_COLUMNS less the ByteLists of data
@@ -6876,7 +6882,7 @@ LOCAL_FUNCTION lantern_app_met_work
     mov     $AppMetrics_computation, %edi
     mov     $METRIC_BOUNDS_DEFAULT, %esi
     mov     %r14, %rdx
-    call    lantern_app_met_obs
+    APP_OBSERVE 16
     jmp     99f
 50: cmp     $NODE_WORK_BLOB, %r12           # BLOB of a column sidecar from a response: its check
     jne     60f
@@ -6885,7 +6891,7 @@ LOCAL_FUNCTION lantern_app_met_work
     mov     $AppMetrics_kzg_batch, %edi
     mov     $METRIC_BOUNDS_KZG, %esi
     mov     %r14, %rdx
-    call    lantern_app_met_obs
+    APP_OBSERVE 16
     jmp     99f
 60: cmp     $NODE_WORK_PUBLISH_CHECK, %r12
     jne     70f
@@ -6919,7 +6925,7 @@ LOCAL_FUNCTION lantern_app_met_work
     mov     $AppMetrics_epoch_seconds, %edi
     mov     $METRIC_BOUNDS_WORK, %esi
     mov     %r14, %rdx
-    call    lantern_app_met_obs
+    APP_OBSERVE 16
 99: LEAVE 48
 END_FUNCTION lantern_app_met_work
 

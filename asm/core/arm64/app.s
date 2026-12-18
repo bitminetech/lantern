@@ -43,6 +43,17 @@
     str     x16, [\reg]
 .endm
 
+/* Spill the bound set and value into two available caller words and pass
+ * the selected Histogram directly, without an implicit App argument. */
+.macro APP_OBSERVE pos
+    stp     x1, x2, [sp, #(L + \pos)]
+    ADDQ    x9, x19, APP_METRICS
+    add     x0, x9, x0
+    add     x1, sp, #(L + \pos)
+    add     x2, sp, #(L + \pos + 8)
+    bl      lantern_app_met_obs
+.endm
+
 /* Read slot and the portable fork schedule prefix, write the active fork, return status 0. */
 LOCAL_FUNCTION lantern_app_fork
     UNWIND_END_PROLOGUE
@@ -3300,7 +3311,7 @@ LOCAL_FUNCTION lantern_app_db_state
     sub     x2, x0, x9
     MOVQ    x0, AppMetrics_anchor_seconds
     mov     x1, #METRIC_BOUNDS_DEFAULT
-    bl      lantern_app_met_obs
+    APP_OBSERVE 96
     b       98f
 89: add     x0, sp, #(L + 56)               /* the file closes */
     CALL_GLOBAL lantern_shell_close
@@ -3665,7 +3676,7 @@ END_FUNCTION lantern_app_actions
  * events leave the queue and the actions run. x20 p2p, x21 tick, x22 the tries.
  */
 LOCAL_FUNCTION lantern_app_step
-    ENTER 0
+    ENTER 16
     mov     x20, x0
     mov     x21, x1
     mov     x22, #0
@@ -3689,7 +3700,7 @@ LOCAL_FUNCTION lantern_app_step
     sub     x2, x0, x9
     MOVQ    x0, AppMetrics_step_seconds
     mov     x1, #METRIC_BOUNDS_WORK
-    bl      lantern_app_met_obs
+    APP_OBSERVE 0
     LDQ     x0, x19, APP_MET_ST
     cbz     x0, 3f
     cmp     x0, #LANTERN_BUFFER_TOO_SMALL
@@ -3735,12 +3746,12 @@ LOCAL_FUNCTION lantern_app_step
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
-    LEAVE 0
+    LEAVE 16
 2:  mov     x2, x0                          /* a node step: status <n> */
     ADDRESS x0, app_m_step
     mov     x1, #app_m_step_len
     bl      lantern_app_fail_status
-    LEAVE 0
+    LEAVE 16
 3:  ldr     x9, [x19, #APP_EVENTS]          /* the accepted events leave the queue */
     ldr     x10, [x9, #16]
     add     x11, x9, #24
@@ -3759,7 +3770,7 @@ LOCAL_FUNCTION lantern_app_step
     add     x1, x11, x12
     bl      lantern_copy
     bl      lantern_app_actions
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_app_step
 
 
@@ -6552,16 +6563,11 @@ LOCAL_FUNCTION lantern_app_met_us
     UNFRAME 0
 END_FUNCTION lantern_app_met_us
 
-/* The value x2 joins the AppMetrics Histogram at offset x0, of the bound set x1. Locals: the bound set, the value. */
+/* The caller supplies the histogram and pointers to selector and sample. */
 LOCAL_FUNCTION lantern_app_met_obs
-    FRAME 16
-    stp     x1, x2, [sp, #16]
-    ADDQ    x9, x19, APP_METRICS
-    add     x0, x9, x0
-    add     x1, sp, #16
-    add     x2, sp, #24
+    FRAME 0
     CALL_GLOBAL lantern_metrics_observe
-    UNFRAME 16
+    UNFRAME 0
 END_FUNCTION lantern_app_met_obs
 
 /* (slot, duration, now, genesis) in a four-word view. Subtract with a
@@ -6615,7 +6621,7 @@ LOCAL_FUNCTION lantern_app_met_work
     madd    x0, x24, x9, x0
     mov     x1, #METRIC_BOUNDS_WORK
     mov     x2, x22
-    bl      lantern_app_met_obs
+    APP_OBSERVE 16
     ldr     x9, [x23, #NodeEvent_result]
     cbz     x9, 1f
     AM_INC_AT work_failures, x24
@@ -6642,7 +6648,7 @@ LOCAL_FUNCTION lantern_app_met_work
     madd    x0, x25, x9, x0
     mov     x1, #METRIC_BOUNDS_WORK
     mov     x2, x22
-    bl      lantern_app_met_obs
+    APP_OBSERVE 16
     cmp     x25, #GOSSIP_DATA_COLUMN_SIDECAR
     b.ne    5f
     AM_INC  column_requests
@@ -6651,7 +6657,7 @@ LOCAL_FUNCTION lantern_app_met_work
 41: MOVQ    x0, AppMetrics_gossip_verification
     mov     x1, #METRIC_BOUNDS_DEFAULT
     mov     x2, x22
-    bl      lantern_app_met_obs
+    APP_OBSERVE 16
     b       99f
 5:  cmp     x25, #GOSSIP_BEACON_AGGREGATE_AND_PROOF
     b.ne    6f
@@ -6676,7 +6682,7 @@ LOCAL_FUNCTION lantern_app_met_work
     MOVQ    x0, AppMetrics_attestation_delay
     mov     x1, #METRIC_BOUNDS_DELAY
     ldr     x2, [sp, #(L + 32)]
-    bl      lantern_app_met_obs
+    APP_OBSERVE 16
     b       99f
 7:  cmp     x25, #GOSSIP_ATTESTER_SLASHING
     b.ne    8f
@@ -6707,7 +6713,7 @@ LOCAL_FUNCTION lantern_app_met_work
     MOVQ    x0, AppMetrics_block_delay
     mov     x1, #METRIC_BOUNDS_DELAY
     ldr     x2, [sp, #(L + 32)]
-    bl      lantern_app_met_obs
+    APP_OBSERVE 16
     b       99f
 20: cmp     x20, #NODE_WORK_SERVE
     b.ne    30f
@@ -6721,7 +6727,7 @@ LOCAL_FUNCTION lantern_app_met_work
     MOVQ    x0, AppMetrics_reconstruction
     mov     x1, #METRIC_BOUNDS_DEFAULT
     mov     x2, x22
-    bl      lantern_app_met_obs
+    APP_OBSERVE 16
     ldr     x9, [x23, #NodeEvent_result]
     cbnz    x9, 99f
     cbz     x21, 99f
@@ -6749,7 +6755,7 @@ LOCAL_FUNCTION lantern_app_met_work
     MOVQ    x0, AppMetrics_computation
     mov     x1, #METRIC_BOUNDS_DEFAULT
     mov     x2, x22
-    bl      lantern_app_met_obs
+    APP_OBSERVE 16
     b       99f
 50: cmp     x20, #NODE_WORK_BLOB            /* BLOB of a column sidecar from a response: its check */
     b.ne    60f
@@ -6759,7 +6765,7 @@ LOCAL_FUNCTION lantern_app_met_work
     MOVQ    x0, AppMetrics_kzg_batch
     mov     x1, #METRIC_BOUNDS_KZG
     mov     x2, x22
-    bl      lantern_app_met_obs
+    APP_OBSERVE 16
     b       99f
 60: cmp     x20, #NODE_WORK_PUBLISH_CHECK
     b.ne    70f
@@ -6792,7 +6798,7 @@ LOCAL_FUNCTION lantern_app_met_work
     MOVQ    x0, AppMetrics_epoch_seconds
     mov     x1, #METRIC_BOUNDS_WORK
     mov     x2, x22
-    bl      lantern_app_met_obs
+    APP_OBSERVE 16
 99: LEAVE 48
 END_FUNCTION lantern_app_met_work
 

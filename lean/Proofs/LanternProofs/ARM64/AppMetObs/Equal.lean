@@ -1,0 +1,177 @@
+import LanternProofs.ARM64.AppMetObs.Walk
+namespace Lantern.ARM64.AppMetObs
+
+open Arm64 Lantern.Models Lantern.Models.ARM64
+open Lantern.Reference Lantern.Reference.AppMetObs
+open Lantern.Proofs.ARM64.Contract Lantern.Proofs.ARM64.Helpers Lantern.Proofs.ARM64.Helpers.Mem
+open Lantern.Proofs.ARM64.lantern_node_eth1_check
+  (value putValue putOther putPC putMemPC pcNext putMemValue putSameMem wordCanRead wordCanWrite
+   read64_eq_of_read8_eq read64_write64 r movz setFp iRet saves restores put putMem moveZero retStep
+   step_stp_sp_pre step_stp_sp_off step_ldp_sp_off step_ldp_sp_post step_add_imm_zero)
+open Lantern.Proofs.ARM64.lantern_app_store_slot (event immOp regOp)
+
+set_option maxHeartbeats 1800000
+set_option maxRecDepth 10000
+set_option linter.unusedSimpArgs false
+
+variable {e : Env} {m : Lantern.Reference.Memory} {a : Args} {i : Nat}
+
+def Good (e : Env) (a : Args) (d : DataAccess) :=
+  ∀ q ∈ d.addresses, stack e q ∨ Writable a q ∨ (d.write = false ∧ Readable a q)
+
+def Valid (e : Env) (a : Args) (ev : Event) :=
+  (ev.low = low e ∨ ev.low = e.state.sp) ∧ (ev.target = none ∨ ev.target = some (a.target)) ∧
+    ∀ d ∈ ev.accesses, Good e a d
+
+def Safe (e : Env) (a : Args) (l : List Event) := ∀ ev ∈ l, Valid e a ev
+
+theorem safeApp {l r : List Event} : Safe e a (l++r) ↔ Safe e a l ∧ Safe e a r := by
+  simp [Safe]
+  grind
+
+theorem safeCons {x : Event} {l : List Event} : Safe e a (x::l) ↔ Valid e a x ∧ Safe e a l := by
+  simp [Safe]
+
+theorem nilSafe : Safe e a [] := by simp [Safe]
+theorem silentOK : Valid e a (frameEvent e i []) := ⟨.inl rfl,.inl rfl,fun _ h => (List.not_mem_nil h).elim⟩
+theorem callOK : Valid e a (callEvent e a) := ⟨.inl rfl,.inr rfl,fun _ h => (List.not_mem_nil h).elim⟩
+
+theorem pairOK (ha : admitted e m a) {n : Nat} (hn : n+16 ≤ 16)
+    {sp : BitVec 64} (hs : sp = low e ∨ sp = e.state.sp) (w : Bool) :
+    Valid e a ⟨e.base+addr (4*i),sp,pairAccess e w n,none⟩ := by
+  refine ⟨hs,.inl rfl,?_⟩
+  intro d hd q hq
+  left
+  change d ∈ pairAccess e w n at hd
+  simp only [pairAccess,List.mem_cons,List.not_mem_nil,or_false] at hd
+  rcases hd with rfl | rfl <;> obtain ⟨j,hj,rfl⟩ := List.mem_map.mp hq
+  · exact stackWordByte ha n j (by omega) (List.mem_range.mp hj)
+  · exact stackWordByte ha (n+8) j (by omega) (List.mem_range.mp hj)
+
+theorem safety (he : Entry m a) (ha : admitted e m a) :
+    Safe e a (footprint e m a) ∧ (footprint e m a).length ≤ stepBound m a := by
+  constructor
+  · refine safeApp.mpr ⟨?_,safeCons.mpr ⟨callOK,safeApp.mpr ⟨?_,?_⟩⟩⟩
+    · unfold beforeCall
+      simp only [safeCons]
+      exact ⟨pairOK (i:=0) (n:=0) ha (by decide) (.inr rfl) true,silentOK,nilSafe⟩
+    · intro ev hv
+      have shape := AppObservationEvents.eventShape hv
+      refine ⟨.inl shape.1,.inl shape.2.1,?_⟩
+      intro d hd q hq
+      have ok := AppObservationEvents.pathAccess he (e:=view e a) (x:=d)
+        (List.mem_flatMap.mpr ⟨ev,hv,hd⟩) q hq
+      right
+      cases h : d.write
+      · exact .inr ⟨rfl, by simp only [h,Bool.false_eq_true,ite_false] at ok; exact ok⟩
+      · exact .inl (by simp only [h,ite_true] at ok; exact ok)
+    · unfold epilogue
+      exact safeCons.mpr ⟨pairOK (i:=3) (n:=0) ha (by decide) (.inl rfl) false,
+        safeCons.mpr ⟨⟨.inr rfl,.inl rfl,fun _ h => (List.not_mem_nil h).elim⟩,nilSafe⟩⟩
+  · have len := AppObservationEvents.bounds (view e a) m a.plan
+    change (nestedLog e m a).length ≤ 114 at len
+    simp only [footprint,beforeCall,epilogue,List.length_append,List.length_cons,
+      List.length_nil,stepBound]
+    omega
+
+theorem allowed {l} (hs : Safe e a l) (w : Bool) (q : Lantern.Reference.Address)
+    (inside : q ∈ dataBytes e w l) : Writable a q ∨ (w = false ∧ Readable a q) := by
+  obtain ⟨raw, exposed⟩ := List.mem_filter.mp inside
+  obtain ⟨d, belongs, hq⟩ := List.mem_flatMap.mp raw
+  obtain ⟨hd, kind⟩ := List.mem_filter.mp belongs
+  obtain ⟨ev,hev,access⟩ := List.mem_flatMap.mp hd
+  rw [← beq_iff_eq.mp kind]
+  rcases (hs ev hev).2.2 d access q hq with bad | ok
+  · simp [bad] at exposed
+  · exact ok
+
+theorem equal : spec.Equal .arm64 stepBound machine := by
+  intro e m a he ha
+  obtain ⟨hs,len⟩ := safety he ha
+  obtain ⟨t,walk,retOk,status,mem⟩ := execution ha he
+  refine ⟨⟨t,project e t (footprint e m a),footprint e m a,walk,rfl⟩,?_⟩
+  intro f run ex
+  obtain ⟨l,hw,rfl⟩ := ex
+  obtain ⟨rfl,rfl⟩ := DWalk.unique hw walk
+  refine ⟨⟨status,?_,?_,fun q hw _ ns => mem q hw ns,
+    fun h => (h status.1).elim,fun _ => rfl,?_,?_,len,rfl⟩,retOk⟩
+  · intro q hq
+    rcases allowed hs true q hq with ok | ⟨bad,_⟩
+    · exact .inl ok
+    · contradiction
+  · intro q hq
+    rcases allowed hs false q hq with ok | ⟨_,ok⟩
+    · exact .inr (.inl ok)
+    · exact .inl ok
+  · intro name hname
+    obtain ⟨ev,hev,eq⟩ := List.mem_filterMap.mp (show name ∈ calls e (footprint e m a) from hname)
+    rcases (hs ev hev).2.1 with h | h
+    · rw [h] at eq;contradiction
+    · rw [h,Option.map_some,ha.1.name] at eq
+      exact List.mem_singleton.mpr (Option.some.inj eq).symm
+  · apply stackUse_le_of_all
+    intro ev hev
+    rcases (hs ev hev).1 with h | h
+    · rw [h,lowEq ha,show e.state.sp - (e.state.sp-16) = 16#64 by bv_omega]
+      exact Nat.le_refl _
+    · rw [h,BitVec.sub_self];exact Nat.zero_le _
+
+open Lantern.Proofs.ARM64.lantern_metrics_observe (path startTrace setupTrace scanTrace stopTrace finishTrace)
+
+theorem sameEvents {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory}
+    (a : Args) (hp : SamePublic e₁ e₂) (he : Entry m₁ a)
+    (hm : ∀ q, Readable a q → ¬Writable a q → m₁ q = m₂ q) :
+    footprint e₁ m₁ a = footprint e₂ m₂ a := by
+  have base := hp.1
+  have sp := hp.2.2.2.2.2.1
+  have lo : low e₁ = low e₂ := by simp only [low,stackBase,sp]
+  have fr : frameEvent e₁ = frameEvent e₂ := by unfold frameEvent;rw [base,lo]
+  have pa : pairAccess e₁ = pairAccess e₂ := by funext w n;simp only [pairAccess,slot,stackBase,sp]
+  have call : callEvent e₁ a = callEvent e₂ a := by simp only [callEvent,lo,base]
+  have mid : nestedLog e₁ m₁ a = nestedLog e₂ m₂ a := by
+    have hk := AppObservationEvents.chosenPublic (a:=a.plan) (m₂:=m₂) he hm
+    simp only [nestedLog,path,startTrace,setupTrace,scanTrace,stopTrace,finishTrace,
+         Lantern.Proofs.ARM64.lantern_metrics_observe.event,view,nested,lo,hk]
+  simp only [footprint,beforeCall,call,epilogue,mid,fr,pa,base,sp]
+
+theorem publicTrace : spec.PublicTrace machine := by
+  intro e₁ e₂ m₁ m₂ a f₁ f₂ run₁ run₂ he₁ he₂ ha₁ ha₂ hp hm ex₁ ex₂
+  obtain ⟨_,hw₁,_⟩ := execution ha₁ he₁
+  obtain ⟨_,hw₂,_⟩ := execution ha₂ he₂
+  obtain ⟨t₁,hx₁,rfl⟩ := ex₁
+  obtain ⟨t₂,hx₂,rfl⟩ := ex₂
+  rw [(DWalk.unique hx₁ hw₁).2,(DWalk.unique hx₂ hw₂).2]
+  have hs := (safety he₁ ha₁).1
+  rw [← sameEvents a hp he₁ hm]
+  generalize footprint e₁ m₁ a = l at hs ⊢
+  have hd (w : Bool) : dataBytes e₁ w l = dataBytes e₂ w l := by
+    simp only [dataBytes,stack,image,hp.1,hp.2.1,hp.2.2.2.1,hp.2.2.2.2.2.1]
+  refine ⟨hd false,hd true,?_,rfl,rfl⟩
+  change calls e₁ l = calls e₂ l
+  clear hd
+  unfold calls
+  induction l with
+  | nil => rfl
+  | cons ev tail ih =>
+    obtain ⟨hv,ht⟩ := safeCons.mp hs
+    rw [List.filterMap_cons,List.filterMap_cons,ih ht]
+    rcases hv.2.1 with eq | eq
+    · rw [eq];rfl
+    · simp only [eq,Option.map_some,ha₁.1.name,ha₂.1.name]
+
+def controlExecution (e : Env) (f : State) (pcs : List Lantern.Reference.Address) : Prop :=
+  ∃ trace, DWalk e.prog e.mkEvent 0 e.state f trace ∧ pcs = trace.map Event.pc
+
+abbrev ControlTrace := Lantern.Reference.AppMetObs.ControlTrace machine controlExecution
+
+theorem controlTrace : ControlTrace := by
+  intro e₁ e₂ m₁ m₂ a f₁ f₂ pcs₁ pcs₂ he₁ he₂ ha₁ ha₂ hp hm ex₁ ex₂
+  obtain ⟨_, hw₁, _⟩ := execution ha₁ he₁
+  obtain ⟨_, hw₂, _⟩ := execution ha₂ he₂
+  obtain ⟨t₁, hx₁, rfl⟩ := ex₁
+  obtain ⟨t₂, hx₂, rfl⟩ := ex₂
+  rw [(DWalk.unique hx₁ hw₁).2, (DWalk.unique hx₂ hw₂).2]
+  exact congrArg (List.map Event.pc) (sameEvents a hp he₁ hm)
+
+
+end Lantern.ARM64.AppMetObs

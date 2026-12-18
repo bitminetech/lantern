@@ -44,6 +44,7 @@ import LanternModels.X86_64.lantern_app_line_toImage
 import LanternModels.X86_64.lantern_app_line_u64Image
 import LanternModels.X86_64.lantern_app_met_closeImage
 import LanternModels.X86_64.lantern_app_met_delayImage
+import LanternModels.X86_64.lantern_app_met_obsImage
 import LanternModels.X86_64.lantern_app_met_roomImage
 import LanternModels.X86_64.lantern_app_met_slotImage
 import LanternModels.X86_64.lantern_app_name_isImage
@@ -449,6 +450,12 @@ import LanternProofs.X86_64.AppLineTo
 import LanternProofs.X86_64.AppLineTo.Program
 import LanternProofs.X86_64.AppLineU64
 import LanternProofs.X86_64.AppLineU64.Program
+import LanternProofs.X86_64.AppMetObs
+import LanternProofs.X86_64.AppMetObs.Equal
+import LanternProofs.X86_64.AppMetObs.Invoke
+import LanternProofs.X86_64.AppMetObs.Nested
+import LanternProofs.X86_64.AppMetObs.Program
+import LanternProofs.X86_64.AppMetObs.Walk
 import LanternProofs.X86_64.AppNameIs
 import LanternProofs.X86_64.AppPath
 import LanternProofs.X86_64.AppPath.Program
@@ -1049,6 +1056,7 @@ import LanternProofs.X86_64.lantern_app_line_to.Equal
 import LanternProofs.X86_64.lantern_app_line_u64.Equal
 import LanternProofs.X86_64.lantern_app_met_close.Equal
 import LanternProofs.X86_64.lantern_app_met_delay.Equal
+import LanternProofs.X86_64.lantern_app_met_obs.Equal
 import LanternProofs.X86_64.lantern_app_met_room.Equal
 import LanternProofs.X86_64.lantern_app_met_slot.Equal
 import LanternProofs.X86_64.lantern_app_name_is.Equal

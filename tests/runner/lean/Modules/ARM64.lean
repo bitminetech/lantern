@@ -44,6 +44,7 @@ import LanternModels.ARM64.lantern_app_line_toImage
 import LanternModels.ARM64.lantern_app_line_u64Image
 import LanternModels.ARM64.lantern_app_met_closeImage
 import LanternModels.ARM64.lantern_app_met_delayImage
+import LanternModels.ARM64.lantern_app_met_obsImage
 import LanternModels.ARM64.lantern_app_met_roomImage
 import LanternModels.ARM64.lantern_app_met_slotImage
 import LanternModels.ARM64.lantern_app_name_isImage
@@ -440,6 +441,16 @@ import LanternProofs.ARM64.AppLinePath
 import LanternProofs.ARM64.AppLineText
 import LanternProofs.ARM64.AppLineTo
 import LanternProofs.ARM64.AppLineU64
+import LanternProofs.ARM64.AppMetObs
+import LanternProofs.ARM64.AppMetObs.Bridge
+import LanternProofs.ARM64.AppMetObs.Call
+import LanternProofs.ARM64.AppMetObs.Equal
+import LanternProofs.ARM64.AppMetObs.Events
+import LanternProofs.ARM64.AppMetObs.Frame
+import LanternProofs.ARM64.AppMetObs.Lift
+import LanternProofs.ARM64.AppMetObs.Program
+import LanternProofs.ARM64.AppMetObs.Start
+import LanternProofs.ARM64.AppMetObs.Walk
 import LanternProofs.ARM64.AppNameIs
 import LanternProofs.ARM64.AppPath
 import LanternProofs.ARM64.AppSpace
@@ -962,6 +973,7 @@ import LanternProofs.ARM64.lantern_app_line_to.Equal
 import LanternProofs.ARM64.lantern_app_line_u64.Equal
 import LanternProofs.ARM64.lantern_app_met_close.Equal
 import LanternProofs.ARM64.lantern_app_met_delay.Equal
+import LanternProofs.ARM64.lantern_app_met_obs.Equal
 import LanternProofs.ARM64.lantern_app_met_room.Equal
 import LanternProofs.ARM64.lantern_app_met_slot.Equal
 import LanternProofs.ARM64.lantern_app_name_is.Equal

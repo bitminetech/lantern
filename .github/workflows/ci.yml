@@ -1029,6 +1029,7 @@ jobs:
             sh tests/runner/app_api_due.sh bind "$1" > "$dir/app-api-due-bindings.jsonl"
             sh tests/runner/app_api_note.sh bind "$1" > "$dir/app-api-note-bindings.jsonl"
             sh tests/runner/node_vote_counts.sh bind "$1" > "$dir/node-vote-counts-bindings.jsonl"
+            sh tests/runner/app_met_obs.sh bind "$1" > "$dir/app-met-obs-bindings.jsonl"
             sh tests/runner/app_met_delay.sh bind "$1" > "$dir/app-met-delay-bindings.jsonl"
             sh tests/runner/app_api_room.sh bind "$1" > "$dir/app-api-room-bindings.jsonl"
             sh tests/runner/app_met_room.sh bind "$1" > "$dir/app-met-room-bindings.jsonl"
@@ -1285,6 +1286,7 @@ jobs:
             sh tests/runner/app_api_due.sh build "$1"
             sh tests/runner/app_api_note.sh build "$1"
             sh tests/runner/node_vote_counts.sh build "$1"
+            sh tests/runner/app_met_obs.sh build "$1"
             sh tests/runner/app_met_delay.sh build "$1"
             sh tests/runner/app_api_room.sh build "$1"
             sh tests/runner/app_met_room.sh build "$1"
@@ -1610,6 +1612,7 @@ jobs:
             build/linux-${{ matrix.isa }}/app-api-due
             build/linux-${{ matrix.isa }}/app-api-note
             build/linux-${{ matrix.isa }}/node-vote-counts
+            build/linux-${{ matrix.isa }}/app-met-obs
             build/linux-${{ matrix.isa }}/app-met-delay
             build/linux-${{ matrix.isa }}/app-api-room
             build/linux-${{ matrix.isa }}/app-met-room
@@ -1881,6 +1884,7 @@ jobs:
             build/linux-${{ matrix.isa }}/app-api-due-*.bin
             build/linux-${{ matrix.isa }}/app-api-note-*.bin
             build/linux-${{ matrix.isa }}/node-vote-counts-*.bin
+            build/linux-${{ matrix.isa }}/app-met-obs-*.bin
             build/linux-${{ matrix.isa }}/app-met-delay-*.bin
             build/linux-${{ matrix.isa }}/app-api-room-*.bin
             build/linux-${{ matrix.isa }}/app-met-room-*.bin
@@ -2138,6 +2142,7 @@ jobs:
             build/linux-${{ matrix.isa }}/app-api-due-bindings.jsonl
             build/linux-${{ matrix.isa }}/app-api-note-bindings.jsonl
             build/linux-${{ matrix.isa }}/node-vote-counts-bindings.jsonl
+            build/linux-${{ matrix.isa }}/app-met-obs-bindings.jsonl
             build/linux-${{ matrix.isa }}/app-met-delay-bindings.jsonl
             build/linux-${{ matrix.isa }}/app-api-room-bindings.jsonl
             build/linux-${{ matrix.isa }}/app-met-room-bindings.jsonl
@@ -2454,6 +2459,7 @@ jobs:
             build/windows-${{ matrix.isa }}/app-api-due.exe
             build/windows-${{ matrix.isa }}/app-api-note.exe
             build/windows-${{ matrix.isa }}/node-vote-counts.exe
+            build/windows-${{ matrix.isa }}/app-met-obs.exe
             build/windows-${{ matrix.isa }}/app-met-delay.exe
             build/windows-${{ matrix.isa }}/app-api-room.exe
             build/windows-${{ matrix.isa }}/app-met-room.exe
@@ -2725,6 +2731,7 @@ jobs:
             build/windows-${{ matrix.isa }}/app-api-due-*.bin
             build/windows-${{ matrix.isa }}/app-api-note-*.bin
             build/windows-${{ matrix.isa }}/node-vote-counts-*.bin
+            build/windows-${{ matrix.isa }}/app-met-obs-*.bin
             build/windows-${{ matrix.isa }}/app-met-delay-*.bin
             build/windows-${{ matrix.isa }}/app-api-room-*.bin
             build/windows-${{ matrix.isa }}/app-met-room-*.bin
@@ -2982,6 +2989,7 @@ jobs:
             build/windows-${{ matrix.isa }}/app-api-due-bindings.jsonl
             build/windows-${{ matrix.isa }}/app-api-note-bindings.jsonl
             build/windows-${{ matrix.isa }}/node-vote-counts-bindings.jsonl
+            build/windows-${{ matrix.isa }}/app-met-obs-bindings.jsonl
             build/windows-${{ matrix.isa }}/app-met-delay-bindings.jsonl
             build/windows-${{ matrix.isa }}/app-api-room-bindings.jsonl
             build/windows-${{ matrix.isa }}/app-met-room-bindings.jsonl
@@ -3548,6 +3556,7 @@ jobs:
           target=linux-${{ matrix.isa }}
           sh tests/runner/metrics_observe.sh run "$target"
           sh tests/runner/metrics_observe.sh mapped "$target"
+          sh tests/runner/app_met_obs.sh run "$target" "build/$target/metrics-observe-vectors.bin"
       - name: Run direct Gloas builder bid-limit vectors
         if: matrix.fork == 'gloas'
         shell: bash
@@ -4192,6 +4201,7 @@ jobs:
           target=windows-${{ matrix.isa }}
           sh tests/runner/metrics_observe.sh run "$target"
           sh tests/runner/metrics_observe.sh mapped "$target"
+          sh tests/runner/app_met_obs.sh run "$target" "build/$target/metrics-observe-vectors.bin"
       - name: Run direct Gloas builder bid-limit vectors
         if: matrix.fork == 'gloas'
         shell: bash
@@ -4603,6 +4613,7 @@ jobs:
           sh tests/runner/app_api_due.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-api-due-bindings.jsonl"
           sh tests/runner/app_api_note.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-api-note-bindings.jsonl"
           sh tests/runner/node_vote_counts.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/node-vote-counts-bindings.jsonl"
+          sh tests/runner/app_met_obs.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-met-obs-bindings.jsonl"
           sh tests/runner/app_met_delay.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-met-delay-bindings.jsonl"
           sh tests/runner/app_api_room.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-api-room-bindings.jsonl"
           sh tests/runner/app_met_room.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-met-room-bindings.jsonl"
@@ -4859,6 +4870,7 @@ jobs:
           sh tests/runner/app_api_due.sh build "$target"
           sh tests/runner/app_api_note.sh build "$target"
           sh tests/runner/node_vote_counts.sh build "$target"
+          sh tests/runner/app_met_obs.sh build "$target"
           sh tests/runner/app_met_delay.sh build "$target"
           sh tests/runner/app_api_room.sh build "$target"
           sh tests/runner/app_met_room.sh build "$target"
@@ -5396,6 +5408,7 @@ jobs:
             build/macos-${{ matrix.isa }}/app-api-due-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-api-note-bindings.jsonl
             build/macos-${{ matrix.isa }}/node-vote-counts-bindings.jsonl
+            build/macos-${{ matrix.isa }}/app-met-obs-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-met-delay-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-api-room-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-met-room-bindings.jsonl
@@ -5521,6 +5534,7 @@ jobs:
           sh tests/runner/metrics_observe.sh build "$target"
           sh tests/runner/metrics_observe.sh run "$target"
           sh tests/runner/metrics_observe.sh mapped "$target"
+          sh tests/runner/app_met_obs.sh run "$target" "build/$target/metrics-observe-vectors.bin"
       - if: matrix.fork == 'phase0'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:

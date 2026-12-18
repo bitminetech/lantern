@@ -158,12 +158,11 @@ def check_tables(read, symbols, addresses):
     return descriptor_data + limits_data
 
 
-# The app-metrics bridge spills selector and value, calculates the field address
-# from the app pointer and field offset, then restores the caller after return.
+# The app bridge forwards three pointers unchanged in a minimal call frame.
 CALLER_BODY = {
-    "x86_64": ("4883ec18488934244889542408488dbc3b383800004889e6488d542408", "4883c418c3"),
-    "arm64": ("fd7bbea9fd030091e10b01a9100787d26902108b2001008be1430091e2630091", "fd7bc2a8c0035fd6"),
-    "riscv64": ("011106e82ee032e4916893888883b382140116958a853000", "c26005618280"),
+    "x86_64": ("4883ec08", "4883c408c3"),
+    "arm64": ("fd7bbfa9fd030091", "fd7bc1a8c0035fd6"),
+    "riscv64": ("411106e0", "826041018280"),
 }
 
 @lru_cache(None)
@@ -183,14 +182,13 @@ def bind_caller(directory, preset, prefix, os_name, isa, leaf, read, symbols, da
     ac.require(offset == len(prologue) + opcode_size and expected[:len(prologue)] == prologue
                and expected[offset + imm_size:] == epilogue,
                f"{CALLER}: archive argument setup or frame differs from the verified bridge")
-    candidates = symbols.get(CALLER, set())
-    if not candidates:
-        prologue = expected[:offset]
-        for start, length, fileoff in mappings:
-            cursor = data.find(prologue, fileoff, fileoff + length)
-            while cursor >= 0:
-                candidates.add(start + cursor - fileoff)
-                cursor = data.find(prologue, cursor + 1, fileoff + length)
+    obj = archive_object(directory, preset, prefix, "app", os_name, isa)
+    if isa == "riscv64":
+        candidates = symbols.get(CALLER, set())
+    else:
+        anchor = prefix + "lantern_app_main"
+        base, = symbols[anchor]
+        candidates = {base + obj.functions[CALLER].offset - obj.text_labels[anchor]}
     matching = []
     for address in candidates:
         actual = read(address, len(expected))

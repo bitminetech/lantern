@@ -44,6 +44,7 @@ import LanternModels.RISCV64.lantern_app_line_toImage
 import LanternModels.RISCV64.lantern_app_line_u64Image
 import LanternModels.RISCV64.lantern_app_met_closeImage
 import LanternModels.RISCV64.lantern_app_met_delayImage
+import LanternModels.RISCV64.lantern_app_met_obsImage
 import LanternModels.RISCV64.lantern_app_met_roomImage
 import LanternModels.RISCV64.lantern_app_met_slotImage
 import LanternModels.RISCV64.lantern_app_name_isImage
@@ -475,6 +476,17 @@ import LanternProofs.RISCV64.AppLineTo.Replay
 import LanternProofs.RISCV64.AppLineU64
 import LanternProofs.RISCV64.AppLineU64.Program
 import LanternProofs.RISCV64.AppLineU64.Replay
+import LanternProofs.RISCV64.AppMetObs
+import LanternProofs.RISCV64.AppMetObs.Equal
+import LanternProofs.RISCV64.AppMetObs.Frame
+import LanternProofs.RISCV64.AppMetObs.Invoke
+import LanternProofs.RISCV64.AppMetObs.ObservationEvents
+import LanternProofs.RISCV64.AppMetObs.Program
+import LanternProofs.RISCV64.AppMetObs.Short
+import LanternProofs.RISCV64.AppMetObs.Start
+import LanternProofs.RISCV64.AppMetObs.Steps
+import LanternProofs.RISCV64.AppMetObs.Walk
+import LanternProofs.RISCV64.AppMetObs.Wide
 import LanternProofs.RISCV64.AppNameIs
 import LanternProofs.RISCV64.AppNameIs.Program
 import LanternProofs.RISCV64.AppNameIs.Replay
@@ -1396,6 +1408,7 @@ import LanternProofs.RISCV64.lantern_app_met_close.Replay
 import LanternProofs.RISCV64.lantern_app_met_delay.Equal
 import LanternProofs.RISCV64.lantern_app_met_delay.Program
 import LanternProofs.RISCV64.lantern_app_met_delay.Replay
+import LanternProofs.RISCV64.lantern_app_met_obs.Equal
 import LanternProofs.RISCV64.lantern_app_met_room.Equal
 import LanternProofs.RISCV64.lantern_app_met_slot.Equal
 import LanternProofs.RISCV64.lantern_app_name_is.Equal

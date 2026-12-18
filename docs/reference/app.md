@@ -4395,41 +4395,60 @@ lantern_app_met_flush()
 
 ## Function `lantern_app_met_obs`
 
-Records a value in an AppMetrics Histogram.
+Records one public sample in an AppMetrics histogram.
 
 ### Signature
 
 ```
-lantern_app_met_obs(offset, bounds, value)
+lantern_app_met_obs(histogram, bounds, value) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `offset` | input | u64 in a register: the Histogram's offset in AppMetrics |
-| `bounds` | input | u64 in a register: its bound set |
-| `value` | input | u64 in a register |
+| `histogram` | state | Pointer to a 112-byte Histogram |
+| `bounds` | input | Pointer to a u64 bound selector |
+| `value` | input | Pointer to a u64 sample in microseconds |
+
+### Returns
+
+- `LANTERN_OK` after the update.
+
+### Caller must
+
+- Supply 8-byte aligned pointers. Give the function exclusive access to the histogram. The two input words may coincide. Both must lie outside the histogram.
+- Choose the default (0), KZG (1), delay (2) or work (4) bounds. The linked descriptor and limit tables must remain readable and immutable, separate from the histogram.
 
 ### Function does
 
-- The value joins the Histogram (lantern_metrics_observe).
+- Passes all three pointers to [lantern_metrics_observe](metrics.md#function-lantern_metrics_observe).
+- Increments the count, adds the sample to the sum and increments the first bucket whose upper bound includes the sample, or the overflow bucket. Arithmetic wraps modulo 2^64.
 
 ### Function never
 
-- Makes an OS call.
+- Writes outside the histogram and its private stack, branches on the old counters or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- The wrapper uses 16 bytes of stack on each ISA. Including the nested call and return addresses, the bound is 24 bytes on x86-64 and 16 bytes on ARM64 and RISC-V.
+- The complete call takes at most 101 modeled steps on x86-64, 128 on ARM64 and 102 on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_met_obs`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `offset`, `bounds`, `value`.
+- Argument order: `histogram`, `bounds`, `value`.
+
+### Reference
+
+- The [wrapper contract](../../lean/Reference/LanternReference/AppMetObs.lean) uses the [histogram reference](../../lean/Reference/LanternReference/MetricsObserve.lean) directly. The [vector runner](../../tests/runner/app_met_obs.c) checks both guard placements, including aliased inputs.
+- The [linked checks](../../tests/runner/check_app_met_obs_linked.py) bind the eleven call sites, wrapper, nested call and tables for each linked profile. Callers remain responsible for the input and ownership conditions.
+
+### Proofs
+
+- The registered `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_met_obs/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_met_obs/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_met_obs/Statement.lean).
 
 ## Function `lantern_app_met_poll`
 
@@ -4731,7 +4750,7 @@ lantern_app_met_work(kind, entry)
 
 - Records its run time since `APP_MET_T0`, and a result other than `LANTERN_OK`, by kind (app.md, the metrics).
 - Then by kind: gossip by topic and result, the requests served by method, the column times and counts, a published block, an epoch crossed.
-- For valid attestations and imported gossip blocks, pass the message slot, duration and store times to [lantern_app_met_delay](#function-lantern_app_met_delay). On success pass the sample and the corresponding histogram offset to [lantern_app_met_obs](#function-lantern_app_met_obs).
+- For valid attestations and imported gossip blocks, pass the message slot, duration and store times to [lantern_app_met_delay](#function-lantern_app_met_delay). On success pass pointers to the corresponding histogram, bound selector and sample to [lantern_app_met_obs](#function-lantern_app_met_obs).
 
 ### Function never
 
@@ -5425,7 +5444,7 @@ lantern_app_step(p2p, tick) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 

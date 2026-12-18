@@ -592,6 +592,8 @@ import Registered.ARM64.lantern_produce_slashed.Statement
 import Registered.ARM64.lantern_produce_slashed.Axioms
 import Registered.ARM64.lantern_state_cache_init.Statement
 import Registered.ARM64.lantern_state_cache_init.Axioms
+import Registered.ARM64.lantern_app_met_obs.Statement
+import Registered.ARM64.lantern_app_met_obs.Axioms
 import Registered.ARM64.lantern_state_cache_size.Statement
 import Registered.ARM64.lantern_state_cache_size.Axioms
 import Registered.ARM64.lantern_sr_layout.Statement

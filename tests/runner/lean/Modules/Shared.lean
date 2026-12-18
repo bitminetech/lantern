@@ -49,6 +49,7 @@ import LanternReference.AppLineTo
 import LanternReference.AppLineU64
 import LanternReference.AppMetClose
 import LanternReference.AppMetDelay
+import LanternReference.AppMetObs
 import LanternReference.AppMetRoom
 import LanternReference.AppMetSlot
 import LanternReference.AppNameIs
@@ -433,6 +434,7 @@ import LanternModels.OS
 import LanternModels.SailElab
 import LanternProofs.AppDbRecordStores
 import LanternProofs.AppDvDatagram
+import LanternProofs.AppMetObs
 import LanternProofs.ApplyWithdrawals
 import LanternProofs.AttestationSameSlot
 import LanternProofs.Baseline
