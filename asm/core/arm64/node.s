@@ -3669,76 +3669,84 @@ LOCAL_FUNCTION lantern_node_backfill_ask
 99: LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_backfill_ask
 
-/*
- * The list of the body of the SignedBeaconBlock in the ByteList x0: x1 0 attester_slashings,
- * 1 attestations (offsets at bytes 204 and 208 of the body in every fork). x0 = its count, or
- * 2^64 - 1 when the bytes do not hold it; for an index x2 below the count, x1 the item's SSZ bytes
- * and x2 their length, else 0 and 0. Uses x9-x16.
- */
+/* SSZ body list. The query gives displacement 0 or 4 and the index.
+ * Return count, ByteList-relative offset and length in the separate output.
+ * A failed read returns all ones without publishing any word. */
 LOCAL_FUNCTION lantern_node_body_item
     UNWIND_END_PROLOGUE
     ldr     x9, [x0, #16]
     ldr     x10, [x0, #8]
-    add     x10, x0, x10
-    cmp     x9, #(100 + 84)
+    cmp     x9, #184
     b.lo    9f
-    ldr     w11, [x10]                      /* the message */
-    cmp     x11, x9
-    b.hi    9f
-    add     x12, x10, x11
-    sub     x13, x9, x11
-    cmp     x13, #88
+    add     x12, x0, x10
+    ldr     w11, [x12]
+    cmp     x9, x11
     b.lo    9f
-    ldr     w11, [x12, #80]                 /* the body: its offset at 80 */
-    cmp     x11, x13
-    b.hi    9f
-    add     x12, x12, x11
-    sub     x13, x13, x11
-    cmp     x13, #216
+    sub     x9, x9, x11
+    cmp     x9, #88
     b.lo    9f
-    mov     x14, #204
-    add     x14, x14, x1, lsl #2
-    ldr     w15, [x12, x14]
-    add     x14, x14, #4
-    ldr     w16, [x12, x14]
-    cmp     x15, x16
-    b.hi    9f
-    cmp     x16, x13
-    b.hi    9f
-    sub     x13, x16, x15                   /* the list's bytes */
-    add     x12, x12, x15
-    cbz     x13, 7f
-    cmp     x13, #4
+    add     x10, x10, x11
+    add     x12, x0, x10
+    ldr     w11, [x12, #80]
+    cmp     x9, x11
     b.lo    9f
-    ldr     w11, [x12]                      /* its first offset: 4 times the count */
-    tst     x11, #3
-    b.ne    9f
-    cmp     x11, x13
-    b.hi    9f
-    lsr     x0, x11, #2
-    cbz     x0, 9f
-    cmp     x2, x0
+    add     x10, x10, x11
+    sub     x9, x9, x11
+    cmp     x9, #216
+    b.lo    9f
+    ldr     x13, [x1]
+    add     x12, x0, x10
+    add     x12, x12, x13
+    ldr     w14, [x12, #204]
+    ldr     w11, [x12, #208]
+    cmp     x11, x14
+    b.lo    9f
+    cmp     x9, x11
+    b.lo    9f
+    sub     x9, x11, x14
+    add     x10, x10, x14
+    cbz     x9, 7f
+    cmp     x9, #4
+    b.lo    9f
+    add     x12, x0, x10
+    ldr     w11, [x12]
+    cmp     x9, x11
+    b.lo    9f
+    lsr     x14, x11, #2
+    cbz     x14, 9f
+    add     x13, x14, x14
+    add     x13, x13, x13
+    cmp     x13, x11
+    b.lo    9f
+    ldr     x13, [x1, #8]
+    cmp     x13, x14
     b.hs    8f
-    ldr     w11, [x12, x2, lsl #2]
-    add     x14, x2, #1
-    mov     x15, x13
-    cmp     x14, x0
+    add     x12, x12, x13
+    add     x12, x12, x13
+    add     x12, x12, x13
+    add     x12, x12, x13
+    ldr     w11, [x12]
+    add     x13, x13, #1
+    add     x15, x9, xzr
+    cmp     x13, x14
     b.hs    1f
-    ldr     w15, [x12, x14, lsl #2]
-1:  cmp     x11, x15
-    b.hi    9f
-    cmp     x15, x13
-    b.hi    9f
-    add     x1, x12, x11
-    sub     x2, x15, x11
-    ret
-7:  mov     x0, #0
-8:  mov     x1, #0
-    mov     x2, #0
+    ldr     w15, [x12, #4]
+1:  cmp     x15, x11
+    b.lo    9f
+    cmp     x9, x15
+    b.lo    9f
+    add     x10, x10, x11
+    sub     x9, x15, x11
+    b       2f
+7:  mov     x14, #0
+8:  mov     x10, #0
+    mov     x9, #0
+2:  str     x14, [x2]
+    str     x10, [x2, #8]
+    str     x9, [x2, #16]
+    mov     x0, #0
     ret
 9:  mov     x0, #-1
-    mov     x1, #0
-    mov     x2, #0
     ret
 END_FUNCTION lantern_node_body_item
 
@@ -13886,16 +13894,26 @@ FUNCTION lantern_node_run
 972: cbnz   x0, 973f                        /* valid: the counts of its votes */
     ldr     x9, [x25, #NodeEvent_result]
     cbnz    x9, 973f
-    mov     x0, x23                         /* count attestations, then attester slashings */
-    mov     x1, #1
-    mov     x2, #-1
-    bl      lantern_node_body_item
-    str     x0, [sp, #(L + 8)]
+    mov     x9, #4
+    mov     x10, #-1
+    stp     x9, x10, [sp, #(L + 16)]
     mov     x0, x23
-    mov     x1, #0
-    mov     x2, #-1
+    add     x1, sp, #(L + 16)
+    add     x2, sp, #(L + 32)
     bl      lantern_node_body_item
-    str     x0, [sp, #L]
+    cbnz    x0, 974f
+    ldr     x0, [sp, #(L + 32)]
+974: str    x0, [sp, #(L + 8)]
+    mov     x9, #0
+    mov     x10, #-1
+    stp     x9, x10, [sp, #(L + 16)]
+    mov     x0, x23
+    add     x1, sp, #(L + 16)
+    add     x2, sp, #(L + 32)
+    bl      lantern_node_body_item
+    cbnz    x0, 974f
+    ldr     x0, [sp, #(L + 32)]
+974: str    x0, [sp, #(L + 0)]
     add     x0, sp, #L
     add     x1, x25, #NodeEvent_root
     bl      lantern_node_vote_counts
@@ -15533,10 +15551,17 @@ LOCAL_FUNCTION lantern_node_run_vote
     add     x1, x23, x1
     b       2f
 1:  cmp     x26, #NODE_WORK_BLOCK_ATTESTATION
-    cset    x1, eq
+    cset    x9, eq
+    lsl     x9, x9, #2
+    ldr     x10, [x21, #NodeAction_arg]
+    stp     x9, x10, [sp, #L]
     mov     x0, x23
-    ldr     x2, [x21, #NodeAction_arg]
+    add     x1, sp, #L
+    add     x2, sp, #(L + 16)
     bl      lantern_node_body_item
+    cbnz    x0, 7f
+    ldp     x1, x2, [sp, #(L + 24)]
+    add     x1, x23, x1
 2:  cbz     x2, 7f
     add     x9, x2, #(24 + 7)               /* the ByteList at the end of scratch */
     and     x9, x9, #~7

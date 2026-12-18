@@ -4335,69 +4335,75 @@ END_FUNCTION lantern_node_backfill_ask
     or      \reg, \reg, \tmp
 .endm
 
-/*
- * The list of the body of the SignedBeaconBlock in the ByteList a0: a1 0 attester_slashings,
- * 1 attestations (offsets at bytes 204 and 208 of the body in every fork). a0 = its count, or
- * 2^64 - 1 when the bytes do not hold it; for an index a2 below the count, a1 the item's SSZ bytes
- * and a2 their length, else 0 and 0. Uses t0-t6, a3-a5.
- */
+/* SSZ body list. The query gives displacement 0 or 4 and the index.
+ * Return count, ByteList-relative offset and length in the separate output.
+ * A failed read returns all ones without publishing any word. */
 LOCAL_FUNCTION lantern_node_body_item
     UNWIND_END_PROLOGUE
-    ld      t0, 16(a0)                      # the length
+    .option push
+    .option norvc
+    ld      t0, 16(a0)
     ld      t1, 8(a0)
-    add     t1, a0, t1                      # the bytes
-    li      t2, 100 + 84
+    li      t2, 184
     bltu    t0, t2, 9f
-    LD32B   t2, t1, 0, t6                   # the message
-    bgtu    t2, t0, 9f
+    add     t3, a0, t1
+    lwu     t2, 0(t3)
+    bltu    t0, t2, 9f
+    sub     t0, t0, t2
+    li      t3, 88
+    bltu    t0, t3, 9f
+    add     t1, t1, t2
+    add     t3, a0, t1
+    LD32B   t2, t3, 80, t6
+    bltu    t0, t2, 9f
     add     t1, t1, t2
     sub     t0, t0, t2
-    li      t2, 88
+    li      t3, 216
+    bltu    t0, t3, 9f
+    ld      t4, 0(a1)
+    add     t3, a0, t1
+    add     t3, t3, t4
+    LD32B   t5, t3, 204, t6
+    LD32B   t2, t3, 208, t6
+    bltu    t2, t5, 9f
     bltu    t0, t2, 9f
-    LD32B   t2, t1, 80, t6                  # the body: its offset at 80
-    bgtu    t2, t0, 9f
-    add     t1, t1, t2
-    sub     t0, t0, t2
-    li      t2, 216
-    bltu    t0, t2, 9f
-    slli    t3, a1, 2
-    add     t3, t1, t3
-    LD32B   t4, t3, 204, t6                 # the list: from its offset to the next field's
-    LD32B   t5, t3, 208, t6
-    bgtu    t4, t5, 9f
-    bgtu    t5, t0, 9f
-    sub     t5, t5, t4                      # the list's bytes
-    add     t1, t1, t4
-    beqz    t5, 7f
+    sub     t0, t2, t5
+    add     t1, t1, t5
+    beqz    t0, 7f
     li      t2, 4
-    bltu    t5, t2, 9f
-    LD32B   t2, t1, 0, t6                   # its first offset: 4 times the count
-    andi    t3, t2, 3
-    bnez    t3, 9f
-    bgtu    t2, t5, 9f
-    srli    a0, t2, 2
-    beqz    a0, 9f
-    bgeu    a2, a0, 8f
-    slli    t3, a2, 2
-    add     t3, t1, t3
-    LD32B   t4, t3, 0, t6
-    addi    t2, a2, 1
-    mv      a3, t5
-    bgeu    t2, a0, 1f
+    bltu    t0, t2, 9f
+    add     t3, a0, t1
+    LD32B   t2, t3, 0, t6
+    bltu    t0, t2, 9f
+    srli    t5, t2, 2
+    beqz    t5, 9f
+    slli    t4, t5, 2
+    bltu    t4, t2, 9f
+    ld      t4, 8(a1)
+    bgeu    t4, t5, 8f
+    slli    t2, t4, 2
+    add     t3, t3, t2
+    LD32B   t2, t3, 0, t6
+    addi    t4, t4, 1
+    addi    a3, t0, 0
+    bgeu    t4, t5, 1f
     LD32B   a3, t3, 4, t6
-1:  bgtu    t4, a3, 9f
-    bgtu    a3, t5, 9f
-    add     a1, t1, t4
-    sub     a2, a3, t4
-    ret
-7:  li      a0, 0
-8:  li      a1, 0
-    li      a2, 0
+1:  bltu    a3, t2, 9f
+    bltu    t0, a3, 9f
+    add     t1, t1, t2
+    sub     t0, a3, t2
+    beq     zero, zero, 2f
+7:  li      t5, 0
+8:  li      t1, 0
+    li      t0, 0
+2:  sd      t5, 0(a2)
+    sd      t1, 8(a2)
+    sd      t0, 16(a2)
+    li      a0, 0
     ret
 9:  li      a0, -1
-    li      a1, 0
-    li      a2, 0
     ret
+    .option pop
 END_FUNCTION lantern_node_body_item
 
 /* Event view at NodeEvent_root. Write the two work budgets in queue order. */
@@ -14450,16 +14456,28 @@ FUNCTION lantern_node_run
 972: bnez   a0, 973f                        # valid: the counts of its votes
     ld      t0, NodeEvent_result(s7)
     bnez    t0, 973f
-    mv      a0, s5                          # count attestations, then attester slashings
-    li      a1, 1
-    li      a2, -1
-    call    lantern_node_body_item
-    sd      a0, (L + 8)(sp)
+    li      t0, 4
+    li      t1, -1
+    sd      t0, (L + 16)(sp)
+    sd      t1, (L + 24)(sp)
     mv      a0, s5
-    li      a1, 0
-    li      a2, -1
+    addi    a1, sp, L + 16
+    addi    a2, sp, L + 32
     call    lantern_node_body_item
-    sd      a0, L(sp)
+    bnez    a0, 974f
+    ld      a0, (L + 32)(sp)
+974: sd     a0, (L + 8)(sp)
+    li      t0, 0
+    li      t1, -1
+    sd      t0, (L + 16)(sp)
+    sd      t1, (L + 24)(sp)
+    mv      a0, s5
+    addi    a1, sp, L + 16
+    addi    a2, sp, L + 32
+    call    lantern_node_body_item
+    bnez    a0, 974f
+    ld      a0, (L + 32)(sp)
+974: sd     a0, (L + 0)(sp)
     addi    a0, sp, L
     addi    a1, s7, NodeEvent_root
     call    lantern_node_vote_counts
@@ -16152,10 +16170,19 @@ LOCAL_FUNCTION lantern_node_run_vote
     j       2f
 1:  li      t0, NODE_WORK_BLOCK_ATTESTATION
     sub     t0, s8, t0
-    seqz    a1, t0
+    seqz    t0, t0
+    slli    t0, t0, 2
+    sd      t0, L(sp)
+    ld      t1, NodeAction_arg(s3)
+    sd      t1, (L + 8)(sp)
     mv      a0, s5
-    ld      a2, NodeAction_arg(s3)
+    addi    a1, sp, L
+    addi    a2, sp, L + 16
     call    lantern_node_body_item
+    bnez    a0, 7f
+    ld      a1, (L + 24)(sp)
+    ld      a2, (L + 32)(sp)
+    add     a1, s5, a1
 2:  beqz    a2, 7f
     addi    t0, a2, 24 + 7                  # the ByteList at the end of scratch
     andi    t0, t0, -8

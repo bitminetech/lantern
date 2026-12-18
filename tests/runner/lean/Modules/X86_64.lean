@@ -205,6 +205,7 @@ import LanternModels.X86_64.lantern_node_attnets_setImage
 import LanternModels.X86_64.lantern_node_awaitImage
 import LanternModels.X86_64.lantern_node_blob_heldImage
 import LanternModels.X86_64.lantern_node_blobs_heldImage
+import LanternModels.X86_64.lantern_node_body_itemImage
 import LanternModels.X86_64.lantern_node_buildersImage
 import LanternModels.X86_64.lantern_node_childrenImage
 import LanternModels.X86_64.lantern_node_column_countImage
@@ -1269,6 +1270,13 @@ import LanternProofs.X86_64.lantern_node_attnets_set.Equal
 import LanternProofs.X86_64.lantern_node_await.Equal
 import LanternProofs.X86_64.lantern_node_blob_held.Equal
 import LanternProofs.X86_64.lantern_node_blobs_held.Equal
+import LanternProofs.X86_64.lantern_node_body_item.Body
+import LanternProofs.X86_64.lantern_node_body_item.Equal
+import LanternProofs.X86_64.lantern_node_body_item.Execution
+import LanternProofs.X86_64.lantern_node_body_item.Loop
+import LanternProofs.X86_64.lantern_node_body_item.Path
+import LanternProofs.X86_64.lantern_node_body_item.Replay
+import LanternProofs.X86_64.lantern_node_body_item.Witness
 import LanternProofs.X86_64.lantern_node_builders.Equal
 import LanternProofs.X86_64.lantern_node_builders.Execution
 import LanternProofs.X86_64.lantern_node_builders.Facts

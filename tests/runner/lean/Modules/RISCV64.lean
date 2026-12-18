@@ -205,6 +205,7 @@ import LanternModels.RISCV64.lantern_node_attnets_setImage
 import LanternModels.RISCV64.lantern_node_awaitImage
 import LanternModels.RISCV64.lantern_node_blob_heldImage
 import LanternModels.RISCV64.lantern_node_blobs_heldImage
+import LanternModels.RISCV64.lantern_node_body_itemImage
 import LanternModels.RISCV64.lantern_node_buildersImage
 import LanternModels.RISCV64.lantern_node_childrenImage
 import LanternModels.RISCV64.lantern_node_column_countImage
@@ -1729,6 +1730,16 @@ import LanternProofs.RISCV64.lantern_node_await.Program
 import LanternProofs.RISCV64.lantern_node_await.Replay
 import LanternProofs.RISCV64.lantern_node_blob_held.Equal
 import LanternProofs.RISCV64.lantern_node_blobs_held.Equal
+import LanternProofs.RISCV64.lantern_node_body_item.Body
+import LanternProofs.RISCV64.lantern_node_body_item.Bytes
+import LanternProofs.RISCV64.lantern_node_body_item.Equal
+import LanternProofs.RISCV64.lantern_node_body_item.Execution
+import LanternProofs.RISCV64.lantern_node_body_item.Fetch
+import LanternProofs.RISCV64.lantern_node_body_item.Loop
+import LanternProofs.RISCV64.lantern_node_body_item.Path
+import LanternProofs.RISCV64.lantern_node_body_item.Replay
+import LanternProofs.RISCV64.lantern_node_body_item.Retire
+import LanternProofs.RISCV64.lantern_node_body_item.Witness
 import LanternProofs.RISCV64.lantern_node_builders.Decode
 import LanternProofs.RISCV64.lantern_node_builders.Equal
 import LanternProofs.RISCV64.lantern_node_builders.Execution

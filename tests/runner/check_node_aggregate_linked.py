@@ -51,18 +51,18 @@ def wrapper(isa, caller):
     if isa == "x86_64":
         if vote:
             return (bytes.fromhex("4c89f7 488d742440"),
-                    bytes.fromhex("4885c0 0f85e3020000 488b542440 488b4c2448 4c01f2"))
+                    bytes.fromhex("4885c0 0f8511030000 488b542440 488b4c2448 4c01f2"))
         return (bytes.fromhex("488b7c2410 488d742420"),
                 bytes.fromhex("48c7c6ffffffff 4885c0 7519 488b542420 488b4c2428 4803542410"))
     if isa == "arm64":
         if vote:
             return (struct.pack("<2I", 0xaa1703e0, 0x9101c3e1),
-                    struct.pack("<4I", 0xb5001500, 0xf9403be1, 0xf9403fe2, 0x8b0102e1))
+                    struct.pack("<4I", 0xb50015e0, 0xf9403be1, 0xf9403fe2, 0x8b0102e1))
         return (struct.pack("<2I", 0xaa1b03e0, 0x910183e1),
                 struct.pack("<5I", 0x9280000c, 0xb50000e0, 0xf94033e1, 0xf94037e2, 0x8b010361))
     if vote:
         return (struct.pack("<2H", 0x8556, 0x080c),
-                struct.pack("<I3H", 0x24051463, 0x65c2, 0x6662, 0x95d6))
+                struct.pack("<I3H", 0x24051e63, 0x65c2, 0x6662, 0x95d6))
     return (struct.pack("<2H", 0x8566, 0x858a),
             struct.pack("<5H", 0x5e7d, 0xed21, 0x6582, 0x6622, 0x95e6))
 

@@ -222,6 +222,7 @@ import LanternReference.NodeAttnetsSet
 import LanternReference.NodeAwait
 import LanternReference.NodeBlobHeld
 import LanternReference.NodeBlobsHeld
+import LanternReference.NodeBodyItem
 import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness
 import LanternReference.NodeChildren
@@ -453,6 +454,7 @@ import LanternProofs.MerkleZeros
 import LanternProofs.MetricsObserve.Linked
 import LanternProofs.MetricsObserve.WitnessBytes
 import LanternProofs.NodeAggregateStores
+import LanternProofs.NodeBodyItemStores
 import LanternProofs.NodeEnrPair
 import LanternProofs.NodeEth1Reach.Arithmetic
 import LanternProofs.NodeEth1SnapshotSizeStores

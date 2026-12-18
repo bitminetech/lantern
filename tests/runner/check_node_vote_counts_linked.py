@@ -30,15 +30,18 @@ def image(target, preset, name):
     return code
 
 
-# (data, list selector, UINT64_MAX) asks for the count. The caller
-# saves the attestation result at +8 and the slashing result at +0,
-# then passes that pair and the event view starting at root (+88).
+# Requests at L+16 contain the field displacement (4 then 0) and UINT64_MAX.
+# On failure keep the all-ones status. Only success loads the count from L+32.
 SETUP = {
-    "x86_64": ("4c89f7 be01000000 48c7c2ffffffff", "4889442428 4c89f7 31f6 48c7c2ffffffff",
-               "4889442420 488d7c2420 488b742408 488d7658"),
-    "arm64": ("e00317aa 210080d2 02008092", "e03700f9 e00317aa 010080d2 02008092",
-              "e03300f9 e0830191 21630191"),
-    "riscv64": ("5685 8545 7d56", "2ae4 5685 8145 7d56", "2ae0 0a85 93858b05"),
+    "x86_64": ("48c74424300400000048c7442438ffffffff4c89f7488d742430488d542440",
+                "4885c07505488b442440488944242848c74424300000000048c7442438ffffffff4c89f7488d742430488d542440",
+                "4885c07505488b4424404889442420488d7c2420488b742408488d7658"),
+    "arm64": ("890080d20a008092e92b07a9e00317aae1c30191e2030291",
+                "400000b5e04340f9e03700f9090080d20a008092e92b07a9e00317aae1c30191e2030291",
+                "400000b5e04340f9e03300f9e083019121630191"),
+    "riscv64": ("91427d5316e81aec56850c081010",
+                "11e102752ae481427d5316e81aec56850c081010",
+                "11e102752ae00a8593858b05"),
 }
 
 

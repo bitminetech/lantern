@@ -5167,45 +5167,63 @@ lantern_node_block_entry(event) -> status
 
 ## Function `lantern_node_body_item`
 
-An item of a list of a block's body.
+Locate a slashing or attestation in a serialized signed block.
 
 ### Signature
 
 ```
-lantern_node_body_item(bytes, list, index) -> (count, item, length)
+lantern_node_body_item(bytes, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `bytes` | input | ByteList: the SignedBeaconBlock |
-| `list` | input | u64 in a register: 0 attester_slashings, 1 attestations |
-| `index` | input | u64 in a register |
+| `bytes` | input | Well-formed ByteList containing arbitrary public SSZ bytes |
+| `query` | input | Two little-endian u64 words, field displacement and zero-based item index |
+| `out` | output | Three little-endian u64 words, list count, byte offset relative to the ByteList base and byte length |
+
+### Returns
+
+- OK (0) returns the count. For an empty list or an index at least the count, both slice words are zero.
+- All ones (2^64 − 1) reports a malformed or unavailable list or item. The output remains unchanged.
+
+### Caller must
+
+- Supply aligned public buffers, a readable 16-byte query and a separate writable 24-byte result.
+- Establish the ByteList extent independently. Its size covers the fixed 24-byte header, the byte part starts on an 8-byte boundary at or after byte 24, and the used length fits.
+- Pass displacement 0 for attester slashings or 4 for attestations. Use index 2^64 − 1 to request only the count.
+- Check status before using the result. During import, map a failed read to the unavailable count used by [vote counts](#function-lantern_node_vote_counts). When extracting a vote, skip the copy on failure or zero length.
 
 ### Function does
 
-- Returns the list's count, or 2^64 - 1 when the bytes do not hold it; the offsets are at bytes 204 and 208 of the body in every fork.
-- For an index below the count, also returns the item's SSZ bytes and their length, else 0 and 0.
+- Check that the signed block has at least 184 bytes, that the message offset fits and leaves at least 88 bytes, and that the body offset at message byte 80 fits and leaves at least 216 bytes.
+- Check the selected pair of offsets beginning at body byte 204 plus the displacement. A nonempty list begins with a nonzero multiple of four no larger than its byte length. Divide that offset by the SSZ offset width to obtain its count.
+- For an in-range index, check that the item starts no later than its end and ends within the list. The last item ends at the list boundary.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads beyond the used bytes, reads old output, changes inputs, retains buffers, makes calls or validates unrelated offsets or consensus fields.
+
+### Effects
+
+- Writes the three output words on success. No state or resource effects.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack including the return address is 8 bytes on x86-64 and zero on ARM64 and RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_body_item`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns three values: x0 to x2; rax, rdx, rcx; a0 to a2.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0 to x2, x9 to x16; rax, rcx, rdx, r8 to r11; a0 to a5, t0 to t6.
-- Argument order: `bytes`, `list`, `index`.
+- L0, local to the common object. Pass the three pointers in signature order under the core ABI.
+
+### Reference
+
+- [NodeBodyItem.ref](../../lean/Reference/LanternReference/NodeBodyItem.lean) uses ETHLIB's SSZ offset width and little-endian decoder.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_body_item/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_body_item/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_body_item/Statement.lean) cover the signed block through item selection, including all malformed byte inputs.
 
 ## Function `lantern_node_checkpoint_state`
 
@@ -13262,7 +13280,7 @@ lantern_node_vote_counts(view, out) -> status
 ### Caller must
 
 - Supply disjoint, 8-byte aligned extents of 16 and 40 bytes without address wrap. Keep the input stable for reading. Hold the event view exclusively, with the words at offsets 0 and 32 writable and separate from code and the return address. All fields are public.
-- Obtain the counts for lists 0 and 1 from [lantern_node_body_item](#function-lantern_node_body_item) with the item index set to the all-ones u64. Check or propagate status on return.
+- Obtain the counts for field displacements 0 and 4 from [lantern_node_body_item](#function-lantern_node_body_item) with the item index set to the all-ones u64. Check or propagate status on return.
 
 ### Function does
 

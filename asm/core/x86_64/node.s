@@ -4158,76 +4158,94 @@ LOCAL_FUNCTION lantern_node_backfill_ask
 99: LEAVE (NODE_FORK_LOCALS + 64 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_backfill_ask
 
-/*
- * The list of the body of the SignedBeaconBlock in the ByteList rdi: rsi 0 attester_slashings, 1
- * attestations (offsets at bytes 204 and 208 of the body in every fork). rax = its count, or
- * 2^64 - 1 when the bytes do not hold it; for an index rdx below the count, rdx the item's SSZ
- * bytes and rcx their length, else 0 and 0. Uses r8-r11.
- */
+/* SSZ body list. The query gives displacement 0 or 4 and the index.
+ * Return count, ByteList-relative offset and length in the separate output.
+ * A failed read returns all ones without publishing any word. */
 LOCAL_FUNCTION lantern_node_body_item
     UNWIND_END_PROLOGUE
-    mov     16(%rdi), %r8                   # the length
+    mov     16(%rdi), %r8
     mov     8(%rdi), %r9
-    add     %rdi, %r9                       # the bytes
-    cmp     $(100 + 84), %r8
+    cmp     $184, %r8
     jb      9f
-    mov     (%r9), %eax                     # the message
-    cmp     %r8, %rax
-    ja      9f
-    add     %rax, %r9
+    mov     %rdi, %r10
+    add     %r9, %r10
+    mov     (%r10), %eax
+    cmp     %rax, %r8
+    jb      9f
     sub     %rax, %r8
     cmp     $88, %r8
     jb      9f
-    mov     80(%r9), %eax                   # the body: its offset at 80
-    cmp     %r8, %rax
-    ja      9f
+    add     %rax, %r9
+    mov     %rdi, %r10
+    add     %r9, %r10
+    mov     80(%r10), %eax
+    cmp     %rax, %r8
+    jb      9f
     add     %rax, %r9
     sub     %rax, %r8
     cmp     $216, %r8
     jb      9f
-    mov     204(%r9,%rsi,4), %r10d          # the list: from its offset to the next field's
-    mov     208(%r9,%rsi,4), %r11d
-    cmp     %r11, %r10
-    ja      9f
-    cmp     %r8, %r11
-    ja      9f
-    sub     %r10, %r11                      # the list's bytes
-    add     %r10, %r9
-    test    %r11, %r11
-    jz      7f
-    cmp     $4, %r11
-    jb      9f
-    mov     (%r9), %eax                     # its first offset: 4 times the count
-    test    $3, %al
-    jnz     9f
+    mov     (%rsi), %rcx
+    mov     %rdi, %r10
+    add     %r9, %r10
+    add     %rcx, %r10
+    mov     204(%r10), %r11d
+    mov     208(%r10), %eax
     cmp     %r11, %rax
-    ja      9f
-    shr     $2, %rax
-    test    %rax, %rax
+    jb      9f
+    cmp     %rax, %r8
+    jb      9f
+    mov     %rax, %r8
+    sub     %r11, %r8
+    add     %r11, %r9
+    test    %r8, %r8
+    jz      7f
+    cmp     $4, %r8
+    jb      9f
+    mov     %rdi, %r10
+    add     %r9, %r10
+    mov     (%r10), %eax
+    cmp     %rax, %r8
+    jb      9f
+    mov     %rax, %r11
+    shr     $2, %r11
+    test    %r11, %r11
     jz      9f
-    cmp     %rax, %rdx
-    jae     8f
-    mov     (%r9,%rdx,4), %r10d
-    lea     1(%rdx), %rcx
-    mov     %r11, %r8
+    mov     %r11, %rcx
+    add     %rcx, %rcx
+    add     %rcx, %rcx
     cmp     %rax, %rcx
+    jb      9f
+    mov     8(%rsi), %rcx
+    cmp     %r11, %rcx
+    jae     8f
+    add     %rcx, %r10
+    add     %rcx, %r10
+    add     %rcx, %r10
+    add     %rcx, %r10
+    mov     (%r10), %eax
+    add     $1, %rcx
+    mov     %r8, %rsi
+    cmp     %r11, %rcx
     jae     1f
-    mov     (%r9,%rcx,4), %r8d
-1:  cmp     %r8, %r10
-    ja      9f
-    cmp     %r11, %r8
-    ja      9f
-    lea     (%r9,%r10), %rdx
-    mov     %r8, %rcx
-    sub     %r10, %rcx
-    ret
-7:  xor     %eax, %eax
-8:  xor     %edx, %edx
-    xor     %ecx, %ecx
+    mov     4(%r10), %esi
+1:  cmp     %rax, %rsi
+    jb      9f
+    cmp     %rsi, %r8
+    jb      9f
+    add     %rax, %r9
+    sub     %rax, %rsi
+    mov     %rsi, %r8
+    jmp     2f
+7:  xor     %r11d, %r11d
+8:  xor     %r9d, %r9d
+    xor     %r8d, %r8d
+2:  mov     %r11, (%rdx)
+    mov     %r9, 8(%rdx)
+    mov     %r8, 16(%rdx)
+    xor     %eax, %eax
     ret
 9:  mov     $-1, %rax
-    xor     %edx, %edx
-    xor     %ecx, %ecx
     ret
 END_FUNCTION lantern_node_body_item
 
@@ -14131,16 +14149,26 @@ FUNCTION lantern_node_run
     mov     S8(%rsp), %rsi
     cmpq    $0, NodeEvent_result(%rsi)
     jne     973f
-    mov     %r14, %rdi                      # count attestations, then attester slashings
-    mov     $1, %esi
-    mov     $-1, %rdx
-    call    lantern_node_body_item
-    mov     %rax, (L + 8)(%rsp)
+    movq    $4, (L + 16)(%rsp)
+    movq    $-1, (L + 24)(%rsp)
     mov     %r14, %rdi
-    xor     %esi, %esi
-    mov     $-1, %rdx
+    lea     (L + 16)(%rsp), %rsi
+    lea     (L + 32)(%rsp), %rdx
     call    lantern_node_body_item
-    mov     %rax, L(%rsp)
+    test    %rax, %rax
+    jnz     974f
+    mov     (L + 32)(%rsp), %rax
+974: mov    %rax, (L + 8)(%rsp)
+    movq    $0, (L + 16)(%rsp)
+    movq    $-1, (L + 24)(%rsp)
+    mov     %r14, %rdi
+    lea     (L + 16)(%rsp), %rsi
+    lea     (L + 32)(%rsp), %rdx
+    call    lantern_node_body_item
+    test    %rax, %rax
+    jnz     974f
+    mov     (L + 32)(%rsp), %rax
+974: mov    %rax, (L + 0)(%rsp)
     lea     L(%rsp), %rdi
     mov     S8(%rsp), %rsi
     lea     NodeEvent_root(%rsi), %rsi
@@ -15952,9 +15980,19 @@ LOCAL_FUNCTION lantern_node_run_vote
 1:  xor     %esi, %esi
     cmp     $NODE_WORK_BLOCK_ATTESTATION, %rdi
     sete    %sil
-    mov     %r14, %rdi
+    shl     $2, %rsi
+    mov     %rsi, L(%rsp)
     mov     NodeAction_arg(%r12), %rdx
+    mov     %rdx, (L + 8)(%rsp)
+    mov     %r14, %rdi
+    lea     L(%rsp), %rsi
+    lea     (L + 16)(%rsp), %rdx
     call    lantern_node_body_item
+    test    %rax, %rax
+    jnz     7f
+    mov     (L + 24)(%rsp), %rdx
+    mov     (L + 32)(%rsp), %rcx
+    add     %r14, %rdx
 2:  test    %rcx, %rcx
     jz      7f
     lea     (24 + 7)(%rcx), %rax            # the ByteList at the end of scratch
