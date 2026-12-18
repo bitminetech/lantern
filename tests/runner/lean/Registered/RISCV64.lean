@@ -640,6 +640,8 @@ import Registered.RISCV64.lantern_compute_consolidation_epoch_and_update_churn.S
 import Registered.RISCV64.lantern_compute_consolidation_epoch_and_update_churn.Axioms
 import Registered.RISCV64.lantern_on_tick.Statement
 import Registered.RISCV64.lantern_on_tick.Axioms
+import Registered.RISCV64.lantern_upgrade_bid.Statement
+import Registered.RISCV64.lantern_upgrade_bid.Axioms
 import Registered.RISCV64.lantern_compute_exit_epoch_and_update_churn.Statement
 import Registered.RISCV64.lantern_compute_exit_epoch_and_update_churn.Axioms
 import Registered.RISCV64.lantern_compute_committee.Statement

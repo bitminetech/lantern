@@ -429,6 +429,8 @@ import LanternReference.UpdateNextWithdrawalValidatorIndex
 import LanternReference.UpdatePayloadExpectedWithdrawals
 import LanternReference.UpdatePendingPartialWithdrawals
 import LanternReference.UpdateUnrealizedCheckpoints
+import LanternReference.UpgradeBid
+import LanternReference.UpgradeBidRoot
 import LanternReference.UpgradeBuilderCount
 import LanternReference.UpgradeDepositCount
 import LanternReference.UpgradeEmptyHeader
@@ -583,6 +585,7 @@ import LanternProofs.SwitchToCompoundingValidator
 import LanternProofs.TrieHpStores
 import LanternProofs.TrieKeyStores
 import LanternProofs.UpdatePayloadExpectedWithdrawals
+import LanternProofs.UpgradeBid
 import LanternProofs.UpgradeHeader
 import LanternProofs.ValidateMergeBlock
 import LanternProofs.ValidatorRoomStores

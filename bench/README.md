@@ -47,3 +47,17 @@ Each sample measures 16,384 calls with `CLOCK_MONOTONIC_RAW`. Reset the clock to
 The maximum direct time was below the minimum loop time in each comparison. The loop sizes include alignment to the next symbol and exclude callees. The direct sizes count the linked leaf bytes. The function's own stack fell from 96 bytes on all three ISAs to eight on x86-64 and zero on ARM64 and RISC-V.
 
 Build `bench/on_tick.c` with Clang at `-O2 -static -fuse-ld=lld` for each Linux target. Pass the baseline code file, its decimal entry offset and the candidate `on-tick-mainnet-scalar.bin` from the binding check. Extract the baseline from the nearest preceding `lantern_update_checkpoints` through the byte before `lantern_phase0_store_justified_checkpoint_state`, retaining the relative calls. The offset of `lantern_phase0_on_tick` was 256 on x86-64, 288 on ARM64 and 352 on RISC-V.
+
+## Gloas self-build bid
+
+The baseline at `83c41706d` hashes empty execution requests on each call. The leaf stores the root proved against ETHLIB for both presets. The Linux mainnet scalar comparison used an AMD EPYC 4345P with x86-64 on CPU 10, QEMU ARM64 on CPU 11 and QEMU RISC-V on CPU 12. Emulated times describe this host and workload only.
+
+Compile `bench/upgrade_bid.c` for each Linux target with Clang at `-O2 -static -fuse-ld=lld`. Pass the baseline executable, its first hexadecimal `lantern_upgrade_bid` address from `llvm-nm -n`, the candidate executable and its corresponding address. The harness checks the bid against the original implementation, varies the slot, and checks status, slot and a root word during timing. Each sample uses 1,024 calls with a 1 MiB scratch allocation and `CLOCK_MONOTONIC_RAW`. Discard the warmup pair and alternate order over nine pairs.
+
+| Linux execution | Baseline ns/call (min / median / max) | Leaf ns/call (min / median / max) | Baseline / leaf bytes |
+|---|---:|---:|---:|
+| x86-64 native | 3503.24 / 3509.45 / 3551.59 | 3.38 / 3.38 / 3.41 | 384 / 356 |
+| ARM64 QEMU | 9302.37 / 9428.51 / 9456.75 | 28.57 / 28.64 / 29.17 | 336 / 304 |
+| RISC-V QEMU | 10542.12 / 10846.78 / 11883.54 | 22.05 / 22.84 / 24.13 | 288 / 400 |
+
+Baseline text includes padding through the next symbol and excludes callees. Leaf sizes use linked body lengths. The RISC-V version uses aligned 32-bit loads for the unaligned randomness field. Own stack usage fell from 192, 208 and 192 bytes respectively to eight, zero and zero. The leaf requires no hashing scratch.

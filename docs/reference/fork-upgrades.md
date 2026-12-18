@@ -549,7 +549,6 @@ lantern_upgrade_to_gloas(pre, room, config, scratch, out) -> status
 
 - `LANTERN_OK`: `out` holds the upgraded state.
 - `LANTERN_BUFFER_TOO_SMALL`: the `size` of `out` is below what lantern_upgrade_size gives, or `scratch` is short. Checked before `out` is written.
-- A status of ssz_hash_tree_root of asm-ssz, from lantern_upgrade_bid.
 - The statuses of lantern_initialize_ptc_window and lantern_onboard_builders_from_pending_deposits.
 - `LANTERN_INVALID_OVERFLOW`: a builder's balance passes 2^64 - 1 in lantern_onboard_builders_from_pending_deposits.
 
@@ -1009,51 +1008,52 @@ The ExecutionPayloadBid of upgrade_to_gloas: the self build bid of the last fulu
 ### Signature
 
 ```
-lantern_upgrade_bid(bid, pre, scratch) -> status
+lantern_upgrade_bid(pre, scratch, bid) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `bid` | output | `ExecutionPayloadBid`, BID_ROOM bytes |
-| `pre` | input | `BeaconState` of fulu |
-| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `pre` | input | Fulu `BeaconState` |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch), borrowed unchanged |
+| `bid` | output | `ExecutionPayloadBid` within a BID_ROOM allocation |
 
 ### Returns
 
-- `LANTERN_OK`: `bid` holds the bid.
-- A status of ssz_hash_tree_root of asm-ssz.
+- `LANTERN_OK` on every admitted call. The first 248 bytes of `bid` hold the complete value, including its size and the empty list descriptor. Bytes beyond this prefix remain unchanged.
 
 ### Caller must
 
-- `pre` is a valid `BeaconState` value of the fork before.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Supply three disjoint, eight-byte-aligned, non-wrapping regions. Reserve BID_ROOM for the nested output. The caller supplies the capacity by construction, so the leaf does not read an output header.
+- Provide a valid Fulu state with its byte length at offset zero. Its payload header starts on an eight-byte boundary after the fixed portion and has at least 608 bytes available.
+- Provide scratch with a valid size word of at least eight bytes.
 
 ### Function does
 
 - parent_block_hash, block_hash, prev_randao and gas_limit from pre.latest_execution_payload_header (parent_hash, block_hash, prev_randao, gas_limit).
 - parent_block_root and slot from pre.latest_block_header; builder_index BUILDER_INDEX_SELF_BUILD; the other fields zero, and blob_kzg_commitments empty.
-- execution_requests_root = hash_tree_root of an empty ExecutionRequests on its stack, with ssz_hash_tree_root of asm-ssz.
+- Set execution_requests_root to the SSZ hash tree root of empty ExecutionRequests. `LanternReference.UpgradeBidRoot` proves the constant against ETHLIB for both presets.
 - Reads `pre` with the layouts of the fork before: include/types.inc of that fork, each type name under the prefix `PRE_` (include/ssz_types.inc, `SSZ_NAMES`).
 
 ### Function never
 
 - Makes an OS call.
 - Keeps a pointer after it returns.
-- Changes `pre`.
+- Changes `pre` or `scratch`, reads an old bid, or writes outside the 248-byte value.
+- Branches on payload data or calls another function. The preset and payload offset are public.
 
 ### Limits
 
-- Stack of its own: 192 bytes on x86-64 (return address included), 208 bytes on ARM64, 192 bytes on RISC-V. Its locals hold the empty ExecutionRequests: ExecutionRequests__fixed bytes, rounded up to 16.
-- Scratch: the scratch of ssz_hash_tree_root.
+- The stack uses eight bytes on x86-64 including the return address, and zero bytes on ARM64 and RISC-V.
+- No scratch payload is required. The execution bound is 100 instructions, including return.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_upgrade_bid`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `bid`, `pre`, `scratch`.
+- Argument order: `pre`, `scratch`, `bid`.
 
 ## Test vectors
 

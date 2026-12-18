@@ -219,8 +219,9 @@ STATE_PARTS STATE_PART_COUNT
     lea     (L + 32)(%rsp), %rsi
     call    lantern_upgrade_header
 .elseif (\how) == UP_BID
-    mov     %rbx, %rsi
-    mov     %r13, %rdx
+    mov     %rdi, %rdx
+    mov     %rbx, %rdi
+    mov     %r13, %rsi
     call    lantern_upgrade_bid
     test    %rax, %rax
     jnz     7f
@@ -575,56 +576,55 @@ LOCAL_FUNCTION lantern_upgrade_builder_count
     ret
 END_FUNCTION lantern_upgrade_builder_count
 
-/*
- * The ExecutionPayloadBid of upgrade_to_gloas at rdi, from the state before rsi, with scratch rdx; rax = a
- * status of ssz_hash_tree_root. rbx bid, rbp pre, r12 scratch, r13 the header before.
- * Locals: L ExecutionRequests() (ExecutionRequests__fixed).
- */
-.set UP_REQUESTS_AT, (ExecutionRequests__fixed + 15) / 16 * 16
+/* Fulu pre, borrowed scratch, fixed self-build bid, in core ABI order.
+ * No execution requests exist at the upgrade. Both preset roots are
+ * checked against ETHLIB in LanternReference.UpgradeBidRoot. */
+.if ExecutionPayloadBid__fixed != 248 || ExecutionPayloadBid_execution_requests_root != 216
+.error "recheck the empty Gloas bid layout"
+.endif
 LOCAL_FUNCTION lantern_upgrade_bid
-    ENTER UP_REQUESTS_AT
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    MOVQ    %rsi, ExecutionPayloadBid__fixed
-    ZERO_ALIGNED %rdi, %rsi, (L + UP_REQUESTS_AT)
-    MOVQ    %rax, ExecutionPayloadBid__fixed
-    mov     %rax, (%rbx)                    # its size; blob_kzg_commitments empty, after the fixed fields
-    mov     %rax, ExecutionPayloadBid_blob_kzg_commitments(%rbx)
-    PART    %r13, %rcx, %rbp, PRE_BeaconState_latest_execution_payload_header
-    lea     ExecutionPayloadBid_parent_block_hash(%rbx), %rdi   # parent_block_hash = header.parent_hash
-    lea     PRE_ExecutionPayloadHeader_parent_hash(%r13), %rsi
-    COPY32  %rdi, %rsi
-    lea     ExecutionPayloadBid_parent_block_root(%rbx), %rdi   # parent_block_root = pre.latest_block_header.parent_root
-    lea     (PRE_BeaconState_latest_block_header + PRE_BeaconBlockHeader_parent_root)(%rbp), %rsi
-    COPY32  %rdi, %rsi
-    lea     ExecutionPayloadBid_block_hash(%rbx), %rdi          # block_hash = header.block_hash
-    lea     PRE_ExecutionPayloadHeader_block_hash(%r13), %rsi
-    COPY32  %rdi, %rsi
-    lea     ExecutionPayloadBid_prev_randao(%rbx), %rdi         # prev_randao = header.prev_randao
-    lea     PRE_ExecutionPayloadHeader_prev_randao(%r13), %rsi
-    COPY32  %rdi, %rsi
-    mov     PRE_ExecutionPayloadHeader_gas_limit(%r13), %rax    # gas_limit = header.gas_limit
-    mov     %rax, ExecutionPayloadBid_gas_limit(%rbx)
-    movq    $-1, ExecutionPayloadBid_builder_index(%rbx)        # builder_index = BUILDER_INDEX_SELF_BUILD
-    mov     (PRE_BeaconState_latest_block_header + PRE_BeaconBlockHeader_slot)(%rbp), %rax   # slot = pre.latest_block_header.slot
-    mov     %rax, ExecutionPayloadBid_slot(%rbx)
-    lea     L(%rsp), %rdi                   # ExecutionRequests(): each list empty, after the fixed fields
-    MOVQ    %rsi, ExecutionRequests__fixed
-    ZERO_ALIGNED %rdi, %rsi, (L + UP_REQUESTS_AT)
-    MOVQ    %rax, ExecutionRequests__fixed
-    mov     %rax, L(%rsp)
-    mov     %rax, (L + ExecutionRequests_deposits)(%rsp)
-    mov     %rax, (L + ExecutionRequests_withdrawals)(%rsp)
-    mov     %rax, (L + ExecutionRequests_consolidations)(%rsp)
-    mov     %rax, (L + ExecutionRequests_builder_deposits)(%rsp)
-    mov     %rax, (L + ExecutionRequests_builder_exits)(%rsp)
-    ADDRESS %rdi, lantern_type_ExecutionRequests    # execution_requests_root = hash_tree_root(ExecutionRequests.empty())
-    lea     L(%rsp), %rsi
-    mov     %r12, %rdx
-    lea     ExecutionPayloadBid_execution_requests_root(%rbx), %rcx
-    CALL_GLOBAL ssz_hash_tree_root
-    LEAVE UP_REQUESTS_AT
+    UNWIND_END_PROLOGUE
+    mov     PRE_BeaconState_latest_execution_payload_header(%rdi), %rsi
+    add     %rdi, %rsi
+    movq    $ExecutionPayloadBid__fixed, (%rdx)
+    .irp off, 0,8,16,24
+    mov     (PRE_ExecutionPayloadHeader_parent_hash + \off)(%rsi), %rax
+    mov     %rax, (ExecutionPayloadBid_parent_block_hash + \off)(%rdx)
+    .endr
+    .irp off, 0,8,16,24
+    mov     (PRE_BeaconState_latest_block_header + PRE_BeaconBlockHeader_parent_root + \off)(%rdi), %rax
+    mov     %rax, (ExecutionPayloadBid_parent_block_root + \off)(%rdx)
+    .endr
+    .irp off, 0,8,16,24
+    mov     (PRE_ExecutionPayloadHeader_block_hash + \off)(%rsi), %rax
+    mov     %rax, (ExecutionPayloadBid_block_hash + \off)(%rdx)
+    .endr
+    .irp off, 0,8,16,24
+    mov     (PRE_ExecutionPayloadHeader_prev_randao + \off)(%rsi), %rax
+    mov     %rax, (ExecutionPayloadBid_prev_randao + \off)(%rdx)
+    .endr
+    .irp off, 0,8,16
+    movq    $0, (ExecutionPayloadBid_fee_recipient + \off)(%rdx)
+    .endr
+    mov     (PRE_ExecutionPayloadHeader_gas_limit)(%rsi), %rax
+    mov     %rax, (ExecutionPayloadBid_gas_limit)(%rdx)
+    movq    $-1, (ExecutionPayloadBid_builder_index)(%rdx)
+    mov     (PRE_BeaconState_latest_block_header + PRE_BeaconBlockHeader_slot)(%rdi), %rax
+    mov     %rax, (ExecutionPayloadBid_slot)(%rdx)
+    movq    $0, (ExecutionPayloadBid_value)(%rdx)
+    movq    $0, (ExecutionPayloadBid_execution_payment)(%rdx)
+    movq    $ExecutionPayloadBid__fixed, (ExecutionPayloadBid_blob_kzg_commitments)(%rdx)
+    movq    $0, (ExecutionPayloadBid_blob_kzg_commitments + 8)(%rdx)
+    movabs  $0xd438e6c309ab687, %rax
+    mov     %rax, (ExecutionPayloadBid_execution_requests_root + 0)(%rdx)
+    movabs  $0xce275eacc4f75708, %rax
+    mov     %rax, (ExecutionPayloadBid_execution_requests_root + 8)(%rdx)
+    movabs  $0x5d2e3cd40811facf, %rax
+    mov     %rax, (ExecutionPayloadBid_execution_requests_root + 16)(%rdx)
+    movabs  $0x23a4a7fe568038f7, %rax
+    mov     %rax, (ExecutionPayloadBid_execution_requests_root + 24)(%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_upgrade_bid
 
 /* rbx state, rbp cache, r12 scratch, r13 the window entry, r14 slot, r15 slots left, S7 scratch size. Locals: L slot. */

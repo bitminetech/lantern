@@ -226,8 +226,9 @@ STATE_PARTS STATE_PART_COUNT
     j       971b
 972:call    lantern_upgrade_header
 .elseif (\how) == UP_BID
-    mv      a1, s1
-    mv      a2, s4
+    mv      a2, a0
+    mv      a0, s1
+    mv      a1, s4
     call    lantern_upgrade_bid
     bnez    a0, 7f
 .endif
@@ -616,56 +617,64 @@ LOCAL_FUNCTION lantern_upgrade_builder_count
     .option pop
 END_FUNCTION lantern_upgrade_builder_count
 
-/*
- * The ExecutionPayloadBid of upgrade_to_gloas at a0, from the state before a1, with scratch a2; a0 = a
- * status of ssz_hash_tree_root. s1 bid, s2 pre, s3 scratch, s4 the header before.
- * Locals: L ExecutionRequests() (ExecutionRequests__fixed).
- */
-.set UP_REQUESTS_AT, (ExecutionRequests__fixed + 15) / 16 * 16
-/* Copy 32 bytes from src + soff to s1 + doff, with lantern_copy: the header's fields are not all 8-aligned. */
-.macro UP_BID_COPY32 doff, src, soff
-    ADDQ    a0, s1, \doff
-    ADDQ    a1, \src, \soff
-    li      a2, 32
-    call    lantern_copy
-.endm
+/* Fulu pre, borrowed scratch, fixed self-build bid, in core ABI order.
+ * No execution requests exist at the upgrade. Both preset roots are
+ * checked against ETHLIB in LanternReference.UpgradeBidRoot. */
+.if ExecutionPayloadBid__fixed != 248 || ExecutionPayloadBid_execution_requests_root != 216
+.error "recheck the empty Gloas bid layout"
+.endif
 LOCAL_FUNCTION lantern_upgrade_bid
-    ENTER UP_REQUESTS_AT
-    mv      s1, a0
-    mv      s2, a1
-    mv      s3, a2
-    li      a1, ExecutionPayloadBid__fixed
-    ZERO_ALIGNED a0, a1, (88 + UP_REQUESTS_AT)
-    li      t0, ExecutionPayloadBid__fixed
-    sd      t0, 0(s1)                       # its size; blob_kzg_commitments empty, after the fixed fields
-    STQ     t0, s1, ExecutionPayloadBid_blob_kzg_commitments
-    PART    s4, t1, s2, PRE_BeaconState_latest_execution_payload_header
-    UP_BID_COPY32 ExecutionPayloadBid_parent_block_hash, s4, PRE_ExecutionPayloadHeader_parent_hash    # parent_block_hash = header.parent_hash
-    UP_BID_COPY32 ExecutionPayloadBid_parent_block_root, s2, PRE_BeaconState_latest_block_header + PRE_BeaconBlockHeader_parent_root   # parent_block_root = pre.latest_block_header.parent_root
-    UP_BID_COPY32 ExecutionPayloadBid_block_hash, s4, PRE_ExecutionPayloadHeader_block_hash    # block_hash = header.block_hash
-    UP_BID_COPY32 ExecutionPayloadBid_prev_randao, s4, PRE_ExecutionPayloadHeader_prev_randao  # prev_randao = header.prev_randao
-    LDQ     t0, s4, PRE_ExecutionPayloadHeader_gas_limit        # gas_limit = header.gas_limit
-    STQ     t0, s1, ExecutionPayloadBid_gas_limit
-    li      t0, -1                          # builder_index = BUILDER_INDEX_SELF_BUILD
-    STQ     t0, s1, ExecutionPayloadBid_builder_index
-    LDQ     t0, s2, PRE_BeaconState_latest_block_header + PRE_BeaconBlockHeader_slot  # slot = pre.latest_block_header.slot
-    STQ     t0, s1, ExecutionPayloadBid_slot
-    addi    a0, sp, L                       # ExecutionRequests(): each list empty, after the fixed fields
-    li      a1, ExecutionRequests__fixed
-    ZERO_ALIGNED a0, a1, (88 + UP_REQUESTS_AT)
-    li      t0, ExecutionRequests__fixed
-    sd      t0, L(sp)
-    sd      t0, (L + ExecutionRequests_deposits)(sp)
-    sd      t0, (L + ExecutionRequests_withdrawals)(sp)
-    sd      t0, (L + ExecutionRequests_consolidations)(sp)
-    sd      t0, (L + ExecutionRequests_builder_deposits)(sp)
-    sd      t0, (L + ExecutionRequests_builder_exits)(sp)
-    ADDRESS a0, lantern_type_ExecutionRequests  # execution_requests_root = hash_tree_root(ExecutionRequests.empty())
-    addi    a1, sp, L
-    mv      a2, s3
-    ADDQ    a3, s1, ExecutionPayloadBid_execution_requests_root
-    CALL_GLOBAL ssz_hash_tree_root
-    LEAVE UP_REQUESTS_AT
+    .option push
+    .option norvc
+    LDQ     a1, a0, PRE_BeaconState_latest_execution_payload_header
+    add     a1, a0, a1
+    li      a3, ExecutionPayloadBid__fixed
+    sd      a3, 0(a2)
+    .irp off, 0,8,16,24
+    ld      a3, (PRE_ExecutionPayloadHeader_parent_hash + \off)(a1)
+    sd      a3, (ExecutionPayloadBid_parent_block_hash + \off)(a2)
+    .endr
+    .irp off, 0,8,16,24
+    ld      a3, (PRE_BeaconState_latest_block_header + PRE_BeaconBlockHeader_parent_root + \off)(a0)
+    sd      a3, (ExecutionPayloadBid_parent_block_root + \off)(a2)
+    .endr
+    .irp off, 0,8,16,24
+    ld      a3, (PRE_ExecutionPayloadHeader_block_hash + \off)(a1)
+    sd      a3, (ExecutionPayloadBid_block_hash + \off)(a2)
+    .endr
+    .irp off, 0,8,16,24
+    /* The header's prev_randao starts four bytes into an aligned word. */
+    lwu     a3, (PRE_ExecutionPayloadHeader_prev_randao + \off)(a1)
+    lwu     a4, (PRE_ExecutionPayloadHeader_prev_randao + \off + 4)(a1)
+    slli    a4, a4, 32
+    add     a3, a3, a4
+    sd      a3, (ExecutionPayloadBid_prev_randao + \off)(a2)
+    .endr
+    .irp off, 0,8,16
+    sd      zero, (ExecutionPayloadBid_fee_recipient + \off)(a2)
+    .endr
+    ld      a3, (PRE_ExecutionPayloadHeader_gas_limit)(a1)
+    sd      a3, (ExecutionPayloadBid_gas_limit)(a2)
+    li      a3, -1
+    sd      a3, (ExecutionPayloadBid_builder_index)(a2)
+    ld      a3, (PRE_BeaconState_latest_block_header + PRE_BeaconBlockHeader_slot)(a0)
+    sd      a3, (ExecutionPayloadBid_slot)(a2)
+    sd      zero, (ExecutionPayloadBid_value)(a2)
+    sd      zero, (ExecutionPayloadBid_execution_payment)(a2)
+    li      a3, ExecutionPayloadBid__fixed
+    sd      a3, (ExecutionPayloadBid_blob_kzg_commitments)(a2)
+    sd      zero, (ExecutionPayloadBid_blob_kzg_commitments + 8)(a2)
+    li      a3, 0xd438e6c309ab687
+    sd      a3, (ExecutionPayloadBid_execution_requests_root + 0)(a2)
+    li      a3, 0xce275eacc4f75708
+    sd      a3, (ExecutionPayloadBid_execution_requests_root + 8)(a2)
+    li      a3, 0x5d2e3cd40811facf
+    sd      a3, (ExecutionPayloadBid_execution_requests_root + 16)(a2)
+    li      a3, 0x23a4a7fe568038f7
+    sd      a3, (ExecutionPayloadBid_execution_requests_root + 24)(a2)
+    li      a0, LANTERN_OK
+    ret
+    .option pop
 END_FUNCTION lantern_upgrade_bid
 
 /* s1 state, s2 cache, s3 scratch, s4 the window entry, s5 slot, s6 slots left, s7 scratch size. Locals: L slot. */
