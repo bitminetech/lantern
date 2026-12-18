@@ -2160,11 +2160,11 @@ SPEC_FUNCTION validate_attester_slashing_gossip
     slli    a2, a2, 3
     call    lantern_copy
     ld      a0, (L + 8)(sp)
-    ld      a1, LIST_COUNT(a0)
+    addi    a1, a0, LIST_COUNT
     addi    a0, a0, LIST_FIXED
     call    lantern_sort_u64
     ld      a0, (L + 16)(sp)
-    ld      a1, LIST_COUNT(a0)
+    addi    a1, a0, LIST_COUNT
     addi    a0, a0, LIST_FIXED
     call    lantern_sort_u64
     ld      t0, (L + 8)(sp)                 # slashable_indices = their intersection, each index once

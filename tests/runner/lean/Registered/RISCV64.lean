@@ -582,6 +582,8 @@ import Registered.RISCV64.lantern_node_layout.Statement
 import Registered.RISCV64.lantern_node_layout.Axioms
 import Registered.RISCV64.lantern_produce_takes_slashing.Statement
 import Registered.RISCV64.lantern_produce_takes_slashing.Axioms
+import Registered.RISCV64.lantern_sort_u64.Statement
+import Registered.RISCV64.lantern_sort_u64.Axioms
 import Registered.RISCV64.lantern_seen_init.Statement
 import Registered.RISCV64.lantern_seen_init.Axioms
 import Registered.RISCV64.lantern_db_init.Statement

@@ -32,30 +32,30 @@
 98:
 .endm
 
-/* Sort the rsi u64 entries at rdi, ascending (heapsort). A leaf; uses rax, rcx, rdx, r8-r11. */
+/* In-place heapsort of u64 entries. The second pointer names the count.
+ * Build from the last internal node, then extract maxima into the tail. */
 LOCAL_FUNCTION lantern_sort_u64
     UNWIND_END_PROLOGUE
-    cmp     $2, %rsi
-    jb      9f
+    mov     (%rsi), %rsi
     mov     %rsi, %r9
     shr     $1, %r9
 1:  test    %r9, %r9
     jz      2f
-    dec     %r9
+    sub     $1, %r9
     mov     %r9, %r10
-    SIFT    %r10, %rsi
-    jmp     1b
-2:  mov     %rsi, %r11
-3:  dec     %r11
-    jz      9f
+    jmp     3f
+2:  cmp     $2, %rsi
+    jb      9f
+    sub     $1, %rsi
     mov     (%rdi), %rax
-    mov     (%rdi,%r11,8), %rcx
+    mov     (%rdi,%rsi,8), %rcx
     mov     %rcx, (%rdi)
-    mov     %rax, (%rdi,%r11,8)
+    mov     %rax, (%rdi,%rsi,8)
     xor     %r10d, %r10d
-    SIFT    %r10, %r11
-    jmp     3b
-9:  ret
+3:  SIFT    %r10, %rsi
+    jmp     1b
+9:  xor     %eax, %eax
+    ret
 END_FUNCTION lantern_sort_u64
 
 /* ---------------------------------------------------------------- Committees */
@@ -719,7 +719,7 @@ SPEC_FUNCTION get_attesting_indices
 3:  mov     %r9, LIST_COUNT(%r13)
     jmp     1b
 4:  lea     LIST_FIXED(%r13), %rdi          # a set: ascending
-    mov     LIST_COUNT(%r13), %rsi
+    lea     LIST_COUNT(%r13), %rsi
     call    lantern_sort_u64
     xor     %eax, %eax
 7:  LEAVE 48
@@ -786,7 +786,7 @@ SPEC_FUNCTION get_attesting_indices
     jmp     2b
 3:  mov     %r9, LIST_COUNT(%r13)
     lea     LIST_FIXED(%r13), %rdi          # a set: ascending
-    mov     %r9, %rsi
+    lea     LIST_COUNT(%r13), %rsi
     call    lantern_sort_u64
     xor     %eax, %eax
 7:  LEAVE 16
@@ -2571,6 +2571,7 @@ SPEC_FUNCTION get_indexed_payload_attestation
     shr     $3, %rsi
     movq    $IndexedPayloadAttestation__fixed, IndexedPayloadAttestation_attesting_indices(%rbp)
     mov     %rsi, (IndexedPayloadAttestation_attesting_indices + 8)(%rbp)
+    lea     (IndexedPayloadAttestation_attesting_indices + 8)(%rbp), %rsi
     call    lantern_sort_u64                # sorted(attesting_indices)
     lea     IndexedPayloadAttestation_data(%rbp), %rdi
     lea     PayloadAttestation_data(%rbx), %rsi

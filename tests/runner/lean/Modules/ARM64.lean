@@ -356,6 +356,7 @@ import LanternModels.ARM64.lantern_should_extend_payloadImage
 import LanternModels.ARM64.lantern_sidecar_timeImage
 import LanternModels.ARM64.lantern_sig_findImage
 import LanternModels.ARM64.lantern_sig_find_indexedImage
+import LanternModels.ARM64.lantern_sort_u64Image
 import LanternModels.ARM64.lantern_sr_cleanImage
 import LanternModels.ARM64.lantern_sr_levels_usedImage
 import LanternModels.ARM64.lantern_store_payload_statusImage
@@ -817,6 +818,7 @@ import LanternProofs.ARM64.SidecarGloas.Finish
 import LanternProofs.ARM64.SidecarGloas.Program
 import LanternProofs.ARM64.SidecarGloas.Steps
 import LanternProofs.ARM64.SidecarGloas.Witness
+import LanternProofs.ARM64.SortU64
 import LanternProofs.ARM64.SrClean
 import LanternProofs.ARM64.SszCall
 import LanternProofs.ARM64.UpgradeBuilderCount
@@ -1538,6 +1540,7 @@ import LanternProofs.ARM64.lantern_sidecar_time.Steps
 import LanternProofs.ARM64.lantern_sidecar_time.Witness
 import LanternProofs.ARM64.lantern_sig_find.Equal
 import LanternProofs.ARM64.lantern_sig_find_indexed.Equal
+import LanternProofs.ARM64.lantern_sort_u64.Equal
 import LanternProofs.ARM64.lantern_sr_clean.Equal
 import LanternProofs.ARM64.lantern_sr_levels_used.Equal
 import LanternProofs.ARM64.lantern_store_payload_status.Equal

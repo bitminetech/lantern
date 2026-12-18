@@ -35,30 +35,33 @@
 98:
 .endm
 
-/* Sort the a1 u64 entries at a0, ascending (heapsort). A leaf; uses a2-a4, t0-t4. */
+/* In-place heapsort of u64 entries. The second pointer names the count.
+ * Build from the last internal node, then extract maxima into the tail. */
 LOCAL_FUNCTION lantern_sort_u64
     UNWIND_END_PROLOGUE
-    li      t0, 2
-    bltu    a1, t0, 9f
+    .option push
+    .option norvc
+    ld      a1, 0(a1)
     srli    a2, a1, 1
 1:  beqz    a2, 2f
     addi    a2, a2, -1
     mv      a3, a2
-    SIFT    a3, a1
-    j       1b
-2:  mv      a4, a1
-3:  addi    a4, a4, -1
-    beqz    a4, 9f
+    j       3f
+2:  li      t0, 2
+    bltu    a1, t0, 9f
+    addi    a1, a1, -1
     ld      t0, 0(a0)
-    slli    t1, a4, 3
+    slli    t1, a1, 3
     add     t1, a0, t1
     ld      t2, 0(t1)
     sd      t2, 0(a0)
     sd      t0, 0(t1)
     li      a3, 0
-    SIFT    a3, a4
-    j       3b
-9:  ret
+3:  SIFT    a3, a1
+    j       1b
+9:  li      a0, LANTERN_OK
+    ret
+    .option pop
 END_FUNCTION lantern_sort_u64
 
 /* ---------------------------------------------------------------- Committees */
@@ -755,7 +758,7 @@ SPEC_FUNCTION get_attesting_indices
 3:  sd      t4, LIST_COUNT(s4)
     j       1b
 4:  addi    a0, s4, LIST_FIXED              # a set: ascending
-    ld      a1, LIST_COUNT(s4)
+    addi    a1, s4, LIST_COUNT
     call    lantern_sort_u64
     li      a0, LANTERN_OK
 7:  LEAVE 48
@@ -825,7 +828,7 @@ SPEC_FUNCTION get_attesting_indices
     j       2b
 3:  sd      t4, LIST_COUNT(s4)
     addi    a0, s4, LIST_FIXED              # a set: ascending
-    mv      a1, t4
+    addi    a1, s4, LIST_COUNT
     call    lantern_sort_u64
     li      a0, LANTERN_OK
 7:  LEAVE 16
@@ -2654,6 +2657,7 @@ SPEC_FUNCTION get_indexed_payload_attestation
     srli    a1, a1, 3
     sd      t0, IndexedPayloadAttestation_attesting_indices(s2)
     sd      a1, (IndexedPayloadAttestation_attesting_indices + 8)(s2)
+    addi    a1, s2, (IndexedPayloadAttestation_attesting_indices + 8)
     call    lantern_sort_u64                # sorted(attesting_indices)
     addi    a0, s2, IndexedPayloadAttestation_data
     addi    a1, s1, PayloadAttestation_data

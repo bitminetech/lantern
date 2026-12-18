@@ -2138,11 +2138,11 @@ SPEC_FUNCTION validate_attester_slashing_gossip
     lsl     x2, x2, #3
     bl      lantern_copy
     ldr     x0, [sp, #(L + 8)]
-    ldr     x1, [x0, #LIST_COUNT]
+    add     x1, x0, #LIST_COUNT
     add     x0, x0, #LIST_FIXED
     bl      lantern_sort_u64
     ldr     x0, [sp, #(L + 16)]
-    ldr     x1, [x0, #LIST_COUNT]
+    add     x1, x0, #LIST_COUNT
     add     x0, x0, #LIST_FIXED
     bl      lantern_sort_u64
     ldr     x9, [sp, #(L + 8)]              /* slashable_indices = their intersection, each index once */

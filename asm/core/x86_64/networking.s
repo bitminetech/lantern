@@ -2188,11 +2188,11 @@ SPEC_FUNCTION validate_attester_slashing_gossip
     shl     $3, %rdx
     call    lantern_copy
     mov     (L + 16)(%rsp), %rdi
-    mov     LIST_COUNT(%rdi), %rsi
+    lea     LIST_COUNT(%rdi), %rsi
     add     $LIST_FIXED, %rdi
     call    lantern_sort_u64
     mov     (L + 24)(%rsp), %rdi
-    mov     LIST_COUNT(%rdi), %rsi
+    lea     LIST_COUNT(%rdi), %rsi
     add     $LIST_FIXED, %rdi
     call    lantern_sort_u64
     mov     (L + 16)(%rsp), %rsi            # slashable_indices = their intersection, each index once

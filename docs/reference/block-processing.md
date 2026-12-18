@@ -6755,42 +6755,58 @@ lantern_randao_step(state, body, config, scratch, result, skip) -> status
 
 ## Function `lantern_sort_u64`
 
-Sorts u64 entries ascending.
+Sort validator indices in place. Payload attestations can include repeated indices.
 
 ### Signature
 
 ```
-lantern_sort_u64(entries, n)
+lantern_sort_u64(entries, count) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `entries` | state | `n` u64 entries |
-| `n` | input | u64 in a register |
+| `entries` | state | Array of `n` little-endian u64 words |
+| `count` | input | One little-endian u64 word containing `n` |
+
+### Returns
+
+Returns `OK` after sorting.
+
+### Caller must
+
+- Supply borrowed eight-byte-aligned buffers with the indicated extents, disjoint from each other. The input and state are public. The entries may have arbitrary values.
 
 ### Function does
 
-- Sorts the entries ascending, with heapsort.
+- Sort the entries by unsigned value in ascending order using heapsort. Preserve every occurrence, including duplicates.
+- Leave an empty or singleton array unchanged.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Changes the count, touches an entry beyond the declared range, calls another function or the OS, or retains a pointer.
+
+### Effects
+
+Only the in-place permutation.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is eight bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
+- A conservative instruction bound is `128 * (n+1) * (n+1)`. Sifting descends at most one heap height per root.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_sort_u64`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x2 to x8; rax, rcx, rdx, r8 to r11; a2 to a4, t0 to t4.
-- Argument order: `entries`, `n`.
+- Role L0. The local symbol `lantern_sort_u64` takes two pointers in signature order under the section 6 core ABI.
+
+### Reference
+
+[SortU64](../../lean/Reference/LanternReference/SortU64.lean) uses the unsigned sort in ETHLIB's [payload attestation indexing](../../lean/Imports/ethlib/EthLib/Consensus/PayloadTimeliness.lean) and [sortedSet](../../lean/Imports/ethlib/EthLib/Consensus/Accessors.lean). Removing duplicates is a separate step in the latter.
+
+### Proofs
+
+- `equal` covers sorting with multiplicities, the state frame, status, ABI, access and control traces, effects and bounds. The expected statements are [X86_64](../../tests/runner/lean/Registered/X86_64/lantern_sort_u64/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_sort_u64/Statement.lean), [RISCV64](../../tests/runner/lean/Registered/RISCV64/lantern_sort_u64/Statement.lean).
 
 ## Function `lantern_validator_room`
 

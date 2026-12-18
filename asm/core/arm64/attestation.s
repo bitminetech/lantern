@@ -32,28 +32,28 @@
 98:
 .endm
 
-/* Sort the x1 u64 entries at x0, ascending (heapsort). A leaf; uses x2-x8. */
+/* In-place heapsort of u64 entries. The second pointer names the count.
+ * Build from the last internal node, then extract maxima into the tail. */
 LOCAL_FUNCTION lantern_sort_u64
     UNWIND_END_PROLOGUE
-    cmp     x1, #2
-    b.lo    9f
+    ldr     x1, [x1]
     lsr     x2, x1, #1
 1:  cbz     x2, 2f
     sub     x2, x2, #1
     mov     x3, x2
-    SIFT    x3, x1
-    b       1b
-2:  mov     x4, x1
-3:  sub     x4, x4, #1
-    cbz     x4, 9f
+    b       3f
+2:  cmp     x1, #2
+    b.lo    9f
+    sub     x1, x1, #1
     ldr     x5, [x0]
-    ldr     x6, [x0, x4, lsl #3]
+    ldr     x6, [x0, x1, lsl #3]
     str     x6, [x0]
-    str     x5, [x0, x4, lsl #3]
+    str     x5, [x0, x1, lsl #3]
     mov     x3, #0
-    SIFT    x3, x4
-    b       3b
-9:  ret
+3:  SIFT    x3, x1
+    b       1b
+9:  mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_sort_u64
 
 /* ---------------------------------------------------------------- Committees */
@@ -724,7 +724,7 @@ SPEC_FUNCTION get_attesting_indices
 3:  str     x13, [x22, #LIST_COUNT]
     b       1b
 4:  add     x0, x22, #LIST_FIXED            /* a set: ascending */
-    ldr     x1, [x22, #LIST_COUNT]
+    add     x1, x22, #LIST_COUNT
     bl      lantern_sort_u64
     mov     x0, #LANTERN_OK
 7:  LEAVE 48
@@ -794,7 +794,7 @@ SPEC_FUNCTION get_attesting_indices
     b       2b
 3:  str     x13, [x22, #LIST_COUNT]
     add     x0, x22, #LIST_FIXED            /* a set: ascending */
-    mov     x1, x13
+    add     x1, x22, #LIST_COUNT
     bl      lantern_sort_u64
     mov     x0, #LANTERN_OK
 7:  LEAVE 16
@@ -2632,6 +2632,7 @@ SPEC_FUNCTION get_indexed_payload_attestation
     lsr     x1, x1, #3
     str     x9, [x20, #IndexedPayloadAttestation_attesting_indices]
     str     x1, [x20, #(IndexedPayloadAttestation_attesting_indices + 8)]
+    add     x1, x20, #(IndexedPayloadAttestation_attesting_indices + 8)
     bl      lantern_sort_u64                /* sorted(attesting_indices) */
     add     x0, x20, #IndexedPayloadAttestation_data
     add     x1, x19, #PayloadAttestation_data
