@@ -30,7 +30,7 @@ def words0 : Array (BitVec 32) := #[
 ]
 
 def relocations0 : List Relocation := [
-  ⟨0x44, "crypto_sha256", "call"⟩
+  ⟨0x44, "crypto_sr_sha256", "call"⟩
 ]
 
 def bytes : ByteArray := bytes0

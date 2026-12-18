@@ -1951,7 +1951,7 @@ lantern_compute_shuffled_permutation(index_count, seed, scratch, out) -> status
 
 ## Function `lantern_compute_shuffled_index`
 
-The entry index of lantern_compute_shuffled_permutation(index_count, seed).
+Find the shuffled position of one index using the active preset.
 
 ### Signature
 
@@ -1963,35 +1963,39 @@ lantern_compute_shuffled_index(index, index_count, seed, scratch, out) -> status
 
 | Name | Role | Type |
 |---|---|---|
-| `index` | input | u64 |
-| `index_count` | input | u64 |
-| `seed` | input | Bytes32 |
-| `scratch` | scratch | `Scratch` |
-| `out` | output | u64 |
+| `index` | input | pointer to a little-endian u64 |
+| `index_count` | input | pointer to a little-endian u64 |
+| `seed` | input | 32 bytes |
+| `scratch` | scratch | `Scratch` with an eight-byte capacity header |
+| `out` | output | pointer to a little-endian u64 |
 
-### Returns
+### Caller must
 
-- `LANTERN_OK`: `out` holds the shuffled index.
-- `LANTERN_INVALID_SHUFFLED_INDEX`: index is not below index_count.
+- Pass five eight-byte-aligned pointers. Read-only inputs may overlap.
+- Give `scratch` a capacity of at least eight bytes, including the header. Store the capacity in bytes as a little-endian u64 in the header.
+- Keep the full scratch buffer and the output separate from one another and from every input.
 
 ### Function does
 
-- The spec's compute_shuffled_index: `SHUFFLE_ROUND_COUNT` rounds on the one index, each with the pivot digest and the digest of the position's bucket.
+- Return `LANTERN_INVALID_SHUFFLED_INDEX` (5) with `out` unchanged if the index is at least the count or the count exceeds 2^40.
+- Otherwise apply the rounds of ETHLIB's `computeShuffledIndex` in order, 90 for mainnet and 10 for minimal. Each round calls `lantern_sha256_short` on the seed and round byte for the pivot, then on the same prefix and a four-byte little-endian bucket number for the selection bit.
+- Write the final index to `out` and return `LANTERN_OK` (0).
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Changes the input bytes or reads or writes the scratch payload.
+- Makes an OS call or keeps a pointer after returning.
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- The function uses 176 bytes of stack on each ISA, including the return address on x86-64. Including callees, the bounds are 832 bytes on x86-64, 736 on ARM64 and 800 on RISC-V.
+- The index, count, seed and scratch capacity are public. The trace is independent of the scratch payload.
 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_compute_shuffled_index` in the object of every fork, with `_` before it on macOS; `lantern_compute_shuffled_index` inside the object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
+- Symbol: `lantern_<fork>_compute_shuffled_index` in each fork object, with a leading underscore on macOS. The internal name is `lantern_compute_shuffled_index`.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `index`, `index_count`, `seed`, `scratch`, `out`.
 
 ## Function `lantern_get_seed`
@@ -2489,7 +2493,7 @@ lantern_sha256_short(bytes, length, digest) -> status
 
 ### Function does
 
-- Reads the length, allocates a 128-byte stack `ByteList` header + payload (`size = n + 24`, `offset = 24`, `count = n`), copies the `n` input bytes from `bytes` into the stack payload, invokes `crypto_sha256` (`asm-crypto` external callee bridge), writes the 32-byte SHA-256 digest ([pinned `EthLib.Cryptography.Hash.Sha256.hash32`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Hash/Sha256.lean#L336)) to `digest`, leaves all non-stack and non-`digest` memory unchanged, restores callee-saved registers, and returns `LANTERN_OK` (`0`).
+- Reads the length, allocates a 128-byte stack `ByteList` header + payload (`size = n + 24`, `offset = 24`, `count = n`), copies the `n` input bytes from `bytes` into the stack payload, invokes the serial `crypto_sha256` implementation through `crypto_sr_sha256` in both build profiles, writes the 32-byte SHA-256 digest ([pinned `EthLib.Cryptography.Hash.Sha256.hash32`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Hash/Sha256.lean#L336)) to `digest`, leaves all non-stack and non-`digest` memory unchanged, restores callee-saved registers, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 

@@ -636,6 +636,8 @@ import Registered.X86_64.lantern_compute_domain.Statement
 import Registered.X86_64.lantern_compute_domain.Axioms
 import Registered.X86_64.lantern_get_domain.Statement
 import Registered.X86_64.lantern_get_domain.Axioms
+import Registered.X86_64.lantern_compute_shuffled_index.Statement
+import Registered.X86_64.lantern_compute_shuffled_index.Axioms
 import Registered.X86_64.lantern_merkle_root.Statement
 import Registered.X86_64.lantern_merkle_root.Axioms
 import Registered.X86_64.lantern_is_valid_merkle_branch.Statement

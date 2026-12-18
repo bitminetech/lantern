@@ -16,6 +16,11 @@
  * docs/reference/state.md#function-lantern_zero
  */
 
+/* lantern_compute_shuffled_index(index, index_count, seed, scratch, out)
+ * docs/reference/helpers.md#function-lantern_compute_shuffled_index
+ * Five pointers. Scratch needs only its capacity header. Errors preserve out.
+ */
+
 /* lantern_merkle_root(tree, zeros, depth, out)
  * docs/reference/genesis.md#function-lantern_merkle_root
  * Four pointers. Read *depth levels and write the length-mixed root to out.
@@ -414,7 +419,7 @@
 .set LANTERN_INVALID_PARTICIPATION_EPOCH, 3     /* get_unslashed_participating_indices: epoch not previous or current */
 /* lantern_sha256_at ABI and permitted extents: docs/reference/networking.md#function-lantern_sha256_at. */
 .set LANTERN_INVALID_OVERFLOW, 4                /* a Uint64 result of the spec leaves 0 to 2^64 - 1 */
-.set LANTERN_INVALID_SHUFFLED_INDEX, 5          /* compute_shuffled_index: index not below index_count */
+.set LANTERN_INVALID_SHUFFLED_INDEX, 5          /* compute_shuffled_index: index >= count or count > 2^40 */
 .set LANTERN_INVALID_NO_INDICES, 6              /* compute_proposer_index, get_next_sync_committee_indices: no candidates */
 .set LANTERN_INVALID_AGGREGATE_PUBKEYS, 7       /* eth_aggregate_pubkeys: a public key does not validate */
 .set LANTERN_INVALID_BLOCK_SLOT, 8              /* process_block_header: block.slot is not state.slot */

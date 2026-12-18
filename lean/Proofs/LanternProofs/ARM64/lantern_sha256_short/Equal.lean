@@ -681,9 +681,16 @@ private theorem subs_x1_step (s : Arm64.State) :
     rw [writeReg64_readReg64_diff _ _ _ _ hr]
   · exact hz
 
+/-- Scalar code and the pinned serial SHA preserve the platform state. -/
+def preservedState (s : Arm64.State) := (s.vregs,s.fpsr,s.tpidrEl0)
+
+private theorem fpSetPC (s : Arm64.State) (v : BitVec 64) :
+    preservedState (s.setPC v) = preservedState s := rfl
+
 structure LoopInv (e : Contract.Env) (sp0 : BitVec 64) (a : Args) (m : Lantern.Reference.Memory)
     (k : Nat) (s : Arm64.State) : Prop where
   run : s.status = .Running
+  fp : preservedState s = preservedState e.state
   pc : s.pc = e.base + 44#64
   sp : s.sp = sp0 - 144#64
   x0 : s.readReg64 (.gpr 0#5) = addr (a.bytes + ((a.byteCount m) - k))
@@ -706,6 +713,7 @@ structure LoopInv (e : Contract.Env) (sp0 : BitVec 64) (a : Args) (m : Lantern.R
 structure LoopPost (e : Contract.Env) (sp0 : BitVec 64) (a : Args) (m : Lantern.Reference.Memory)
     (s : Arm64.State) : Prop where
   run : s.status = .Running
+  fp : preservedState s = preservedState e.state
   pc : s.pc = e.base + 60#64
   sp : s.sp = sp0 - 144#64
   x2 : s.readReg64 (.gpr 2#5) = addr a.digest
@@ -749,6 +757,7 @@ private theorem loopStepEvents_length (base sp0 : BitVec 64) (a : Args) (n k : N
 private structure LoopMid (e : Contract.Env) (sp0 : BitVec 64) (a : Args) (m : Lantern.Reference.Memory)
     (k' : Nat) (s s1 s2 : Arm64.State) : Prop where
   run2 : s2.status = .Running
+  fp : preservedState s2 = preservedState e.state
   pc2 : s2.pc = e.base + 52#64
   sp2 : s2.sp = sp0 - 144#64
   x0_2 : s2.readReg64 (.gpr 0#5) = addr (a.bytes + ((a.byteCount m) - (k' + 1))) + 1#64
@@ -986,7 +995,7 @@ private theorem copy_loop_s12
       exact h10_x1
     have h2_x10 : s2.readReg64 (.gpr 10#5) = dstAddr + 1#64 := by
       rw [hs2_def, readReg64_advancePC, writeReg64_readReg64_same _ _ (by decide)]
-    exact ⟨s1, s2, h11_run, h11_pc, h11_sp, h2_x0, h2_x1, h2_x2, h2_x10, h2_x29, h2_x30,
+    exact ⟨s1, s2, h11_run, by rw [hs2_def,hs1_def];exact inv.fp, h11_pc, h11_sp, h2_x0, h2_x1, h2_x2, h2_x10, h2_x29, h2_x30,
       h2_nv, h11_perm, h11_lazy, h11_cells, h4_s0, h4_s1, h4_s2, h4_s3, h4_s4, h4_copied,
       fun fFinal evsTail hwTail => by
         have hw : DWalk e.prog mkEvent 0 s fFinal (mkEvent i10 s :: mkEvent i11 s1 :: evsTail) :=
@@ -998,6 +1007,7 @@ private theorem copy_loop_s12
 private structure LoopStep3 (e : Contract.Env) (sp0 : BitVec 64) (a : Args) (m : Lantern.Reference.Memory)
     (k' : Nat) (s s1 s2 s3 : Arm64.State) : Prop where
   mid : LoopMid e sp0 a m k' s s1 s2
+  fp : preservedState s3 = preservedState e.state
   hf12 : e.prog.fetchMem s2.mem s2.pc = some i12
   run3 : s3.status = .Running
   pc3 : s3.pc = e.base + 56#64
@@ -1056,7 +1066,7 @@ private theorem copy_loop_s3
     simp [mkEvent, i12, dataAccesses, mid.pc2, mid.sp2]; bv_omega
   have h13_ev : mkEvent i13 s3 = { pc := e.base + 44#64 + 12#64, low := sp0 - 144#64, accesses := [], target := none } := by
     simp [mkEvent, i13, dataAccesses, h12_pc, h12_sp]; bv_omega
-  refine ⟨s1, s2, s3, rfl, mid, hf12, h12_run, h12_pc, h12_sp, h12_mem, ?_, h12_x1, ?_, ?_, ?_, ?_, ?_, h12_z, hf13, h12_ev, h13_ev⟩
+  refine ⟨s1, s2, s3, rfl, mid, mid.fp, hf12, h12_run, h12_pc, h12_sp, h12_mem, ?_, h12_x1, ?_, ?_, ?_, ?_, ?_, h12_z, hf13, h12_ev, h13_ev⟩
   · dsimp only [s3]; rw [h12_other' _ (by decide)]; exact mid.x0_2
   · dsimp only [s3]; rw [h12_other' _ (by decide)]; exact mid.x2_2
   · dsimp only [s3]; rw [h12_other' _ (by decide)]; exact mid.x10_2
@@ -1091,6 +1101,7 @@ private theorem copy_loop_last
   have hs4_def : s4 = s3.advancePC := by dsimp only [s4, i13, Arm64.execInstWithSvc]; rw [hcond]; simp
   have hpost : LoopPost e sp0 a m s4 :=
     { run := by rw [hs4_def]; exact st.run3
+      fp := by rw [hs4_def];exact st.fp
       pc := by rw [hs4_def]; simp [State.advancePC, st.pc3]; bv_omega
       sp := by rw [hs4_def]; exact st.sp3
       x2 := by rw [hs4_def, readReg64_advancePC]; exact st.x2_3
@@ -1149,6 +1160,7 @@ private theorem copy_loop_next_inv
     rw [readReg64_setPC, st.x10_3, BitVec.add_assoc, ← BitVec.ofNat_add, hksub]
   exact
     { run := (status_setPC _ _).trans st.run3
+      fp := (fpSetPC _ _).trans st.fp
       pc := hpc4
       sp := (sp_setPC _ _).trans st.sp3
       x0 := hx0_4
@@ -1286,6 +1298,7 @@ private theorem eval_post_call (e : Contract.Env) (sp0 : BitVec 64) (_a : Args)
       (∀ k, 19 ≤ k → k ≤ 29 → f.readReg64 (argReg k) = e.state.readReg64 (argReg k)) ∧
       f.readReg64 (argReg 18) = e.state.readReg64 (argReg 18) ∧
       f.mem = outSha.mem ∧
+      preservedState f = preservedState outSha ∧
       evsPost =
         [ { pc := e.base + 72#64, low := sp0 - 144#64, accesses := [], target := none },
           { pc := e.base + 76#64, low := sp0 - 144#64,
@@ -1390,7 +1403,7 @@ private theorem eval_post_call (e : Contract.Env) (sp0 : BitVec 64) (_a : Args)
     .step hout_run hf17 (by simp [i17, isReturn])
       (.step h17_run hf18 (by simp [i18, isReturn]) hwLast)
   rw [h17_ev, h18_ev, h19_ev] at hwPost
-  refine ⟨f, _, hwPost, ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl⟩
+  refine ⟨f, _, hwPost, ?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [hf_def,hs19_def,hs18_def];rfl, rfl⟩
   · rw [hf_def]; rfl
   · rw [hf_def]; exact h18_sp
   · rw [hf_def]; exact h18_run
@@ -1445,6 +1458,7 @@ private theorem eval_mid_call (e : Contract.Env) (sp0 : BitVec 64) (a : Args)
     (sEnd : Arm64.State) (hpost : LoopPost e sp0 a m sEnd) :
     ∃ f evsMid evsSha evsPost outSha obsActual sSha,
       DWalk e.prog mkEvent 0 sEnd f (evsMid ++ evsSha ++ evsPost) ∧
+      preservedState f = preservedState e.state ∧
       evsMid =
         [ { pc := e.base + 60#64, low := sp0 - 144#64, accesses := [], target := none },
           { pc := e.base + 64#64, low := sp0 - 144#64, accesses := [], target := none },
@@ -1754,7 +1768,7 @@ private theorem eval_mid_call (e : Contract.Env) (sp0 : BitVec 64) (a : Args)
   -- Extract observations via whole_call_sha256_staticPath + sha256_logical_safe + sha256_observations_equal
   have ciActual : Crypto.ARM64.Imported.CallInputs shaBase sSha (bytesAt m a.bytes (a.byteCount m)) := by
     rw [← hbytesEq]; exact Crypto.ARM64.Imported.caller_entry_inputs _ _ _ _ hentrySha
-  obtain ⟨out2, exec2, path2, _, _, _, _, _, hrun2, _⟩ :=
+  obtain ⟨out2, exec2, path2, stableSha, _, _, _, _, hrun2, _⟩ :=
     Crypto.ARM64.Imported.whole_call_sha256_staticPath shaBase sSha (bytesAt m a.bytes (a.byteCount m)) ciActual
   obtain ⟨obsActual, hobsActual⟩ :=
     Crypto.ARM64.Imported.runWords_observed _ sSha out2 exec2
@@ -1943,7 +1957,7 @@ private theorem eval_mid_call (e : Contract.Env) (sp0 : BitVec 64) (a : Args)
     exact h1.trans (hpost.nv 18 (by omega) (by omega))
   have hout_pc : outSha.pc = e.base + 72#64 := by
     rw [resSha.pc, show argReg 30 = .x30 from rfl, hsSha_x30]
-  obtain ⟨f, evsPost, hwPost, hf_pc, hf_sp, hf_run, hf_x0, hf_nv, hf_x18, hf_mem, hevsPost⟩ :=
+  obtain ⟨f, evsPost, hwPost, hf_pc, hf_sp, hf_run, hf_x0, hf_nv, hf_x18, hf_mem, hf_platform, hevsPost⟩ :=
     eval_post_call e sp0 a htext hplaced hspEq hroom hsb halign hcl0 hbaseEq hstkPerm outSha
       resSha.running hout_pc (resSha.sp.trans hsSha_sp) hout_nv hout_x18 hout_s0 hout_s1 hout_perm0 hout_cellsImg
   -- Compose DWalk: sEnd -> s15 -> s16 -> sSha -> (dwalk_bind0 resSha.dwalk hwPost) -> f
@@ -2029,7 +2043,13 @@ private theorem eval_mid_call (e : Contract.Env) (sp0 : BitVec 64) (a : Args)
     have h8 : sSha.readReg64 .x0 + 8#64 = addr (inAddr + 8) := by
       rw [hsSha_x0, ← hinAddr_eq, ← addr_add_nat_eq]
     rw [h8, hs3_val]
-  exact ⟨f, _, evsSha, _, outSha, obsActual, sSha, hwMidSha, rfl, hevs_eq, hsteps_sha, hevsPost,
+  have fpSha : preservedState outSha = preservedState sSha :=
+    show preservedState (Crypto.ARM64.Imported.returnStable outSha) =
+      preservedState (Crypto.ARM64.Imported.returnStable sSha) from congrArg preservedState stableSha
+  have fpStart : preservedState sSha = preservedState e.state := by
+    rw [hsSha_def,hs16_def,hs15_def]
+    exact hpost.fp
+  exact ⟨f, _, evsSha, _, outSha, obsActual, sSha, hwMidSha, hf_platform.trans (fpSha.trans fpStart), rfl, hevs_eq, hsteps_sha, hevsPost,
     hf_pc, hf_sp, hf_run, hf_x0, hf_nv, hf_x18, hdigest_f, hunchanged_f, hevs_confined,
     ciActual, ⟨rfl, rfl, rfl, rfl, rfl⟩, hsSha_pc, hsSha_sp, hsSha_x0, hsSha_x1, hsSha_x30,
     hsSha_off8, hobsActual⟩
@@ -2043,6 +2063,7 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
       Returned e f ∧
       evs.length ≤ stepBound m a ∧
       f.status = .Running ∧
+      preservedState f = preservedState e.state ∧
       (∀ p, ¬Within a.digest 32 p → ¬stack e p → f.mem.cells p = e.state.mem.cells p) ∧
       (∃ evsSha obsActual sSha outSha,
         evs =
@@ -2516,6 +2537,7 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
         rw [exec_cbz_x64_taken 1#5 20#64 s9 hz, h8_pc, BitVec.add_assoc]; rfl
       have hpost0 : LoopPost e sp0 a m s10 :=
         { run := by rw [hs10_def]; exact h8_run
+          fp := by rw [hs10_def,hs9_def,hs8_def,hs7_def,hs6_def,hs5_def,hs4_def,hs3_def,hsLength_def,hs2_def,hs1_def];rfl
           pc := by rw [hs10_def]; rfl
           sp := by rw [hs10_def]; exact h8_sp
           x2 := by rw [hs10_def, readReg64_setPC]; exact hs9_x2
@@ -2545,6 +2567,7 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
         exact exec_cbz_x64_not_taken 1#5 20#64 s9 hnz
       have hinv0 : LoopInv e sp0 a m (k' + 1) s10 :=
         { run := by rw [hs10_def]; exact h8_run
+          fp := by rw [hs10_def,hs9_def,hs8_def,hs7_def,hs6_def,hs5_def,hs4_def,hs3_def,hsLength_def,hs2_def,hs1_def];rfl
           pc := by rw [hs10_def, pc_advancePC, h8_pc, BitVec.add_assoc]; rfl
           sp := by rw [hs10_def]; exact h8_sp
           x0 := by rw [hs10_def, readReg64_advancePC, hs9_x0, hn, Nat.sub_self, Nat.add_zero]
@@ -2570,7 +2593,7 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
         hbaseEq hstkApart hstkPerm hreadPerm (k' + 1) (by omega) (by omega) s10 hinv0
       simpa [hn] using hres
   obtain ⟨sEnd, hpost, hloop_wrap⟩ := hs10_post
-  obtain ⟨f, evsMid, evsSha, evsPost, outSha, obsActual, sSha, hwMid, hmid, hevs_sha, hsbnd,
+  obtain ⟨f, evsMid, evsSha, evsPost, outSha, obsActual, sSha, hwMid, hf_platform, hmid, hevs_sha, hsbnd,
       hpostEv, hf_pc, hf_sp, hf_run, hf_x0, hf_nv, hf_x18, hdig, hunch, hconf, hci, _,
       hs_pc, hs_sp, hs_x0, hs_x1, hs_x30, hs_off, hobs⟩ :=
     eval_mid_call e sp0 a m halign rfl htext hplaced hroom hsb hn96 hdig8 hdigFits hcl0 hbaseEq
@@ -2874,7 +2897,7 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
       List.length_cons, List.length_nil]
     change _ ≤ 9000
     omega
-  refine ⟨obs, f, hwAll, hguar, hret, hlen, hf_run, hunch, evsSha, obsActual, sSha, outSha, ?_, hevs_sha, hci,
+  refine ⟨obs, f, hwAll, hguar, hret, hlen, hf_run, hf_platform, hunch, evsSha, obsActual, sSha, outSha, ?_, hevs_sha, hci,
     hs_pc, hs_sp, hs_x0, hs_x1, hs_x30, hs_off, hobs⟩
   dsimp only [obs, preEvs]
   rw [hmid, hpostEv, show sp0 - 136#64 = sp1 + 8#64 from by dsimp [sp1]; bv_omega]
@@ -2890,9 +2913,19 @@ theorem runWithFrame (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args
       Returned e f ∧
       f.status = .Running ∧
       (∀ p, ¬Within a.digest 32 p → ¬stack e p → f.mem.cells p = e.state.mem.cells p) := by
-  obtain ⟨evs, f, walked, guarantees, returned, _, alive, frame, _⟩ :=
+  obtain ⟨evs, f, walked, guarantees, returned, _, alive, _, frame, _⟩ :=
     eval_fn e m a hent hadm.1 hadm.2
   exact ⟨evs, f, walked, guarantees, returned, alive, frame⟩
+
+theorem runPreserved (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
+    (hent : entry m a) (hadm : machine.admissible e m a) :
+    ∃ (evs : List Event) (f : Arm64.State),
+      DWalk e.prog e.mkEvent 0 e.state f evs ∧
+      spec.Guarantees .arm64 stepBound (stack e) m a (project e f evs) ∧
+      Returned e f ∧ f.status = .Running ∧ preservedState f = preservedState e.state := by
+  obtain ⟨evs, f, walked, guarantees, returned, _, alive, fp, _⟩ :=
+    eval_fn e m a hent hadm.1 hadm.2
+  exact ⟨evs, f, walked, guarantees, returned, alive, fp⟩
 
 theorem equal : spec.Equal .arm64 stepBound machine := by
   intro e m a hent ⟨hfix, hadm⟩
@@ -2916,10 +2949,10 @@ theorem pairedEvents (e1 e2 : Contract.Env) (m1 m2 : Lantern.Reference.Memory) (
     evs1' = evs2' ∧ ∀ ev ∈ evs1', ev.target = none ∨ ev.target = some (shaAddress e1) := by
   obtain ⟨hfix1, hadm1⟩ := ha1
   obtain ⟨hfix2, hadm2⟩ := ha2
-  obtain ⟨evs1, f1', hw1, _, _, _, _, _, evsSha1, obs1, sSha1, outSha1, hevs1, hevsSha1, hci1,
+  obtain ⟨evs1, f1', hw1, _, _, _, _, _, _, evsSha1, obs1, sSha1, outSha1, hevs1, hevsSha1, hci1,
       hs1_pc, hs1_sp, hs1_x0, hs1_x1, hs1_x30, hs1_off, hobs1⟩ :=
     eval_fn e1 m1 a hent1 hfix1 hadm1
-  obtain ⟨evs2, f2', hw2, _, _, _, _, _, evsSha2, obs2, sSha2, outSha2, hevs2, hevsSha2, hci2,
+  obtain ⟨evs2, f2', hw2, _, _, _, _, _, _, evsSha2, obs2, sSha2, outSha2, hevs2, hevsSha2, hci2,
       hs2_pc, hs2_sp, hs2_x0, hs2_x1, hs2_x30, hs2_off, hobs2⟩ :=
     eval_fn e2 m2 a hent2 hfix2 hadm2
   obtain ⟨rfl, rfl⟩ := DWalk.unique hw1 hw1'

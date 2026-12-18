@@ -153,6 +153,20 @@ def HasImage (e : Env) : Prop :=
     e.loaded = (fun mem => bytesLoaded (linkedBytes disp) e.base mem ∧
       Crypto.X86_64.ImageLoaded shaBase mem)
 
+def ImageAt (e : Env) (shaBase : Val) : Prop :=
+  e.entryOffset = 0 ∧
+  e.valid = True ∧
+  e.base.toNat + e.textSize ≤ 2 ^ 64 ∧
+    e.calleeName shaBase = "crypto_sha256" ∧
+    e.base.toNat + 69 ≤ shaBase.toNat ∧
+    shaBase.toNat + Crypto.X86_64.image.size ≤ e.base.toNat + e.textSize ∧
+    (∀ p, (Crypto.X86_64.imageRegion shaBase).Contains p → canonical p = true) ∧
+    let disp := shaBase - (e.base + 59#64)
+    disp = (disp.setWidth 32).signExtend 64 ∧
+    e.fetch = fetchWithSha (fetchAt (linkedBytes disp) (instrAt disp) e.base) shaBase ∧
+    e.loaded = (fun mem => bytesLoaded (linkedBytes disp) e.base mem ∧
+      Crypto.X86_64.ImageLoaded shaBase mem)
+
 def fixEnv (e : Env) : Prop :=
   HasImage e
 
@@ -405,7 +419,7 @@ private theorem step_rep_zero (s : Cpu) (hlive : s.ms = none) (hcx : s.regs.get 
 private theorem step_rep_succ (s : Cpu) (hlive : s.ms = none) (hcx : s.regs.get .rcx ≠ 0#64)
     (hdf : s.flags.df = false) :
     let s1 := X86.step i43 s
-    s1.ms = none ∧ s1.rip = s.rip ∧
+    Crypto.X86_64.platformState s1 = Crypto.X86_64.platformState s ∧ s1.ms = none ∧ s1.rip = s.rip ∧
     s1.regs.get .rcx = s.regs.get .rcx - 1#64 ∧
     s1.regs.get .rsi = s.regs.get .rsi + 1#64 ∧
     s1.regs.get .rdi = s.regs.get .rdi + 1#64 ∧
@@ -422,7 +436,7 @@ private theorem step_rep_succ (s : Cpu) (hlive : s.ms = none) (hcx : s.regs.get 
     simp [X86.step, hstop, Op.lockIllegal, hrep, hcx_beq, stringIter, hdf,
       RepPrefix.terminates, Size.bytes]
   rw [heq]
-  refine ⟨hlive, rfl, ?_, ?_, ?_, ?_, hdf, ?_⟩
+  refine ⟨rfl, hlive, rfl, ?_, ?_, ?_, ?_, hdf, ?_⟩
   · rw [Cpu.setRip_regs, setReg_q_same]
   · rw [Cpu.setRip_regs, setReg_q_ne _ _ _ _ (by decide), setReg_q_ne _ _ _ _ (by decide), setReg_q_same]
   · rw [Cpu.setRip_regs, setReg_q_ne _ _ _ _ (by decide), setReg_q_same]
@@ -521,6 +535,10 @@ private theorem run_cons_step {fetch : Cpu → Option Instr} {s s' f : Cpu} {i :
 
 
 
+def repAccess (src dst : Nat) : Nat → List DataAccess
+  | 0 => []
+  | n+1 => ⟨false,addr src,1⟩ :: ⟨true,addr dst,1⟩ :: repAccess (src+1) (dst+1) n
+
 private theorem rep_movsb_run
     (disp base shaBase : Val) (e : Env)
     (hfetch : e.fetch = fetchWithSha (fetchAt (linkedBytes disp) (instrAt disp) base) shaBase)
@@ -542,6 +560,9 @@ private theorem rep_movsb_run
     (hshaLoad : Crypto.X86_64.ImageLoaded shaBase s.mem) :
     ∃ tr f,
       Run e.fetch s tr f ∧
+      Crypto.X86_64.platformState f = Crypto.X86_64.platformState s ∧
+      tr.map Prod.fst = List.replicate (k+1) (base+46#64) ∧
+      accessList (observe s (tr.map Prod.snd)) = repAccess src dst k ∧
       tr.length = k + 1 ∧
       (∀ p ∈ tr, isReturn p.2 = false ∧ isCall p.2 = false) ∧
       f.ms = none ∧
@@ -565,7 +586,7 @@ private theorem rep_movsb_run
       rw [hfetch]
       exact caller_fetch_of_loaded disp base shaBase s 46 i43 hload hrip rfl (by decide)
     have hs1 := step_rep_zero s hlive hcx
-    refine ⟨[(s.rip, i43)], X86.step i43 s, .step hlive hf0 (.nil _), rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨[(s.rip, i43)], X86.step i43 s, .step hlive hf0 (.nil _), by rw [hs1];rfl, by rw [hrip];rfl, by simp [observe, accessList,accessOf,dataAccesses,hcx,repAccess], rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro p hp; simp only [List.mem_singleton] at hp; subst hp; exact ⟨rfl, rfl⟩
     · simp [hs1, Cpu.setRip, hlive]
     · simp [hs1, hrip, BitVec.add_assoc]
@@ -592,7 +613,7 @@ private theorem rep_movsb_run
       rw [Nat.mod_eq_of_lt (by omega : k + 1 < 2 ^ 64)] at this
       omega
     obtain ⟨s1, hs1⟩ := mk_step i43 s
-    obtain ⟨hlive1, hrip1, hcx1, hsi1, hdi1, hregs1, hdf1, hmem1⟩ := by
+    obtain ⟨plat1, hlive1, hrip1, hcx1, hsi1, hdi1, hregs1, hdf1, hmem1⟩ := by
       have h := step_rep_succ s hlive hcx_ne hdf; rwa [hs1] at h
     have hcx1' : s1.regs.get .rcx = BitVec.ofNat 64 k := by
       rw [hcx1, hcx]
@@ -625,14 +646,19 @@ private theorem rep_movsb_run
       rcases hdisjSrcDst with h | h
       · left; omega
       · right; omega
-    obtain ⟨tr, f, hrun, hlen, hnc, hfl, hfrip, hfrsp, hfr8, hfcs, hfdf, hfload, hfsha, hfpres, hfcopied, hfrd, hfwr, hfsp⟩ :=
+    obtain ⟨tr, f, hrun, hplat, pcs, acc, hlen, hnc, hfl, hfrip, hfrsp, hfr8, hfcs, hfdf, hfload, hfsha, hfpres, hfcopied, hfrd, hfwr, hfsp⟩ :=
       ih (by omega) (src + 1) (dst + 1) (by omega) (by omega) hdisj1
         (fun j hj => by rw [Nat.add_assoc, Nat.add_comm 1 j]; exact hdstStack (j + 1) (by omega))
         (fun j hj => by rw [Nat.add_assoc, Nat.add_comm 1 j]; exact hdstNotCode (j + 1) (by omega))
         (fun j hj => by rw [Nat.add_assoc, Nat.add_comm 1 j]; exact hdstNotSha (j + 1) (by omega))
         s1 hlive1 (by rw [hrip1, hrip]) hdf1 hcx1' hsi1' hdi1' hload1 hshaLoad1
-    refine ⟨(s.rip, i43) :: tr, f, run_cons_step hlive hf0 hs1 hrun, by simp [hlen], ?_,
+    refine ⟨(s.rip, i43) :: tr, f, run_cons_step hlive hf0 hs1 hrun, hplat.trans plat1,
+      by rw [List.map_cons,pcs,hrip];rfl, ?_, by simp [hlen], ?_,
       hfl, hfrip, ?_, ?_, ?_, hfdf, hfload, hfsha, ?_, ?_, ?_, ?_, ?_⟩
+    · rw [List.map_cons,observe,hs1]
+      change accessOf i43 s ++ accessList (observe s1 (tr.map Prod.snd)) = _
+      rw [acc,repAccess]
+      simp [accessOf,dataAccesses,hcx_ne,hsi,hdi,Size.bytes]
     · intro p hp
       rcases List.mem_cons.mp hp with rfl | hp'
       · exact ⟨rfl, rfl⟩
@@ -1174,6 +1200,19 @@ private theorem writeAccesses_callEvents_indep_base
     writeAccesses_append, hrsp, hrdi, hrsi, hoff, hsz, hfb, hpad]
   rw [hentry, hheader, hprepare, hphases, hdigest, hret]
 
+private theorem callEvents_eq_of_public (b : Val) (s1 s2 : Cpu) (m1 m2 : Crypto.Reference.ByteList)
+    (hrsp : s1.regs.get .rsp = s2.regs.get .rsp)
+    (hrdi : s1.regs.get .rdi = s2.regs.get .rdi)
+    (hrsi : s1.regs.get .rsi = s2.regs.get .rsi)
+    (hoff : m1.offset = m2.offset)
+    (hsz : m1.bytes.size = m2.bytes.size) :
+    Crypto.X86_64.callEvents b s1 m1 = Crypto.X86_64.callEvents b s2 m2 := by
+  have hpad : Crypto.ARM64.Imported.paddingBlockCount m1.bytes =
+      Crypto.ARM64.Imported.paddingBlockCount m2.bytes := by
+    simp [Crypto.ARM64.Imported.paddingBlockCount, hsz]
+  simp only [Crypto.X86_64.callEvents, Crypto.X86_64.frameBase, Crypto.X86_64.bodyEvents,
+    Crypto.X86_64.preparedCallEvents, hrsp, hrdi, hrsi, hoff, hsz, hpad]
+
 attribute [local irreducible] Crypto.X86_64.callEvents
 
 private theorem dataBytes_true_eq_writeAccesses (e : Env) (events : List Crypto.X86_64.Event) :
@@ -1212,8 +1251,45 @@ private theorem stack_of_sub_range (e : Env) (hbd : e.bound = 656)
   rw [stack_iff e hbd hf]; omega
 
 set_option maxHeartbeats 2000000 in
-theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
-    (hent : spec.entry m a) (hfix : fixEnv e)
+private theorem runPlatform {fetch : Cpu → Option Instr} {s f : Cpu} {tr : List (Val × Instr)}
+    (run : Run fetch s tr f)
+    (allowed : ∀ p ∈ tr, ∀ u : Cpu, u.ms = none →
+      Crypto.X86_64.platformState (X86.step p.2 u) = Crypto.X86_64.platformState u) :
+    Crypto.X86_64.platformState f = Crypto.X86_64.platformState s := by
+  induction run with
+  | nil => rfl
+  | step live _ _ ih =>
+    exact (ih (fun p hp => allowed p (List.mem_cons_of_mem _ hp))).trans
+      (allowed _ (List.mem_cons_self ..) _ live)
+
+private theorem directCallPlatform (s : Cpu) (d : Val) (live : s.ms = none) :
+    Crypto.X86_64.platformState (X86.step (i51 d) s) = Crypto.X86_64.platformState s := by
+  have active : s.stopped = false := by simp [Cpu.stopped, live]
+  by_cases h : canonical (s.rip + 5#64 + d) = true
+  · simp [i51, X86.step, active, Op.lockIllegal, Cpu.push, h, Cpu.setRip, Crypto.X86_64.platformState]
+    exact ⟨rfl, rfl, rfl, rfl⟩
+  · simp [i51, X86.step, active, Op.lockIllegal, h, Cpu.halt, live, Crypto.X86_64.platformState]
+
+private def publicEvents (base rsp : Val) (a : Args) (n : Nat) :=
+  Crypto.X86_64.callEvents base
+    { (default : Cpu) with
+      regs := ((Regs.set default .rdi (rsp - 136#64)).set .rsi (addr a.digest)).set .rsp (rsp - 144#64) }
+    ⟨24+n,24,ByteArray.mk (Array.replicate n 0)⟩
+
+def shortPCs (base crypto rsp : Val) (a : Args) (n : Nat) :=
+  [base,base+7,base+10,base+14,base+18,base+27,base+32,base+35,base+38,base+41] ++
+  List.replicate (n+1) (base+46) ++ [base+48,base+51,base+54] ++
+  (publicEvents crypto rsp a n).map Prod.fst ++ [base+59,base+61,base+68]
+
+def shortAccess (crypto rsp : Val) (a : Args) (n : Nat) : List DataAccess :=
+  let d := rsp - 136#64
+  [⟨false,addr a.length,8⟩,⟨true,d,8⟩,⟨true,d+8,8⟩,⟨true,d+16,8⟩] ++
+  repAccess a.bytes (d.toNat+24) n ++ [⟨true,d-8,8⟩] ++
+  (publicEvents crypto rsp a n).flatMap (fun ev => ev.2.2.map toLanternDA) ++ [⟨false,rsp,8⟩]
+
+set_option maxHeartbeats 4000000 in
+theorem runPreserved (shaBase : Val) (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+    (hent : spec.entry m a) (hfix : ImageAt e shaBase)
     (hadm : Admissible (argsList a) (spec.readable m a) (spec.writable m a) e m)
     (hbound : e.bound = 656) :
     ∃ tr f,
@@ -1221,6 +1297,10 @@ theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       closes 0 tr = true ∧
       spec.Guarantees .x86_64 stepBound (stack e) m a (project e f tr) ∧
       Returned e f ∧
+      f.ms = none ∧ Crypto.X86_64.platformState f = Crypto.X86_64.platformState e.cpu ∧
+      tr.map Prod.fst = shortPCs e.base shaBase (e.cpu.regs.get .rsp) a (a.byteCount m) ∧
+      accessList (observe e.cpu (tr.map Prod.snd)) =
+        shortAccess shaBase (e.cpu.regs.get .rsp) a (a.byteCount m) ∧
       (project e f tr).reads =
         (((List.range 8).map (fun j => addr (a.length + j))) ++
           ((List.range (a.byteCount m)).map (fun j => addr (a.bytes + j)))).filter
@@ -1234,7 +1314,7 @@ theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       (project e f tr).calls = ["crypto_sha256"] ∧
       (project e f tr).effects = [] ∧
       (project e f tr).steps = (a.byteCount m) + 17 + Crypto.X86_64.callSteps (a.byteCount m) := by
-  rcases hfix with ⟨hentOff, _, hTextFit, shaBase, hCalleeName, hBaseSha, hShaText, hShaCan, hDispEq, hFetchEq, hLoadEq⟩
+  rcases hfix with ⟨hentOff, _, hTextFit, hCalleeName, hBaseSha, hShaText, hShaCan, hDispEq, hFetchEq, hLoadEq⟩
   have hBytesFit : a.bytes < 2 ^ 64 := hent.1
   have hnLe96 : (a.byteCount m) ≤ 96 := hent.2.1
   have hBytesFits : Fits a.bytes (a.byteCount m) := hent.2.2.1
@@ -1468,7 +1548,7 @@ theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   have hload9 : bytesLoaded (linkedBytes disp) e.base s9.mem := by rw [hmem9, hmem8, hmem7, hmem6]; exact hload5'
   have hsha9 : Crypto.X86_64.ImageLoaded shaBase s9.mem := by rw [hmem9, hmem8, hmem7, hmem6]; exact hsha5'
   -- Run rep movsb
-  obtain ⟨trRep, s10, hrunRep, hlenRep, hncRep, hl10, hrip10, hrsp10, hr8_10, hcs10, hdf10,
+  obtain ⟨trRep, s10, hrunRep, platRep, pcsRep, accRep, hlenRep, hncRep, hl10, hrip10, hrsp10, hr8_10, hcs10, hdf10,
       hload10, hsha10, hpresRep, hcopiedRep, hreadsRep, hwritesRep, hspRep⟩ :=
     rep_movsb_run disp e.base shaBase e hFetchEq hShaFit (a.byteCount m) hnLe96 a.bytes (rspFrame.toNat + 24)
       hBytesFits (by rw [hrspFrame_nat]; omega) hdisjSrcDst hdstStack9 hdstNotCode9 hdstNotSha9
@@ -2262,7 +2342,66 @@ theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     simp only [trPre, trMid, trPost, List.length_cons, List.length_nil]
     omega
   -- Guarantees
-  refine ⟨trFull, f, hrunFull, hclFull, ?_, ?_, hAllReads, hAllWrites, hAllCalls, rfl, hAllSteps⟩
+  have platPre : Crypto.X86_64.platformState s9 = Crypto.X86_64.platformState s0 := by
+    apply runPlatform hrunPre
+    intro p hp u live
+    simp only [trPre, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
+    · exact Crypto.X86_64.scalar_platform_frame _ u ⟨.bin .sub .q (.reg .rsp false) (.imm 136#64), rfl⟩
+    · exact Crypto.X86_64.scalar_platform_frame _ u ⟨.mov .q (.reg .rsi false) (.mem { base := some .rsi }), rfl⟩
+    · exact Crypto.X86_64.scalar_platform_frame _ u ⟨.lea .q .rax { base := some .rsi, disp := 24#64 }, rfl⟩
+    · exact Crypto.X86_64.scalar_platform_frame _ u ⟨.mov .q (.mem { base := some .rsp }) (.reg .rax false), rfl⟩
+    · exact Crypto.X86_64.scalar_platform_frame _ u ⟨.mov .q (.mem { base := some .rsp, disp := 8#64 }) (.imm 24#64), rfl⟩
+    · exact Crypto.X86_64.scalar_platform_frame _ u ⟨.mov .q (.mem { base := some .rsp, disp := 16#64 }) (.reg .rsi false), rfl⟩
+    · exact Crypto.X86_64.scalar_platform_frame _ u ⟨.mov .q (.reg .r8 false) (.reg .rdx false), rfl⟩
+    · exact Crypto.X86_64.scalar_platform_frame _ u ⟨.mov .q (.reg .rcx false) (.reg .rsi false), rfl⟩
+    · exact Crypto.X86_64.scalar_platform_frame _ u ⟨.mov .q (.reg .rsi false) (.reg .rdi false), rfl⟩
+    · exact Crypto.X86_64.scalar_platform_frame _ u ⟨.lea .q .rdi { base := some .rsp, disp := 24#64 }, rfl⟩
+  have platMid : Crypto.X86_64.platformState sSha = Crypto.X86_64.platformState s10 := by
+    apply runPlatform hrunMid
+    intro p hp u live
+    simp only [trMid, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl|rfl|rfl
+    · exact Crypto.X86_64.scalar_platform_frame _ u ⟨.mov .q (.reg .rdi false) (.reg .rsp false), rfl⟩
+    · exact Crypto.X86_64.scalar_platform_frame _ u ⟨.mov .q (.reg .rsi false) (.reg .r8 false), rfl⟩
+    · exact directCallPlatform u _ live
+  have platPost : Crypto.X86_64.platformState f = Crypto.X86_64.platformState outSha := by
+    apply runPlatform hrunPost
+    intro p hp u live
+    simp only [trPost, List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl|rfl|rfl
+    · exact Crypto.X86_64.scalar_platform_frame _ u ⟨.bin .xor .d (.reg .rax false) (.reg .rax false), rfl⟩
+    · exact Crypto.X86_64.scalar_platform_frame _ u ⟨.bin .add .q (.reg .rsp false) (.imm 136#64), rfl⟩
+    · exact Crypto.X86_64.scalar_platform_frame _ u ⟨.ret, rfl⟩
+  have platSha : Crypto.X86_64.platformState outSha = Crypto.X86_64.platformState sSha := hout_eq_sc.symm ▸ hSc.platform
+  have plat : Crypto.X86_64.platformState f = Crypto.X86_64.platformState e.cpu :=
+    platPost.trans (platSha.trans (platMid.trans (platRep.trans platPre)))
+  have pubEv : Crypto.X86_64.callEvents shaBase sSha msg =
+      publicEvents shaBase (e.cpu.regs.get .rsp) a (a.byteCount m) :=
+    callEvents_eq_of_public _ _ _ _ _ hrspSha' hShaRdi' hShaRsi hmsgOff
+      (by rw [hmsgBytesSz];simp [ByteArray.size])
+  have pcList : trFull.map Prod.fst =
+      shortPCs e.base shaBase (e.cpu.regs.get .rsp) a (a.byteCount m) := by
+    simp only [trFull,List.map_append,pcsRep,htrSha_eq,pubEv,List.map_map,trPre,trMid,trPost,
+      List.map_cons,List.map_nil,hrip0,hrip1',hripLength',hrip2',hrip3',hrip4',hrip5',hrip6',hrip7',
+      hrip8',hrip10,hrip11',hrip12',houtRip,hrip13',hrip14',shortPCs,s0]
+    rfl
+  have accSha : accessList (observe sSha (trSha.map Prod.snd)) =
+      (publicEvents shaBase (e.cpu.regs.get .rsp) a (a.byteCount m)).flatMap (fun ev => ev.2.2.map toLanternDA) := by
+    have hmap : trSha.map Prod.snd = (Crypto.X86_64.callEvents shaBase sSha msg).map (fun ev => ev.2.1) := by
+      rw [htrSha_eq,List.map_map];rfl
+    rw [hmap,observed_accessList hObs,pubEv]
+  have accPre : accessList (observe s0 (trPre.map Prod.snd)) =
+      [⟨false,addr a.length,8⟩,⟨true,rspFrame,8⟩,⟨true,rspFrame+8,8⟩,⟨true,rspFrame+16,8⟩] := by
+    simp [trPre,observe,hs1,hsLength,hs2,hs3,hs4,hs5,hs6,hs7,hs8,accessList,accessOf,dataAccesses,
+      operandAccess,Ea.addr,Ea.offset,hlengthArg,hrsp2,hrsp3,hrsp4,Size.bytes]
+  have accMid : accessList (observe s10 (trMid.map Prod.snd)) = [⟨true,rspFrame-8,8⟩] := by
+    simp [trMid,observe,hs11,hs12,accessList,accessOf,dataAccesses,operandAccess,i51,hrsp12]
+  have accList : accessList obs = shortAccess shaBase (e.cpu.regs.get .rsp) a (a.byteCount m) := by
+    have app (l r : List (Cpu × Instr)) : accessList (l++r) = accessList l ++ accessList r := List.flatMap_append
+    rw [hobs_split,app,app,app,app,accPre,accRep,accMid,accSha]
+    simp [shortAccess,trPost,observe,accessList,accessOf,dataAccesses,operandAccess,hrsp14',rspFrame,hs0_rsp]
+  refine ⟨trFull, f, hrunFull, hclFull, ?_, ?_, hlf, plat, pcList, accList, hAllReads, hAllWrites, hAllCalls, rfl, hAllSteps⟩
   · refine
       { result := ?_
         writes := ?_
@@ -2364,6 +2503,32 @@ theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         hrg9 g hne_rdi, hrg8 g hne_rsi, hrg7 g hne_rcx, hrg6 g hne_r8,
         hrg5, hrg4, hrg3, hrg2 g hne_rax, hrgLength g hne_rsi, hrg1 g hne_rsp]
     · exact (congrArg Flags.df hflf).trans (hdf14.trans (hdf13.trans houtDf))
+
+theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+    (hent : spec.entry m a) (hfix : fixEnv e)
+    (hadm : Admissible (argsList a) (spec.readable m a) (spec.writable m a) e m)
+    (hbound : e.bound = 656) :
+    ∃ tr f,
+      Run e.fetch e.cpu tr f ∧
+      closes 0 tr = true ∧
+      spec.Guarantees .x86_64 stepBound (stack e) m a (project e f tr) ∧
+      Returned e f ∧
+      (project e f tr).reads =
+        (((List.range 8).map (fun j => addr (a.length + j))) ++
+          ((List.range (a.byteCount m)).map (fun j => addr (a.bytes + j)))).filter
+          (fun p => !decide (stack e p) && !decide (Contract.code e p)) ∧
+      (project e f tr).writes =
+        ((writeAccesses (Crypto.X86_64.callEvents 0#64
+          { (default : Cpu) with
+            regs := ((Regs.set default .rdi (e.cpu.regs.get .rsp - 136#64)).set .rsi (addr a.digest)).set .rsp (e.cpu.regs.get .rsp - 144#64) }
+          ⟨24 + (a.byteCount m), 24, bytesAt m a.bytes (a.byteCount m)⟩)).flatMap (fun a => (toLanternDA a).addresses)).filter
+          (fun p => !decide (stack e p) && !decide (Contract.code e p)) ∧
+      (project e f tr).calls = ["crypto_sha256"] ∧
+      (project e f tr).effects = [] ∧
+      (project e f tr).steps = (a.byteCount m) + 17 + Crypto.X86_64.callSteps (a.byteCount m) := by
+  rcases hfix with ⟨off,valid,fit,base,h⟩
+  obtain ⟨tr,f,run,cl,g,ret,_,_,_,_,rest⟩ := runPreserved base e m a hent ⟨off,valid,fit,h⟩ hadm hbound
+  exact ⟨tr,f,run,cl,g,ret,rest⟩
 
 theorem equal : spec.Equal .x86_64 stepBound machine := by
   intro e m a hent ⟨hfix, hadm, hbound⟩

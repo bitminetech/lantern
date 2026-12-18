@@ -85,7 +85,7 @@ def check(binary, target, preset, build, nm, root=ac.ROOT, sha_root=ac.ROOT):
 
     caller_name = "lantern_merkle_add"
     wrapper_name = "lantern_sha256_short"
-    callee_name = "crypto_sha256"
+    callee_name = "crypto_sr_sha256"
     caller_image = image(root, caller_name)
     wrapper_image = image(sha_root, wrapper_name)
     entries = symbols.get(caller_name, set())
@@ -141,8 +141,8 @@ def check(binary, target, preset, build, nm, root=ac.ROOT, sha_root=ac.ROOT):
         accelerated = callee in lx
         ac.require(accelerated == actual_initializers[caller].startswith("lx_"),
                    f"{binary}: initializer resolves to the wrong SHA variant")
-        crypto = sha.model_callee(root, build, target, os_name, isa, accelerated)
-        ac.require(read(callee, len(crypto)) == crypto, f"{binary}: SHA body at {callee:#x} differs from {'LX object' if accelerated else 'pinned model'}")
+        crypto = sha.model_callee(root, build, target, os_name, isa, False)
+        ac.require(read(callee, len(crypto)) == crypto, f"{binary}: SHA body at {callee:#x} differs from pinned serial model")
         results.append(dict(initializer=actual_initializers.get(caller), caller=hex(caller), wrapper=hex(wrapper), crypto=hex(callee),
                             offsets=[caller_offset, wrapper_offset],
                             address_deltas=[wrapper - caller, callee - wrapper],

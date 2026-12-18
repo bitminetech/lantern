@@ -20,7 +20,7 @@ def bytes0 : ByteArray := ByteArray.mk #[
 ]
 
 def relocations0 : List Relocation := [
-  ⟨0x37, "crypto_sha256", "rel32"⟩
+  ⟨0x37, "crypto_sr_sha256", "rel32"⟩
 ]
 
 def bytes : ByteArray := bytes0

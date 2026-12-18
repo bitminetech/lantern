@@ -20,10 +20,71 @@ LOCAL_FUNCTION lantern_sha256_short
     b.ne    1b
 2:  add     x0, sp, #16
     mov     x1, x2
-    CALL_GLOBAL crypto_sha256
+    CALL_GLOBAL crypto_sr_sha256
     mov     x0, #LANTERN_OK
     UNFRAME 128
 END_FUNCTION lantern_sha256_short
+
+/*
+ * x19 index, x20 index count, x21 flip, x22 round, x23 out, x24 position.
+ * Locals: L the message (seed, round, bucket), L+40 the digest, L+72 the hash length.
+ */
+SPEC_FUNCTION compute_shuffled_index
+    ENTER 80
+    ldr     x19, [x0]
+    ldr     x20, [x1]
+    mov     x23, x4
+    cmp     x19, x20                        /* assert index < index_count */
+    b.hs    8f
+    sub     x9, x20, #1
+    lsr     x9, x9, #40                     /* the bucket number must fit in four bytes */
+    cbnz    x9, 8f
+    add     x9, sp, #L                      /* the message starts with the seed */
+    COPY32  x9, x2
+    mov     x22, #0
+1:  cmp     x22, #SHUFFLE_ROUND_COUNT
+    b.hs    3f
+    str     x22, [sp, #(L + 32)]            /* round_bytes */
+    add     x0, sp, #L                      /* pivot = bytes_to_uint64(sha256(seed + round_bytes)[0:8]) % index_count */
+    mov     x9, #33
+    str     x9, [sp, #(L + 72)]
+    add     x1, sp, #(L + 72)
+    add     x2, sp, #(L + 40)
+    bl      lantern_sha256_short
+    ldr     x9, [sp, #(L + 40)]
+    udiv    x10, x9, x20
+    msub    x9, x10, x20, x9
+    add     x21, x9, x20
+    sub     x21, x21, x19                   /* flip = (pivot + index_count - index) % index_count */
+    cmp     x21, x20
+    b.lo    2f
+    sub     x21, x21, x20
+2:  cmp     x19, x21
+    csel    x24, x19, x21, hi               /* position = max(index, flip) */
+    and     x9, x24, #-256                  /* round followed by the little-endian bucket */
+    orr     x9, x9, x22
+    str     x9, [sp, #(L + 32)]
+    add     x0, sp, #L                      /* source = sha256(seed + round_bytes + position_bytes) */
+    mov     x9, #37
+    str     x9, [sp, #(L + 72)]
+    add     x1, sp, #(L + 72)
+    add     x2, sp, #(L + 40)
+    bl      lantern_sha256_short
+    ubfx    x9, x24, #3, #5                 /* source[(position % 256) // 8] */
+    add     x10, sp, #(L + 40)
+    ldrb    w9, [x10, x9]
+    and     x10, x24, #7
+    lsr     w9, w9, w10
+    tst     w9, #1
+    csel    x19, x21, x19, ne               /* index = flip if bit else index */
+    add     x22, x22, #1
+    b       1b
+3:  str     x19, [x23]
+    mov     x0, #LANTERN_OK
+    LEAVE 80
+8:  mov     x0, #LANTERN_INVALID_SHUFFLED_INDEX
+    LEAVE 80
+SPEC_END compute_shuffled_index
 
 /*
  * x19 index count, x20 seed, x21 scratch, x22 out, x23 entries, x24 round, x25 pivot,
@@ -109,59 +170,6 @@ SPEC_FUNCTION compute_shuffled_permutation
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
     LEAVE 80
 SPEC_END compute_shuffled_permutation
-
-/*
- * x19 index, x20 index count, x21 flip, x22 round, x23 out, x24 position.
- * Locals: L the message (seed, round, bucket), L+40 the digest.
- */
-SPEC_FUNCTION compute_shuffled_index
-    ENTER 80
-    ldr     x19, [x0]
-    ldr     x20, [x1]
-    mov     x23, x4
-    cmp     x19, x20                        /* assert index < index_count */
-    b.hs    8f
-    add     x9, sp, #L                      /* the message starts with the seed */
-    COPY32  x9, x2
-    mov     x22, #0
-1:  cmp     x22, #SHUFFLE_ROUND_COUNT
-    b.hs    3f
-    strb    w22, [sp, #(L + 32)]            /* round_bytes */
-    add     x0, sp, #L                      /* pivot = bytes_to_uint64(sha256(seed + round_bytes)[0:8]) % index_count */
-    ADDRESS x1, .Lsha256_length_33
-    add     x2, sp, #(L + 40)
-    bl      lantern_sha256_short
-    ldr     x9, [sp, #(L + 40)]
-    udiv    x10, x9, x20
-    msub    x9, x10, x20, x9
-    add     x21, x9, x20
-    sub     x21, x21, x19                   /* flip = (pivot + index_count - index) % index_count */
-    cmp     x21, x20
-    b.lo    2f
-    sub     x21, x21, x20
-2:  cmp     x19, x21
-    csel    x24, x19, x21, hi               /* position = max(index, flip) */
-    lsr     x9, x24, #8
-    str     w9, [sp, #(L + 33)]             /* uint_to_bytes(uint32(position // 256)) */
-    add     x0, sp, #L                      /* source = sha256(seed + round_bytes + position_bytes) */
-    ADDRESS x1, .Lsha256_length_37
-    add     x2, sp, #(L + 40)
-    bl      lantern_sha256_short
-    ubfx    x9, x24, #3, #5                 /* source[(position % 256) // 8] */
-    add     x10, sp, #(L + 40)
-    ldrb    w9, [x10, x9]
-    and     x10, x24, #7
-    lsr     w9, w9, w10
-    tst     w9, #1
-    csel    x19, x21, x19, ne               /* index = flip if bit else index */
-    add     x22, x22, #1
-    b       1b
-3:  str     x19, [x23]
-    mov     x0, #LANTERN_OK
-    LEAVE 80
-8:  mov     x0, #LANTERN_INVALID_SHUFFLED_INDEX
-    LEAVE 80
-SPEC_END compute_shuffled_index
 
 /* Locals: sp+20 the message (domain type 4, epoch 8, mix 32), sp+64 the mix epoch, sp+72 out. */
 SPEC_FUNCTION get_seed

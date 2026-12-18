@@ -393,6 +393,7 @@ import LanternReference.Sha256At
 import LanternReference.Sha256Short
 import LanternReference.ShouldBuildOnFull
 import LanternReference.ShouldExtendPayload
+import LanternReference.ShuffledIndex
 import LanternReference.SidecarCall
 import LanternReference.SidecarTime
 import LanternReference.SigFind
@@ -523,6 +524,10 @@ import LanternProofs.SetOrAppendList
 import LanternProofs.SettleBuilderPayment
 import LanternProofs.ShouldBuildOnFull
 import LanternProofs.ShouldExtendPayload
+import LanternProofs.ShuffledIndex
+import LanternProofs.ShuffledIndexMath
+import LanternProofs.ShuffledIndexMemory
+import LanternProofs.ShuffledIndexMessage
 import LanternProofs.SidecarTime.Arithmetic
 import LanternProofs.SigFind
 import LanternProofs.SigFindIndexed

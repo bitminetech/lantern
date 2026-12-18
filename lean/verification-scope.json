@@ -11383,6 +11383,42 @@
           ]
         }
       },
+      "lantern_compute_shuffled_index": {
+        "contract": "Lantern.Reference.ShuffledIndex",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_compute_shuffled_index.equal",
+          "step_bound": "Lantern.X86_64.lantern_compute_shuffled_index.stepBound",
+          "machine": "Lantern.X86_64.lantern_compute_shuffled_index.machine",
+          "public_trace": "Lantern.X86_64.lantern_compute_shuffled_index.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_compute_shuffled_index.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_compute_shuffled_index.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_compute_shuffled_index.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_compute_shuffled_index.equal",
+          "step_bound": "Lantern.ARM64.lantern_compute_shuffled_index.stepBound",
+          "machine": "Lantern.ARM64.lantern_compute_shuffled_index.machine",
+          "public_trace": "Lantern.ARM64.lantern_compute_shuffled_index.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_compute_shuffled_index.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_compute_shuffled_index.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_compute_shuffled_index.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_compute_shuffled_index.equal",
+          "step_bound": "Lantern.RISCV64.lantern_compute_shuffled_index.stepBound",
+          "machine": "Lantern.RISCV64.lantern_compute_shuffled_index.machine",
+          "public_trace": "Lantern.RISCV64.lantern_compute_shuffled_index.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_compute_shuffled_index.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_compute_shuffled_index.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_compute_shuffled_index.Equal"
+          ]
+        }
+      },
       "lantern_merkle_root": {
         "contract": "Lantern.Reference.MerkleRoot",
         "x86_64": {

@@ -203,7 +203,8 @@ def test_needed_external_callees():
 
 
 def test_sha_length_relocations(build_dir):
-    fn = "lantern_compute_shuffled_index"
+    # The permutation still loads both constants from the shared table.
+    fn = "lantern_compute_shuffled_permutation"
     for isa in ("x86_64", "arm64"):
         _, variants = extract.extract_function(build_dir, isa, fn)
         pinned = [r for _, _, _, obj in variants for r in obj.relocations

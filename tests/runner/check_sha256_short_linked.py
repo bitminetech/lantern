@@ -17,6 +17,7 @@ import proof_registration as registration
 
 FN = "lantern_sha256_short"
 SHA = "crypto_sha256"
+SERIAL = "crypto_sr_sha256"
 
 
 def executable_text(path, os_name, isa):
@@ -186,7 +187,7 @@ def check(path, target, build, preset, nm, accelerated):
     index = next(iter(indices))
     image = images[index]
     callees = [callee for _, callee, _ in relocations[index] if not callee.startswith(".local+")]
-    ac.require(callees == [SHA], "unexpected wrapper call graph")
+    ac.require(callees == [SERIAL], "unexpected wrapper call graph")
     text_base, text = executable_text(path, os_name, isa)
     symbols = symbol_addresses(path, nm)
 
@@ -196,7 +197,7 @@ def check(path, target, build, preset, nm, accelerated):
     seen = set()
     report = []
     for namespace in ("", "lx_"):
-        name = namespace + SHA
+        name = namespace + SERIAL
         sha_addrs = symbols.get(name, set())
         if namespace and not sha_addrs:
             continue
@@ -220,7 +221,7 @@ def check(path, target, build, preset, nm, accelerated):
             if isa == "riscv64":
                 call_words.append(struct.unpack_from("<II", actual, 44))
         uses_accelerated = accelerated or bool(namespace)
-        expected = model_callee(root, build, target, os_name, isa, uses_accelerated)
+        expected = model_callee(root, build, target, os_name, isa, False)
         actual = read(callee, len(expected))
         ac.require(actual == expected, f"{path}: linked callee at {callee:#x} differs from its image")
         binding = dict(callee=name, address=hex(callee), addresses=[hex(caller) for caller in sorted(wrappers)],

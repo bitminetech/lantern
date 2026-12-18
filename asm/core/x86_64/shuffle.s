@@ -17,10 +17,81 @@ LOCAL_FUNCTION lantern_sha256_short
     rep movsb
     mov     %rsp, %rdi
     mov     %r8, %rsi
-    CALL_GLOBAL crypto_sha256
+    CALL_GLOBAL crypto_sr_sha256
     xor     %eax, %eax
     UNFRAME 128
 END_FUNCTION lantern_sha256_short
+
+/*
+ * rbx index, rbp index count, r12 round, r13 flip, r14 out, r15 position.
+ * Locals: L the message (seed, round, bucket), L+40 the digest, L+72 the hash length.
+ */
+SPEC_FUNCTION compute_shuffled_index
+    ENTER 80
+    mov     (%rdi), %rbx
+    mov     (%rsi), %rbp
+    mov     %r8, %r14
+    cmp     %rbp, %rbx                      # assert index < index_count
+    jae     8f
+    lea     -1(%rbp), %rax
+    shr     $40, %rax                       # the bucket number must fit in four bytes
+    jnz     8f
+    # Copy the seed with four fixed-width loads and stores.
+    mov     0(%rdx), %rax
+    mov     %rax, (L + 0)(%rsp)
+    mov     8(%rdx), %rax
+    mov     %rax, (L + 8)(%rsp)
+    mov     16(%rdx), %rax
+    mov     %rax, (L + 16)(%rsp)
+    mov     24(%rdx), %rax
+    mov     %rax, (L + 24)(%rsp)
+    xor     %r12d, %r12d
+1:  cmp     $SHUFFLE_ROUND_COUNT, %r12
+    jae     3f
+    mov     %r12, (L + 32)(%rsp)           # round_bytes
+    lea     L(%rsp), %rdi                   # pivot = bytes_to_uint64(sha256(seed + round_bytes)[0:8]) % index_count
+    movq    $33, (L + 72)(%rsp)
+    lea     (L + 72)(%rsp), %rsi
+    lea     (L + 40)(%rsp), %rdx
+    call    lantern_sha256_short
+    mov     (L + 40)(%rsp), %rax
+    xor     %edx, %edx
+    div     %rbp
+    lea     (%rdx,%rbp), %r13
+    sub     %rbx, %r13                      # flip = (pivot + index_count - index) % index_count
+    mov     %r13, %rax
+    sub     %rbp, %rax
+    cmp     %rbp, %r13
+    cmovae  %rax, %r13
+    mov     %r13, %r15                      # position = max(index, flip)
+    cmp     %r13, %rbx
+    cmova   %rbx, %r15
+    mov     %r15, %rax
+    and     $-256, %rax                     # round followed by the little-endian bucket
+    or      %r12, %rax
+    mov     %rax, (L + 32)(%rsp)
+    lea     L(%rsp), %rdi                   # source = sha256(seed + round_bytes + position_bytes)
+    movq    $37, (L + 72)(%rsp)
+    lea     (L + 72)(%rsp), %rsi
+    lea     (L + 40)(%rsp), %rdx
+    call    lantern_sha256_short
+    mov     %r15, %rax                      # source[(position % 256) // 8]
+    shr     $3, %rax
+    and     $31, %eax
+    movzbl  (L + 40)(%rsp,%rax), %eax
+    mov     %r15, %rcx
+    and     $7, %ecx
+    shr     %cl, %eax
+    test    $1, %al
+    cmovnz  %r13, %rbx                      # index = flip if bit else index
+    inc     %r12
+    jmp     1b
+3:  mov     %rbx, (%r14)
+    xor     %eax, %eax
+    LEAVE 80
+8:  mov     $LANTERN_INVALID_SHUFFLED_INDEX, %eax
+    LEAVE 80
+SPEC_END compute_shuffled_index
 
 /*
  * rbx index count, rbp seed, r12 bucket hashes, r13 entries, r14 round, r15 pivot,
@@ -110,64 +181,6 @@ SPEC_FUNCTION compute_shuffled_permutation
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
     LEAVE 80
 SPEC_END compute_shuffled_permutation
-
-/*
- * rbx index, rbp index count, r12 round, r13 flip, r14 out, r15 position.
- * Locals: L the message (seed, round, bucket), L+40 the digest.
- */
-SPEC_FUNCTION compute_shuffled_index
-    ENTER 80
-    mov     (%rdi), %rbx
-    mov     (%rsi), %rbp
-    mov     %r8, %r14
-    cmp     %rbp, %rbx                      # assert index < index_count
-    jae     8f
-    lea     L(%rsp), %rax                   # the message starts with the seed
-    COPY32  %rax, %rdx
-    xor     %r12d, %r12d
-1:  cmp     $SHUFFLE_ROUND_COUNT, %r12
-    jae     3f
-    mov     %r12b, (L + 32)(%rsp)           # round_bytes
-    lea     L(%rsp), %rdi                   # pivot = bytes_to_uint64(sha256(seed + round_bytes)[0:8]) % index_count
-    ADDRESS %rsi, .Lsha256_length_33
-    lea     (L + 40)(%rsp), %rdx
-    call    lantern_sha256_short
-    mov     (L + 40)(%rsp), %rax
-    xor     %edx, %edx
-    div     %rbp
-    lea     (%rdx,%rbp), %r13
-    sub     %rbx, %r13                      # flip = (pivot + index_count - index) % index_count
-    mov     %r13, %rax
-    sub     %rbp, %rax
-    cmp     %rbp, %r13
-    cmovae  %rax, %r13
-    mov     %r13, %r15                      # position = max(index, flip)
-    cmp     %r13, %rbx
-    cmova   %rbx, %r15
-    mov     %r15, %rax
-    shr     $8, %rax
-    mov     %eax, (L + 33)(%rsp)            # uint_to_bytes(uint32(position // 256))
-    lea     L(%rsp), %rdi                   # source = sha256(seed + round_bytes + position_bytes)
-    ADDRESS %rsi, .Lsha256_length_37
-    lea     (L + 40)(%rsp), %rdx
-    call    lantern_sha256_short
-    mov     %r15, %rax                      # source[(position % 256) // 8]
-    shr     $3, %rax
-    and     $31, %eax
-    movzbl  (L + 40)(%rsp,%rax), %eax
-    mov     %r15, %rcx
-    and     $7, %ecx
-    shr     %cl, %eax
-    test    $1, %al
-    cmovnz  %r13, %rbx                      # index = flip if bit else index
-    inc     %r12
-    jmp     1b
-3:  mov     %rbx, (%r14)
-    xor     %eax, %eax
-    LEAVE 80
-8:  mov     $LANTERN_INVALID_SHUFFLED_INDEX, %eax
-    LEAVE 80
-SPEC_END compute_shuffled_index
 
 /* Locals: rsp+4 the message (domain type 4, epoch 8, mix 32), rsp+48 the mix epoch, rsp+56 out. */
 SPEC_FUNCTION get_seed

@@ -120,8 +120,8 @@ def check(path, target, preset, build, nm, accelerated):
     namespaces = ("", "lx_") if target != "linux-riscv64" and path.name.startswith("lantern-") else ("",)
     for prefix in namespaces:
         is_accelerated = accelerated or bool(prefix)
-        crypto = address(prefix + "crypto_sha256")
-        crypto_bytes = model_callee(ac.ROOT, build, target, os_name, isa, is_accelerated)
+        crypto = address(prefix + "crypto_sr_sha256")
+        crypto_bytes = model_callee(ac.ROOT, build, target, os_name, isa, False)
         ac.require(read(crypto, len(crypto_bytes)) == crypto_bytes, f"{path}: linked SHA callee differs")
         for fork in ac.FORKS:
             seed = address(prefix + f"lantern_{fork}_get_seed")
@@ -154,7 +154,7 @@ def check(path, target, preset, build, nm, accelerated):
             ac.require(read(seed, len(seed_bytes)) == expected, f"{path}: {fork} linked seed bytes differ")
             short_calls = [(offset, callee) for offset, callee, _ in short_relocs
                            if not callee.startswith(".local+")]
-            ac.require(len(short_calls) == 1 and short_calls[0][1] == "crypto_sha256",
+            ac.require(len(short_calls) == 1 and short_calls[0][1] == "crypto_sr_sha256",
                        f"{path}: unexpected short SHA call graph")
             short_site = short_calls[0][0]
             destination, displacement, operand = signed_call(isa, read, short, short_site)
