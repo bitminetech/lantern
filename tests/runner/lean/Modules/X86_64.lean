@@ -235,6 +235,7 @@ import LanternModels.X86_64.lantern_node_free_envelopeImage
 import LanternModels.X86_64.lantern_node_free_responsesImage
 import LanternModels.X86_64.lantern_node_gossip_heldImage
 import LanternModels.X86_64.lantern_node_gossip_shedImage
+import LanternModels.X86_64.lantern_node_gossip_stateImage
 import LanternModels.X86_64.lantern_node_gossip_state_doneImage
 import LanternModels.X86_64.lantern_node_justifiedImage
 import LanternModels.X86_64.lantern_node_max_blobsImage
@@ -1308,6 +1309,7 @@ import LanternProofs.X86_64.lantern_node_free_envelope.Equal
 import LanternProofs.X86_64.lantern_node_free_responses.Equal
 import LanternProofs.X86_64.lantern_node_gossip_held.Equal
 import LanternProofs.X86_64.lantern_node_gossip_shed.Equal
+import LanternProofs.X86_64.lantern_node_gossip_state.Equal
 import LanternProofs.X86_64.lantern_node_gossip_state_done.Equal
 import LanternProofs.X86_64.lantern_node_justified.Equal
 import LanternProofs.X86_64.lantern_node_max_blobs.Equal

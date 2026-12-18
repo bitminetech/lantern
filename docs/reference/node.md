@@ -159,7 +159,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_gossip_held`](#function-lantern_node_gossip_held): the IGNORE of a gloas gossip check whose state the node does not hold, for lantern_node_gossip.
 - [`lantern_node_gossip_member`](#function-lantern_node_gossip_member): the slot, committee and member of a valid beacon_attestation, for lantern_node_gossip.
 - [`lantern_node_gossip_shed`](#function-lantern_node_gossip_shed): selects unused gossip proposer states for retirement after two slots.
-- [`lantern_node_gossip_state`](#function-lantern_node_gossip_state): the proposer state of a gossip message.
+- [`lantern_node_gossip_state`](#function-lantern_node_gossip_state): selects the proposer state and fallback entry of a gossip message.
 - [`lantern_node_gossip_state_done`](#function-lantern_node_gossip_state_done): ends the use of a proposer state by a GOSSIP work.
 - [`lantern_node_head`](#function-lantern_node_head): finds the head of the node's store.
 - [`lantern_node_ids`](#function-lantern_node_ids): queues an action of one or two BufferIds.
@@ -8547,44 +8547,59 @@ lantern_node_gossip_shed(view, out) -> status
 
 ## Function `lantern_node_gossip_state`
 
-The proposer state of a gossip message.
+Selects the proposer state and fallback cache entry of a gossip message.
 
 ### Signature
 
 ```
-lantern_node_gossip_state(root, slot, post) -> id
+lantern_node_gossip_state(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `root` | input | Bytes32: the parent root |
-| `slot` | input | u64 in a register |
-| `post` | input | u64 in a register: the BufferId of the parent's post-state |
+| `view` | input | Six little-endian u64 words, in order key difference and state ID for each of the two entries, then use counts for entry 0 and entry 1 |
+| `out` | output | Two little-endian u64 words, the reusable state ID and the fallback index |
+
+### Returns
+
+- Returns `OK` (0) for every view.
+
+### Caller must
+
+- Lend a readable 48-byte view and disjoint exclusively writable 16-byte output, both public, 8-byte aligned and in bounds for the call.
+- Use one snapshot of the two records. A zero ID denotes absence. For each record XOR the four parent root words and slot with the corresponding message words and OR all five differences.
 
 ### Function does
 
-- Returns the state of the gossip_states entry of the root and the slot, with 1 more use (node.md, NodeGossipState).
-- Else, in the first entry with no use: a STATE_FREE of its state, then a copy of `post` with the root, the slot and 1 use.
-- Else a copy of `post` for the message alone.
+- Write the first nonzero ID with zero key difference in record order, or zero if neither record matches.
+- Independently write the first index with no uses, or 2 if both records are busy. The caller uses this fallback only on a miss.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the old output, modifies the view or cache, retains pointers, makes a call, or publishes an action.
+
+### Effects
+
+- Writes both output words. No OS or resource effects.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
+- Takes 23 instructions on x86-64, 22 on ARM64 and 25 on RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_gossip_state`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `root`, `slot`, `post`.
+- L0, local to the core object. The section 6 argument order is `view`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodeGossipState.ref` reads ETHLIB little-endian words. The theorem `keyEq` identifies a zero difference with equality of the complete parent root and slot.
+
+### Proofs
+
+- The `equal` statements cover reuse and replacement on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_gossip_state/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_gossip_state/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_gossip_state/Statement.lean). Linked checks bind the query and its use by the message handler.
 
 ## Function `lantern_node_gossip_state_done`
 
@@ -9313,6 +9328,8 @@ lantern_node_message_run(entry, status)
 | `status` | input | u64 in a register: `LIBP2P_MSG_*` |
 
 ### Function does
+
+- For a proposer state lookup, pass the two entries to [lantern_node_gossip_state](#function-lantern_node_gossip_state) and check status. Live cache IDs are unique and each use counts one outstanding message. On a hit increment that record’s use count, bounded by the number of messages. On a miss copy the parent post-state to a fresh ID. For fallback 0 or 1 first queue a free of any previous state in that entry and install the copy with the new key and one use. For fallback 2 use the copy for this message alone. The work reservation includes space for both actions.
 
 - `LIBP2P_MSG_NEW`: a GOSSIP work with the head state, for a block, a block header, a bid or preferences a copy of its parent's (dependent root's) post-state, and the state of the justified root (lantern_node_step, `MESSAGE_STATUS`); or a VALIDATION when the node holds no bytes for it.
 - Else the message's bytes and its entry go.

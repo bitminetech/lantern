@@ -1344,67 +1344,33 @@ LOCAL_FUNCTION lantern_node_shed
 9:  LEAVE (16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_shed
 
-/*
- * rax = the proposer state of a gossip message of the parent root at rdi and the slot rsi (node.md,
- * NodeGossipState): the state of the gossip_states entry of them, with 1 more use; else, in the
- * first entry with no use, a STATE_FREE of its state and a copy of the post-state rdx with the root,
- * the slot and 1 use; else a copy of it for the message alone. r12 an entry, r13 the slot, S7 the
- * root, S8 the post-state, S9 the copy (r14 and r15 are the step's scratch and actions).
- */
+/* The first nonzero proposer ID with a matching key, and independently
+ * the first unused record or 2. The handler owns copy and free actions. */
 LOCAL_FUNCTION lantern_node_gossip_state
-    ENTER 0
-    mov     %rdi, S7(%rsp)
-    mov     %rsi, %r13
-    mov     %rdx, S8(%rsp)
-    lea     Node_gossip_states(%rbx), %r12  # the entry of the root and slot
-    mov     $NODE_GOSSIP_STATES, %ecx
-1:  cmpq    $0, NodeGossipState_state(%r12)
-    je      2f
-    cmp     NodeGossipState_slot(%r12), %r13
-    jne     2f
-    lea     NodeGossipState_root(%r12), %rdi
-    mov     S7(%rsp), %rsi
-    NE32    %rdi, %rsi, 2f
-    incq    NodeGossipState_uses(%r12)
-    mov     NodeGossipState_state(%r12), %rax
-    LEAVE 0
-2:  add     $NodeGossipState__mem, %r12
-    dec     %ecx
-    jnz     1b
-    lea     Node_gossip_states(%rbx), %r12  # else the first entry with no use
-    mov     $NODE_GOSSIP_STATES, %ecx
-3:  cmpq    $0, NodeGossipState_uses(%r12)
-    je      4f
-    add     $NodeGossipState__mem, %r12
-    dec     %ecx
-    jnz     3b
-    call    lantern_node_new_id                     # every entry in use: a copy for the message alone
-    mov     %rax, S9(%rsp)
-    mov     $NODE_ACT_STATE_COPY, %edi
-    mov     S8(%rsp), %rsi
-    mov     %rax, %rdx
-    call    lantern_node_ids
-    mov     S9(%rsp), %rax
-    LEAVE 0
-4:  mov     NodeGossipState_state(%r12), %rsi   # its old state goes
-    test    %rsi, %rsi
-    jz      5f
-    mov     $NODE_ACT_STATE_FREE, %edi
-    xor     %edx, %edx
-    call    lantern_node_ids
-5:  call    lantern_node_new_id
-    mov     %rax, NodeGossipState_state(%r12)
-    mov     $NODE_ACT_STATE_COPY, %edi
-    mov     S8(%rsp), %rsi
-    mov     %rax, %rdx
-    call    lantern_node_ids
-    lea     NodeGossipState_root(%r12), %rdi
-    mov     S7(%rsp), %rsi
-    COPY32  %rdi, %rsi
-    mov     %r13, NodeGossipState_slot(%r12)
-    movq    $1, NodeGossipState_uses(%r12)
-    mov     NodeGossipState_state(%r12), %rax
-    LEAVE 0
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    xor     %r8d, %r8d
+    mov     8(%rdi), %r9
+    test    %rax, %rax
+    cmovne  %r8, %r9
+    mov     16(%rdi), %rdx
+    mov     24(%rdi), %rcx
+    test    %rdx, %rdx
+    cmovne  %r8, %rcx
+    test    %r9, %r9
+    cmove   %rcx, %r9
+    mov     $2, %ecx
+    mov     $1, %eax
+    mov     40(%rdi), %rdx
+    test    %rdx, %rdx
+    cmove   %rax, %rcx
+    mov     32(%rdi), %rdx
+    test    %rdx, %rdx
+    cmove   %r8, %rcx
+    mov     %r9, (%rsi)
+    mov     %rcx, 8(%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_gossip_state
 
 /* Consume one use from the first matching nonzero proposer state.
@@ -10574,11 +10540,67 @@ LOCAL_FUNCTION lantern_node_message_run
     NODE_FORK (L + (0 + NODE_CURRENT_SLOT_BYTES))
     cmp     S10(%rsp), %rax
     jne     3f
-    lea     NodeMessage_parent_root(%r13), %rdi # one proposer state for each parent root and slot
-    mov     NodeMessage_slot(%r13), %rsi
-    mov     S9(%rsp), %rdx
+    # Both fork queries have completed. Reuse the 64-byte workspace.
+    lea     Node_gossip_states(%rbx), %rdi
+    .irp row, 0, 1
+    mov     NodeMessage_slot(%r13), %rax
+    xor     (NodeGossipState_slot + 56 * \row)(%rdi), %rax
+    .irp off, 0, 8, 16, 24
+    mov     (NodeMessage_parent_root + \off)(%r13), %rcx
+    xor     (NodeGossipState_root + 56 * \row + \off)(%rdi), %rcx
+    or      %rcx, %rax
+    .endr
+    mov     %rax, (L + 16 * \row)(%rsp)
+    mov     (NodeGossipState_state + 56 * \row)(%rdi), %rax
+    mov     %rax, (L + 8 + 16 * \row)(%rsp)
+    mov     (NodeGossipState_uses + 56 * \row)(%rdi), %rax
+    mov     %rax, (L + 32 + 8 * \row)(%rsp)
+    .endr
+    lea     L(%rsp), %rdi
+    lea     (L + 48)(%rsp), %rsi
     call    lantern_node_gossip_state
+    test    %rax, %rax
+    jne     3f
+    lea     Node_gossip_states(%rbx), %rdx
+    mov     (L + 48)(%rsp), %rax
+    test    %rax, %rax
+    je      23f
+    cmp     NodeGossipState_state(%rdx), %rax
+    je      24f
+    add     $NodeGossipState__mem, %rdx
+24: incq    NodeGossipState_uses(%rdx)
     mov     %rax, S8(%rsp)
+    jmp     3f
+23: mov     (L + 56)(%rsp), %rax
+    cmp     $2, %rax
+    je      25f
+    imul    $NodeGossipState__mem, %rax, %rax
+    add     %rax, %rdx
+    mov     %rdx, S10(%rsp)
+    mov     NodeGossipState_state(%rdx), %rsi
+    test    %rsi, %rsi
+    je      25f
+    mov     $NODE_ACT_STATE_FREE, %edi
+    xor     %edx, %edx
+    call    lantern_node_ids
+25: call    lantern_node_new_id
+    mov     %rax, S8(%rsp)
+    mov     %rax, %rdx
+    mov     S9(%rsp), %rsi
+    mov     $NODE_ACT_STATE_COPY, %edi
+    call    lantern_node_ids
+    cmpq    $2, (L + 56)(%rsp)
+    je      3f
+    mov     S10(%rsp), %rdx
+    mov     S8(%rsp), %rax
+    mov     %rax, NodeGossipState_state(%rdx)
+    .irp off, 0, 8, 16, 24
+    mov     (NodeMessage_parent_root + \off)(%r13), %rax
+    mov     %rax, (NodeGossipState_root + \off)(%rdx)
+    .endr
+    mov     NodeMessage_slot(%r13), %rax
+    mov     %rax, NodeGossipState_slot(%rdx)
+    movq    $1, NodeGossipState_uses(%rdx)
 3:  movq    $0, S9(%rsp)                    # the state of the justified root
     lea     (Store_justified_checkpoint + 8)(%rbp), %rdi
     call    lantern_node_find_block

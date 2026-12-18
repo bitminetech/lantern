@@ -7,3 +7,5 @@ The [step function](../docs/reference/node.md#function-lantern_node_step) coordi
 The [subscription driver](../docs/reference/node.md#function-lantern_node_subscribe) emits events for the [subnet topic masks](../docs/reference/node.md#function-lantern_node_subnet_topics) in each direction.
 
 The [event handler](../docs/reference/node.md#function-lantern_node_event) applies [vote work limits](../docs/reference/node.md#function-lantern_node_votes) to the [block import counts](../docs/reference/node.md#function-lantern_node_vote_counts).
+
+The [message handler](../docs/reference/node.md#function-lantern_node_message_run) applies [proposer cache selection](../docs/reference/node.md#function-lantern_node_gossip_state) before queuing gossip work.

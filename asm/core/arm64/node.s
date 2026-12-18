@@ -1335,71 +1335,32 @@ LOCAL_FUNCTION lantern_node_shed
 9:  LEAVE (16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_shed
 
-/*
- * x0 = the proposer state of a gossip message of the parent root at x0 and the slot x1 (node.md,
- * NodeGossipState): the state of the gossip_states entry of them, with 1 more use; else, in the
- * first entry with no use, a STATE_FREE of its state and a copy of the post-state x2 with the root,
- * the slot and 1 use; else a copy of it for the message alone. x21 the root, x22 the slot, x25 the
- * post-state, x26 an entry, x27 the entries left, x28 the copy (x23 and x24 are the step's scratch
- * and actions).
- */
+/* The first nonzero proposer ID with a matching key, and independently
+ * the first unused record or 2. The handler owns copy and free actions. */
 LOCAL_FUNCTION lantern_node_gossip_state
-    ENTER 0
-    mov     x21, x0
-    mov     x22, x1
-    mov     x25, x2
-    ADDQ    x26, x19, Node_gossip_states    /* the entry of the root and slot */
-    mov     x27, #NODE_GOSSIP_STATES
-1:  ldr     x9, [x26, #NodeGossipState_state]
-    cbz     x9, 2f
-    ldr     x9, [x26, #NodeGossipState_slot]
-    cmp     x9, x22
-    b.ne    2f
-    add     x9, x26, #NodeGossipState_root
-    NE32    x9, x21, 2f
-    ldr     x9, [x26, #NodeGossipState_uses]
-    add     x9, x9, #1
-    str     x9, [x26, #NodeGossipState_uses]
-    ldr     x0, [x26, #NodeGossipState_state]
-    LEAVE 0
-2:  add     x26, x26, #NodeGossipState__mem
-    subs    x27, x27, #1
-    b.ne    1b
-    ADDQ    x26, x19, Node_gossip_states    /* else the first entry with no use */
-    mov     x27, #NODE_GOSSIP_STATES
-3:  ldr     x9, [x26, #NodeGossipState_uses]
-    cbz     x9, 4f
-    add     x26, x26, #NodeGossipState__mem
-    subs    x27, x27, #1
-    b.ne    3b
-    bl      lantern_node_new_id                     /* every entry in use: a copy for the message alone */
-    mov     x28, x0
-    mov     x2, x0
-    mov     x0, #NODE_ACT_STATE_COPY
-    mov     x1, x25
-    bl      lantern_node_ids
-    mov     x0, x28
-    LEAVE 0
-4:  ldr     x1, [x26, #NodeGossipState_state]   /* its old state goes */
-    cbz     x1, 5f
-    mov     x0, #NODE_ACT_STATE_FREE
-    mov     x2, #0
-    bl      lantern_node_ids
-5:  bl      lantern_node_new_id
-    str     x0, [x26, #NodeGossipState_state]
-    mov     x2, x0
-    mov     x0, #NODE_ACT_STATE_COPY
-    mov     x1, x25
-    bl      lantern_node_ids
-    ldp     x9, x10, [x21]
-    stp     x9, x10, [x26, #NodeGossipState_root]
-    ldp     x9, x10, [x21, #16]
-    stp     x9, x10, [x26, #(NodeGossipState_root + 16)]
-    str     x22, [x26, #NodeGossipState_slot]
-    mov     x9, #1
-    str     x9, [x26, #NodeGossipState_uses]
-    ldr     x0, [x26, #NodeGossipState_state]
-    LEAVE 0
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x11, [x0, #8]
+    cmp     x9, #0
+    csel    x11, x11, xzr, eq
+    ldr     x9, [x0, #16]
+    ldr     x10, [x0, #24]
+    cmp     x9, #0
+    csel    x10, x10, xzr, eq
+    cmp     x11, #0
+    csel    x11, x10, x11, eq
+    mov     x10, #2
+    mov     x12, #1
+    ldr     x9, [x0, #40]
+    cmp     x9, #0
+    csel    x10, x12, x10, eq
+    ldr     x9, [x0, #32]
+    cmp     x9, #0
+    csel    x10, xzr, x10, eq
+    str     x11, [x1]
+    str     x10, [x1, #8]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_gossip_state
 
 /* Consume one use from the first matching nonzero proposer state.
@@ -10361,11 +10322,66 @@ LOCAL_FUNCTION lantern_node_message_run
     NODE_FORK (L + (0 + NODE_CURRENT_SLOT_BYTES))
     cmp     x0, x28
     b.ne    3f
-    add     x0, x22, #NodeMessage_parent_root   /* one proposer state for each parent root and slot */
-    ldr     x1, [x22, #NodeMessage_slot]
-    mov     x2, x27
+    /* Reuse the completed fork and slot queries for cache selection. */
+    ADDQ    x28, x19, Node_gossip_states
+    .irp row, 0, 1
+    ldr     x9, [x22, #NodeMessage_slot]
+    ldr     x10, [x28, #(NodeGossipState_slot + 56 * \row)]
+    eor     x9, x9, x10
+    .irp off, 0, 8, 16, 24
+    ldr     x11, [x22, #(NodeMessage_parent_root + \off)]
+    ldr     x10, [x28, #(NodeGossipState_root + 56 * \row + \off)]
+    eor     x11, x11, x10
+    orr     x9, x9, x11
+    .endr
+    str     x9, [sp, #(L + 16 * \row)]
+    ldr     x9, [x28, #(NodeGossipState_state + 56 * \row)]
+    str     x9, [sp, #(L + 8 + 16 * \row)]
+    ldr     x9, [x28, #(NodeGossipState_uses + 56 * \row)]
+    str     x9, [sp, #(L + 32 + 8 * \row)]
+    .endr
+    add     x0, sp, #L
+    add     x1, sp, #(L + 48)
     bl      lantern_node_gossip_state
+    cbnz    x0, 3f
+    ldr     x26, [sp, #(L + 48)]
+    cbz     x26, 23f
+    ldr     x9, [x28, #NodeGossipState_state]
+    cmp     x9, x26
+    b.eq    24f
+    add     x28, x28, #NodeGossipState__mem
+24: ldr     x9, [x28, #NodeGossipState_uses]
+    add     x9, x9, #1
+    str     x9, [x28, #NodeGossipState_uses]
+    b       3f
+23: ldr     x9, [sp, #(L + 56)]
+    cmp     x9, #2
+    b.eq    25f
+    mov     x10, #NodeGossipState__mem
+    madd    x28, x9, x10, x28
+    ldr     x1, [x28, #NodeGossipState_state]
+    cbz     x1, 25f
+    mov     x0, #NODE_ACT_STATE_FREE
+    mov     x2, #0
+    bl      lantern_node_ids
+25: bl      lantern_node_new_id
     mov     x26, x0
+    mov     x2, x0
+    mov     x0, #NODE_ACT_STATE_COPY
+    mov     x1, x27
+    bl      lantern_node_ids
+    ldr     x9, [sp, #(L + 56)]
+    cmp     x9, #2
+    b.eq    3f
+    str     x26, [x28, #NodeGossipState_state]
+    .irp off, 0, 8, 16, 24
+    ldr     x9, [x22, #(NodeMessage_parent_root + \off)]
+    str     x9, [x28, #(NodeGossipState_root + \off)]
+    .endr
+    ldr     x9, [x22, #NodeMessage_slot]
+    str     x9, [x28, #NodeGossipState_slot]
+    mov     x9, #1
+    str     x9, [x28, #NodeGossipState_uses]
 3:  mov     x27, #0                         /* the state of the justified root */
     add     x0, x20, #(Store_justified_checkpoint + 8)
     bl      lantern_node_find_block
