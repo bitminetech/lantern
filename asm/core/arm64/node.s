@@ -9226,73 +9226,21 @@ END_FUNCTION lantern_node_syncnets_want
 .error "node_subnets_want: the subnets fit a u64, the sync subnets the MetaData's syncnets byte"
 .endif
 
-/*
- * A SUBSCRIBE of data_column_sidecar of each subnet of a column of columns that no column of
- * the 16 bytes at x0 (the columns before) had, at fork_digest and at next_digest when it is not 0.
- * x21 the old subnets below 64, x22 from 64, x25 the new ones below 64, x26 from 64, x27 a column.
- */
+/* Select newly required subnets in both halves of the projected custody set. */
 LOCAL_FUNCTION lantern_node_column_raise_topics
-    ENTER 0
-    mov     x21, #0
-    mov     x22, #0
-    mov     x25, #0
-    mov     x26, #0
-    LDQ     x9, x19, Node_config + CONFIG_DATA_COLUMN_SIDECAR_SUBNET_COUNT
-    cbz     x9, 9f
-    mov     x27, #0
-1:  cmp     x27, #128                       /* the subnets of the columns before and now */
-    b.hs    5f
-    udiv    x10, x27, x9
-    msub    x10, x10, x9, x27
-    mov     x11, #1
-    lsl     x11, x11, x10
-    lsr     x12, x27, #3
-    ldrb    w13, [x0, x12]
-    and     x14, x27, #7
-    lsr     x13, x13, x14
-    tbz     x13, #0, 2f
-    cmp     x10, #64
-    b.hs    11f
-    orr     x21, x21, x11
-    b       2f
-11: orr     x22, x22, x11
-2:  add     x12, x19, x12
-    ldrb    w13, [x12, #Node_columns]
-    lsr     x13, x13, x14
-    tbz     x13, #0, 3f
-    cmp     x10, #64
-    b.hs    21f
-    orr     x25, x25, x11
-    b       3f
-21: orr     x26, x26, x11
-3:  add     x27, x27, #1
-    b       1b
-5:  bic     x25, x25, x21                   /* the new ones */
-    bic     x26, x26, x22
-    mov     x27, #0
-6:  cmp     x27, #128
-    b.hs    9f
-    cmp     x27, #64
-    b.hs    61f
-    lsr     x9, x25, x27
-    b       62f
-61: sub     x9, x27, #64
-    lsr     x9, x26, x9
-62: tbz     x9, #0, 7f
-    mov     x0, #GOSSIP_DATA_COLUMN_SIDECAR
-    mov     x1, x27
-    ldr     x2, [x19, #Node_fork_digest]
-    mov     x3, #LIBP2P_EVENT_SUBSCRIBE
-    bl      lantern_node_sub
-    ldr     x2, [x19, #Node_next_digest]
-    cbz     x2, 7f
-    mov     x0, #GOSSIP_DATA_COLUMN_SIDECAR
-    mov     x1, x27
-    mov     x3, #LIBP2P_EVENT_SUBSCRIBE
-    bl      lantern_node_sub
-7:  add     x27, x27, #1
-    b       6b
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    ldr     x11, [x0, #16]
+    ldr     x12, [x0, #24]
+    eor     x10, x9, x10
+    and     x9, x9, x10
+    eor     x12, x11, x12
+    and     x10, x11, x12
+    str     x9, [x1]
+    str     x10, [x1, #8]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_column_raise_topics
 
 /* Count rows with a matching root and valid status. Query is a root,
@@ -9941,7 +9889,74 @@ LOCAL_FUNCTION lantern_node_subscribe
     add     x3, x19, #Node_columns
     bl      lantern_node_custody_columns
     add     x0, sp, #(L + 16)
+    /* Project custody to subnet bits before taking the difference. The
+     * fork and slot scratch now holds the mask query and result. */
+    stp     x21, x22, [sp, #L]
+    mov     x21, #0
+    mov     x22, #0
+    mov     x25, #0
+    mov     x26, #0
+    LDQ     x9, x19, Node_config + CONFIG_DATA_COLUMN_SIDECAR_SUBNET_COUNT
+    cbz     x9, 829f
+    mov     x27, #0
+821:  cmp     x27, #128                       /* the subnets of the columns before and now */
+    b.hs    825f
+    udiv    x10, x27, x9
+    msub    x10, x10, x9, x27
+    mov     x11, #1
+    lsl     x11, x11, x10
+    lsr     x12, x27, #3
+    ldrb    w13, [x0, x12]
+    and     x14, x27, #7
+    lsr     x13, x13, x14
+    tbz     x13, #0, 822f
+    cmp     x10, #64
+    b.hs    8211f
+    orr     x21, x21, x11
+    b       822f
+8211: orr     x22, x22, x11
+822:  add     x12, x19, x12
+    ldrb    w13, [x12, #Node_columns]
+    lsr     x13, x13, x14
+    tbz     x13, #0, 823f
+    cmp     x10, #64
+    b.hs    8221f
+    orr     x25, x25, x11
+    b       823f
+8221: orr     x26, x26, x11
+823:  add     x27, x27, #1
+    b       821b
+825:  stp     x25, x21, [sp, #(L + 32)]
+    stp     x26, x22, [sp, #(L + 48)]
+    add     x0, sp, #(L + 32)
+    add     x1, sp, #(L + 64)
     bl      lantern_node_column_raise_topics
+    cbnz    x0, 829f
+    ldp     x25, x26, [sp, #(L + 64)]
+    mov     x27, #0
+826:  cmp     x27, #128
+    b.hs    829f
+    cmp     x27, #64
+    b.hs    8261f
+    lsr     x9, x25, x27
+    b       8262f
+8261: sub     x9, x27, #64
+    lsr     x9, x26, x9
+8262: tbz     x9, #0, 827f
+    mov     x0, #GOSSIP_DATA_COLUMN_SIDECAR
+    mov     x1, x27
+    ldr     x2, [x19, #Node_fork_digest]
+    mov     x3, #LIBP2P_EVENT_SUBSCRIBE
+    bl      lantern_node_sub
+    ldr     x2, [x19, #Node_next_digest]
+    cbz     x2, 827f
+    mov     x0, #GOSSIP_DATA_COLUMN_SIDECAR
+    mov     x1, x27
+    mov     x3, #LIBP2P_EVENT_SUBSCRIBE
+    bl      lantern_node_sub
+827:  add     x27, x27, #1
+    b       826b
+829:  ldp     x21, x22, [sp, #L]
     ldr     x9, [x19, #Node_metadata_seq]
     add     x9, x9, #1
     str     x9, [x19, #Node_metadata_seq]

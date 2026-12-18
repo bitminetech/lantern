@@ -9573,80 +9573,24 @@ LOCAL_FUNCTION lantern_node_syncnets_want
     .option pop
 END_FUNCTION lantern_node_syncnets_want
 
-/*
- * A SUBSCRIBE of data_column_sidecar of each subnet of a column of columns that no column of the
- * 16 bytes at a0 (the columns before) had, at fork_digest and at next_digest when it is not 0. s3
- * the old subnets below 64, s4 from 64, s5 the new ones below 64, s6 from 64, s7 a column, s8 the
- * old columns, s9 the subnet count.
- */
+/* Select newly required subnets in both halves of the projected custody set. */
 LOCAL_FUNCTION lantern_node_column_raise_topics
-    ENTER 0
-    mv      s8, a0
-    li      s3, 0
-    li      s4, 0
-    li      s5, 0
-    li      s6, 0
-    LDQ     s9, s1, Node_config + CONFIG_DATA_COLUMN_SIDECAR_SUBNET_COUNT
-    beqz    s9, 9f
-    li      s7, 0
-1:  li      t0, 128                         # the subnets of the columns before and now
-    bgeu    s7, t0, 5f
-    remu    t1, s7, s9
-    li      t2, 1
-    sll     t2, t2, t1                      # its bit; shifts use the low 6 bits
-    srli    t3, s7, 3
-    add     t4, s8, t3
-    lbu     t4, 0(t4)
-    andi    t5, s7, 7
-    srl     t4, t4, t5
-    andi    t4, t4, 1
-    beqz    t4, 2f
-    li      t6, 64
-    bgeu    t1, t6, 11f
-    or      s3, s3, t2
-    j       2f
-11: or      s4, s4, t2
-2:  add     t4, s1, t3
-    lbu     t4, Node_columns(t4)
-    srl     t4, t4, t5
-    andi    t4, t4, 1
-    beqz    t4, 3f
-    li      t6, 64
-    bgeu    t1, t6, 21f
-    or      s5, s5, t2
-    j       3f
-21: or      s6, s6, t2
-3:  addi    s7, s7, 1
-    j       1b
-5:  not     t0, s3                          # the new ones
-    and     s5, s5, t0
-    not     t0, s4
-    and     s6, s6, t0
-    li      s7, 0
-6:  li      t0, 128
-    bgeu    s7, t0, 9f
-    li      t0, 64
-    bgeu    s7, t0, 61f
-    srl     t1, s5, s7
-    j       62f
-61: addi    t1, s7, -64
-    srl     t1, s6, t1
-62: andi    t1, t1, 1
-    beqz    t1, 7f
-    li      a0, GOSSIP_DATA_COLUMN_SIDECAR
-    mv      a1, s7
-    ld      a2, Node_fork_digest(s1)
-    li      a3, LIBP2P_EVENT_SUBSCRIBE
-    call    lantern_node_sub
-    ld      a2, Node_next_digest(s1)
-    beqz    a2, 7f
-    li      a0, GOSSIP_DATA_COLUMN_SIDECAR
-    mv      a1, s7
-    li      a3, LIBP2P_EVENT_SUBSCRIBE
-    call    lantern_node_sub
-7:  addi    s7, s7, 1
-    j       6b
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    ld      t2, 16(a0)
+    ld      t3, 24(a0)
+    xor     t1, t0, t1
+    and     t0, t0, t1
+    xor     t3, t2, t3
+    and     t1, t2, t3
+    sd      t0, 0(a1)
+    sd      t1, 8(a1)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_node_column_raise_topics
 
 /* Count rows with a matching root and valid status. Query is a root,
@@ -10318,7 +10262,82 @@ LOCAL_FUNCTION lantern_node_subscribe
     addi    a3, s1, Node_columns
     call    lantern_node_custody_columns
     addi    a0, sp, L + 16
+    /* Project custody to subnet bits before taking the difference. The
+     * fork and slot scratch now holds the mask query and result. */
+    sd      s3, L(sp)
+    sd      s4, (L + 8)(sp)
+    li      s3, 0
+    li      s4, 0
+    li      s10, 0
+    li      s8, 0
+    LDQ     s9, s1, Node_config + CONFIG_DATA_COLUMN_SIDECAR_SUBNET_COUNT
+    beqz    s9, 829f
+    li      s7, 0
+821:  li      t0, 128                         # the subnets of the columns before and now
+    bgeu    s7, t0, 825f
+    remu    t1, s7, s9
+    li      t2, 1
+    sll     t2, t2, t1                      # its bit; shifts use the low 6 bits
+    srli    t3, s7, 3
+    add     t4, a0, t3
+    lbu     t4, 0(t4)
+    andi    t5, s7, 7
+    srl     t4, t4, t5
+    andi    t4, t4, 1
+    beqz    t4, 822f
+    li      t6, 64
+    bgeu    t1, t6, 8211f
+    or      s3, s3, t2
+    j       822f
+8211: or      s4, s4, t2
+822:  add     t4, s1, t3
+    lbu     t4, Node_columns(t4)
+    srl     t4, t4, t5
+    andi    t4, t4, 1
+    beqz    t4, 823f
+    li      t6, 64
+    bgeu    t1, t6, 8221f
+    or      s10, s10, t2
+    j       823f
+8221: or      s8, s8, t2
+823:  addi    s7, s7, 1
+    j       821b
+825:  sd      s10, (L + 32)(sp)
+    sd      s3, (L + 40)(sp)
+    sd      s8, (L + 48)(sp)
+    sd      s4, (L + 56)(sp)
+    addi    a0, sp, L + 32
+    addi    a1, sp, L + 64
     call    lantern_node_column_raise_topics
+    bnez    a0, 829f
+    ld      s10, (L + 64)(sp)
+    ld      s8, (L + 72)(sp)
+    li      s7, 0
+826:  li      t0, 128
+    bgeu    s7, t0, 829f
+    li      t0, 64
+    bgeu    s7, t0, 8261f
+    srl     t1, s10, s7
+    j       8262f
+8261: addi    t1, s7, -64
+    srl     t1, s8, t1
+8262: andi    t1, t1, 1
+    beqz    t1, 827f
+    li      a0, GOSSIP_DATA_COLUMN_SIDECAR
+    mv      a1, s7
+    ld      a2, Node_fork_digest(s1)
+    li      a3, LIBP2P_EVENT_SUBSCRIBE
+    call    lantern_node_sub
+    ld      a2, Node_next_digest(s1)
+    beqz    a2, 827f
+    li      a0, GOSSIP_DATA_COLUMN_SIDECAR
+    mv      a1, s7
+    li      a3, LIBP2P_EVENT_SUBSCRIBE
+    call    lantern_node_sub
+827:  addi    s7, s7, 1
+    j       826b
+829:  ld      s3, L(sp)
+    ld      s4, (L + 8)(sp)
     ld      t0, Node_metadata_seq(s1)
     addi    t0, t0, 1
     sd      t0, Node_metadata_seq(s1)

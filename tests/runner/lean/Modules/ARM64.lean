@@ -200,6 +200,7 @@ import LanternModels.ARM64.lantern_node_blobs_heldImage
 import LanternModels.ARM64.lantern_node_buildersImage
 import LanternModels.ARM64.lantern_node_childrenImage
 import LanternModels.ARM64.lantern_node_column_countImage
+import LanternModels.ARM64.lantern_node_column_raise_topicsImage
 import LanternModels.ARM64.lantern_node_columns_heldImage
 import LanternModels.ARM64.lantern_node_custodyImage
 import LanternModels.ARM64.lantern_node_custody_dueImage
@@ -1186,6 +1187,7 @@ import LanternProofs.ARM64.lantern_node_builders.Placement
 import LanternProofs.ARM64.lantern_node_builders.Replay
 import LanternProofs.ARM64.lantern_node_children.Equal
 import LanternProofs.ARM64.lantern_node_column_count.Equal
+import LanternProofs.ARM64.lantern_node_column_raise_topics.Equal
 import LanternProofs.ARM64.lantern_node_columns_held.Equal
 import LanternProofs.ARM64.lantern_node_custody.Equal
 import LanternProofs.ARM64.lantern_node_custody_due.Equal

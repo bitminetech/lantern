@@ -98,7 +98,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_early`](#function-lantern_node_early): finds the first waiting block whose slot has begun.
 - [`lantern_node_el_hash`](#function-lantern_node_el_hash): the execution block hash of a store node for engine_forkchoiceUpdated.
 - [`lantern_node_column_count`](#function-lantern_node_column_count): the columns the node samples.
-- [`lantern_node_column_raise_topics`](#function-lantern_node_column_raise_topics): subscribes to the column topics of newly custodied columns.
+- [`lantern_node_column_raise_topics`](#function-lantern_node_column_raise_topics): selects new column topics after projecting custody to subnets.
 - [`lantern_node_columns_held`](#function-lantern_node_columns_held): whether the node holds every column it samples of a root.
 - [`lantern_node_cross`](#function-lantern_node_cross): brings a state copy across the fork boundaries up to a slot's fork.
 - [`lantern_node_custody_columns`](#function-lantern_node_custody_columns): the columns of a node's custody groups, as bits.
@@ -5477,40 +5477,53 @@ lantern_node_column_count(columns, out) -> status
 
 ## Function `lantern_node_column_raise_topics`
 
-Subscribes to the column topics of newly custodied columns.
+Select new column topics after projecting custody to subnets.
 
 ### Signature
 
 ```
-lantern_node_column_raise_topics(before)
+lantern_node_column_raise_topics(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `before` | input | 16 bytes: the columns before, as bits |
+| `view` | input | Four little-endian u64 subnet masks in order of new low, old low, new high, old high |
+| `out` | output | Two little-endian u64 masks for newly required subnets, low then high |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) on every call.
+
+### Caller must
+
+- Provide a public readable 32-byte view and a disjoint exclusively writable 16-byte result, both aligned to eight bytes.
+- Map columns to subnets before taking the difference. Bit j in the low half represents subnet j and bit j in the high half represents subnet j + 64.
 
 ### Function does
 
-- Queues a SUBSCRIBE of data_column_sidecar of each subnet of a column of the node's `columns` that no column of `before` had, at the node's `fork_digest`, and at its `next_digest` when it is not 0.
+- Select each subnet present in the new set and absent from the old one. Write both halves, including empty halves.
 
 ### Function never
 
-- Makes an OS call.
+- Reads prior output, modifies the input, retains addresses, calls another function or emits events.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Executes 12 instructions on each ISA. Uses 8 bytes of stack on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_node_column_raise_topics`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `before`.
+- L0, local to the core object. The section 6 argument order is `view`, `out`.
+
+### Reference
+
+- [ETHLIB subnet projection and word decoding](../../lean/Reference/LanternReference/NodeColumnRaiseTopics.lean). The theorem `newTopics` proves the set difference for all 128 subnets against `EthLib.Consensus.computeSubnetForDataColumnSidecar` for nonzero subnet counts.
+
+### Proofs
+
+- The `equal` statements cover both halves of the difference on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_column_raise_topics/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_column_raise_topics/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_column_raise_topics/Statement.lean). The [linked checks](../../tests/runner/check_node_column_raise_topics_linked.py) bind the caller's mask projection and both digest transfers.
 
 ## Function `lantern_node_columns_held`
 
@@ -12814,6 +12827,8 @@ lantern_node_subscribe()
 ```
 
 ### Function does
+
+- On a custody increase save the old columns before recomputing custody. With a nonzero subnet count, project both column sets by column index modulo that count and pass the masks to [lantern_node_column_raise_topics](#function-lantern_node_column_raise_topics). Check status and visit the selected subnets in increasing order. Queue each data column subscription at the current digest and again at the next digest if nonzero. With zero subnets skip the subscription loop. Update the metadata sequence and ENR entries after the loop.
 
 - On a change of attestation or sync committee subnets, call [lantern_node_subnet_topics](#function-lantern_node_subnet_topics) for departures and then arrivals. Emit each set in ascending subnet order, current digest before next digest, using [lantern_node_sub](#function-lantern_node_sub).
 

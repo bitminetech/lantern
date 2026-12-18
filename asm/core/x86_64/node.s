@@ -9406,77 +9406,21 @@ LOCAL_FUNCTION lantern_node_syncnets_want
     ret
 END_FUNCTION lantern_node_syncnets_want
 
-/*
- * A SUBSCRIBE of data_column_sidecar of each subnet of a column of columns that no column of the
- * 16 bytes at rdi (the columns before) had, at fork_digest and at next_digest when it is not 0. r12
- * the old subnets below 64, r13 from 64, r14 the new ones below 64, r15 from 64, S7 a column, S8
- * the old columns.
- */
+/* Select newly required subnets in both halves of the projected custody set. */
 LOCAL_FUNCTION lantern_node_column_raise_topics
-    ENTER 0
-    mov     %rdi, S8(%rsp)
-    xor     %r12d, %r12d
-    xor     %r13d, %r13d
-    xor     %r14d, %r14d
-    xor     %r15d, %r15d
-    mov     (Node_config + CONFIG_DATA_COLUMN_SIDECAR_SUBNET_COUNT)(%rbx), %r8
-    test    %r8, %r8
-    jz      9f
-    xor     %r9d, %r9d                      # the column
-1:  cmp     $128, %r9
-    jae     5f
-    mov     %r9, %rax
-    xor     %edx, %edx
-    div     %r8                             # rdx: its subnet
-    mov     S8(%rsp), %rsi
-    bt      %r9, (%rsi)
-    jnc     2f
-    cmp     $64, %rdx
-    jae     11f
-    bts     %rdx, %r12
-    jmp     2f
-11: lea     -64(%rdx), %rcx
-    bts     %rcx, %r13
-2:  bt      %r9, Node_columns(%rbx)
-    jnc     3f
-    cmp     $64, %rdx
-    jae     21f
-    bts     %rdx, %r14
-    jmp     3f
-21: lea     -64(%rdx), %rcx
-    bts     %rcx, %r15
-3:  inc     %r9
-    jmp     1b
-5:  not     %r12                            # the new ones
-    and     %r12, %r14
-    not     %r13
-    and     %r13, %r15
-    movq    $0, S7(%rsp)
-6:  mov     S7(%rsp), %rax
-    cmp     $128, %rax
-    jae     9f
-    cmp     $64, %rax
-    jae     61f
-    bt      %rax, %r14
-    jmp     62f
-61: lea     -64(%rax), %rcx
-    bt      %rcx, %r15
-62: jnc     7f
-    mov     $GOSSIP_DATA_COLUMN_SIDECAR, %edi
-    mov     S7(%rsp), %rsi
-    mov     Node_fork_digest(%rbx), %rdx
-    mov     $LIBP2P_EVENT_SUBSCRIBE, %ecx
-    call    lantern_node_sub
-    mov     Node_next_digest(%rbx), %rdx
-    test    %rdx, %rdx
-    jz      7f
-    mov     $GOSSIP_DATA_COLUMN_SIDECAR, %edi
-    mov     S7(%rsp), %rsi
-    mov     $LIBP2P_EVENT_SUBSCRIBE, %ecx
-    call    lantern_node_sub
-7:  incq    S7(%rsp)
-    jmp     6b
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    mov     16(%rdi), %r9
+    mov     24(%rdi), %r8
+    xor     %rax, %rcx
+    and     %rcx, %rax
+    xor     %r9, %r8
+    and     %r8, %r9
+    mov     %rax, (%rsi)
+    mov     %r9, 8(%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_column_raise_topics
 
 /* Count rows with a matching root and valid status. Query is a root,
@@ -10137,7 +10081,83 @@ LOCAL_FUNCTION lantern_node_subscribe
     lea     Node_columns(%rbx), %rcx
     call    lantern_node_custody_columns
     lea     (L + 16)(%rsp), %rdi
+    /* Project custody to subnet bits before taking the difference. The
+     * fork and slot scratch now holds the mask query and result. */
+    mov     %r12, L(%rsp)
+    mov     %r13, (L + 8)(%rsp)
+    mov     %rdi, S8(%rsp)
+    xor     %r12d, %r12d
+    xor     %r13d, %r13d
+    movq    $0, S9(%rsp)
+    movq    $0, S10(%rsp)
+    mov     (Node_config + CONFIG_DATA_COLUMN_SIDECAR_SUBNET_COUNT)(%rbx), %r8
+    test    %r8, %r8
+    jz      829f
+    xor     %r9d, %r9d                      # the column
+821:  cmp     $128, %r9
+    jae     825f
+    mov     %r9, %rax
+    xor     %edx, %edx
+    div     %r8                             # rdx: its subnet
+    mov     S8(%rsp), %rsi
+    bt      %r9, (%rsi)
+    jnc     822f
+    cmp     $64, %rdx
+    jae     8211f
+    bts     %rdx, %r12
+    jmp     822f
+8211: lea     -64(%rdx), %rcx
+    bts     %rcx, %r13
+822:  bt      %r9, Node_columns(%rbx)
+    jnc     823f
+    cmp     $64, %rdx
+    jae     8221f
+    btsq    %rdx, S9(%rsp)
+    jmp     823f
+8221: lea     -64(%rdx), %rcx
+    btsq    %rcx, S10(%rsp)
+823:  inc     %r9
+    jmp     821b
+825:  mov     S9(%rsp), %rax
+    mov     %rax, (L + 32)(%rsp)
+    mov     %r12, (L + 40)(%rsp)
+    mov     S10(%rsp), %rax
+    mov     %rax, (L + 48)(%rsp)
+    mov     %r13, (L + 56)(%rsp)
+    lea     (L + 32)(%rsp), %rdi
+    lea     (L + 64)(%rsp), %rsi
     call    lantern_node_column_raise_topics
+    test    %rax, %rax
+    jnz     829f
+    mov     (L + 64)(%rsp), %r12
+    mov     (L + 72)(%rsp), %r13
+    movq    $0, S7(%rsp)
+826:  mov     S7(%rsp), %rax
+    cmp     $128, %rax
+    jae     829f
+    cmp     $64, %rax
+    jae     8261f
+    bt      %rax, %r12
+    jmp     8262f
+8261: lea     -64(%rax), %rcx
+    bt      %rcx, %r13
+8262: jnc     827f
+    mov     $GOSSIP_DATA_COLUMN_SIDECAR, %edi
+    mov     S7(%rsp), %rsi
+    mov     Node_fork_digest(%rbx), %rdx
+    mov     $LIBP2P_EVENT_SUBSCRIBE, %ecx
+    call    lantern_node_sub
+    mov     Node_next_digest(%rbx), %rdx
+    test    %rdx, %rdx
+    jz      827f
+    mov     $GOSSIP_DATA_COLUMN_SIDECAR, %edi
+    mov     S7(%rsp), %rsi
+    mov     $LIBP2P_EVENT_SUBSCRIBE, %ecx
+    call    lantern_node_sub
+827:  incq    S7(%rsp)
+    jmp     826b
+829:  mov     L(%rsp), %r12
+    mov     (L + 8)(%rsp), %r13
     incq    Node_metadata_seq(%rbx)
     mov     %r12, L(%rsp)
     lea     L(%rsp), %rdi

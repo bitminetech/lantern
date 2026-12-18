@@ -218,6 +218,7 @@ import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness
 import LanternReference.NodeChildren
 import LanternReference.NodeColumnCount
+import LanternReference.NodeColumnRaiseTopics
 import LanternReference.NodeColumnsHeld
 import LanternReference.NodeCustody
 import LanternReference.NodeCustodyDue
