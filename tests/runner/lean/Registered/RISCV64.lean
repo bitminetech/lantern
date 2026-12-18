@@ -636,6 +636,8 @@ import Registered.RISCV64.lantern_compute_domain.Statement
 import Registered.RISCV64.lantern_compute_domain.Axioms
 import Registered.RISCV64.lantern_get_domain.Statement
 import Registered.RISCV64.lantern_get_domain.Axioms
+import Registered.RISCV64.lantern_compute_shuffled_permutation.Statement
+import Registered.RISCV64.lantern_compute_shuffled_permutation.Axioms
 import Registered.RISCV64.lantern_compute_shuffled_index.Statement
 import Registered.RISCV64.lantern_compute_shuffled_index.Axioms
 import Registered.RISCV64.lantern_merkle_root.Statement

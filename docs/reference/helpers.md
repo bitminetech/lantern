@@ -1905,7 +1905,7 @@ The [reference](../../lean/Reference/LanternReference/GetBaseReward.lean) uses E
 
 ## Function `lantern_compute_shuffled_permutation`
 
-The spec's shuffle: SHUFFLE_ROUND_COUNT rounds of swap or not over 0 to index_count - 1.
+Compute the shuffled index for every element using ETHLIB's `computeShuffledPermutation`.
 
 ### Signature
 
@@ -1917,37 +1917,38 @@ lantern_compute_shuffled_permutation(index_count, seed, scratch, out) -> status
 
 | Name | Role | Type |
 |---|---|---|
-| `index_count` | input | u64 |
-| `seed` | input | Bytes32 |
-| `scratch` | scratch | `Scratch` |
-| `out` | output | `IndexList` |
+| `index_count` | input | pointer to a little-endian u64 |
+| `seed` | input | 32 bytes |
+| `scratch` | scratch | `Scratch` with a capacity header |
+| `out` | output | `IndexList` with a capacity header |
 
-### Returns
+### Caller must
 
-- `LANTERN_OK`: `out` holds the permutation.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` has fewer than 8 + 32 * ceil(index_count / 256) bytes, or `out` has room for fewer than index_count entries.
-- `LANTERN_INVALID_SHUFFLED_INDEX`: index_count is 0, where the spec divides by 0.
+- Pass four eight-byte-aligned pointers. Read-only inputs may overlap.
+- Give each writable buffer at least eight bytes. Its first little-endian u64 holds the full capacity in bytes, including the header.
+- Keep the entire scratch and output buffers separate from each other and from both inputs.
 
 ### Function does
 
-- Hashes the round's bucket sources once per round, in scratch; the spec hashes each the first time it reads it, which gives the same bytes.
-- Hashes with `crypto_sha256` of asm-crypto.
+- Return `LANTERN_INVALID_SHUFFLED_INDEX` (5) if the count exceeds 2^40.
+- Otherwise return `LANTERN_BUFFER_TOO_SMALL` (1) if scratch has fewer than `8 + 32 * ceil(index_count / 256)` bytes or output has fewer than `24 + 8 * index_count` bytes. Both errors leave both buffers unchanged.
+- On success, preserve both capacities. Write the byte offset 24 and count at output offsets 8 and 16, followed by the little-endian u64 indices. A zero count yields an empty list and skips hashing.
+- For a nonempty list, run 90 rounds for mainnet or 10 for minimal. Compute each pivot and each 256-position bucket digest once per round with `lantern_sha256_short`. Store the bucket digests after the scratch header. Return `LANTERN_OK` (0).
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Modifies the inputs, makes an OS call or retains pointers after returning.
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Each ISA uses 176 stack bytes, including the x86-64 return address. Including callees, the bounds are 832 bytes on x86-64, 736 on ARM64 and 800 on RISC-V.
+- The count, seed and capacities are public. Initial buffer contents beyond the headers do not affect the trace.
 
 ### ABI
 
-- Role: L1.
-- Symbol: `lantern_<fork>_compute_shuffled_permutation` in the object of every fork, with `_` before it on macOS; `lantern_compute_shuffled_permutation` inside the object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
-- Argument order: `index_count`, `seed`, `scratch`, `out`.
+- Role L1 uses the core calling convention in section 6 of ARCHITECTURE.md.
+- The symbol is `lantern_<fork>_compute_shuffled_permutation` in each fork object with a leading underscore on macOS. The internal name is `lantern_compute_shuffled_permutation`.
+- Pass `index_count`, `seed`, `scratch` and `out` in that order.
 
 ## Function `lantern_compute_shuffled_index`
 

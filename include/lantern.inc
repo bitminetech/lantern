@@ -16,6 +16,12 @@
  * docs/reference/state.md#function-lantern_zero
  */
 
+/* lantern_compute_shuffled_permutation(index_count, seed, scratch, out)
+ * docs/reference/helpers.md#function-lantern_compute_shuffled_permutation
+ * Four pointers. Both writable buffers start with their byte capacity.
+ * Zero elements yield an empty IndexList. Errors preserve both buffers.
+ */
+
 /* lantern_compute_shuffled_index(index, index_count, seed, scratch, out)
  * docs/reference/helpers.md#function-lantern_compute_shuffled_index
  * Five pointers. Scratch needs only its capacity header. Errors preserve out.

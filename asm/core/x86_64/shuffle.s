@@ -95,7 +95,7 @@ SPEC_END compute_shuffled_index
 
 /*
  * rbx index count, rbp seed, r12 bucket hashes, r13 entries, r14 round, r15 pivot,
- * S7 buckets, S8 bucket. Locals: L the message (seed, round, bucket), L+40 the digest.
+ * S7 buckets, S8 bucket. Locals: L the message (seed, round, bucket), L+40 the pivot digest, L+72 the hash length.
  */
 SPEC_FUNCTION compute_shuffled_permutation
     ENTER 80
@@ -103,8 +103,10 @@ SPEC_FUNCTION compute_shuffled_permutation
     mov     %rsi, %rbp
     mov     %rdx, %r12
     mov     %rcx, %r13
-    test    %rbx, %rbx                      # the spec divides by index_count
-    jz      8f
+    mov     $1, %eax
+    shl     $40, %rax                       # bucket numbers fit in four bytes
+    cmp     %rax, %rbx
+    ja      8f
     lea     255(%rbx), %rax
     shr     $8, %rax
     mov     %rax, S7(%rsp)                  # buckets
@@ -117,6 +119,8 @@ SPEC_FUNCTION compute_shuffled_permutation
     jb      9f
     movq    $LIST_FIXED, LIST_OFFSET(%r13)
     mov     %rbx, LIST_COUNT(%r13)
+    test    %rbx, %rbx
+    jz      7f                              # the empty permutation
     add     $LIST_FIXED, %r13
     xor     %eax, %eax                      # indices = [0, 1, ..., index_count - 1]
 1:  mov     %rax, (%r13,%rax,8)
@@ -124,14 +128,21 @@ SPEC_FUNCTION compute_shuffled_permutation
     cmp     %rbx, %rax
     jb      1b
     add     $8, %r12
-    lea     L(%rsp), %rax                   # the message starts with the seed
-    COPY32  %rax, %rbp
+    mov     0(%rbp), %rax
+    mov     %rax, (L + 0)(%rsp)
+    mov     8(%rbp), %rax
+    mov     %rax, (L + 8)(%rsp)
+    mov     16(%rbp), %rax
+    mov     %rax, (L + 16)(%rsp)
+    mov     24(%rbp), %rax
+    mov     %rax, (L + 24)(%rsp)
     xor     %r14d, %r14d
 2:  cmp     $SHUFFLE_ROUND_COUNT, %r14
     jae     7f
-    mov     %r14b, (L + 32)(%rsp)           # round_bytes
+    mov     %r14, (L + 32)(%rsp)           # round_bytes
     lea     L(%rsp), %rdi                   # pivot = bytes_to_uint64(sha256(seed + round_bytes)[0:8]) % index_count
-    ADDRESS %rsi, .Lsha256_length_33
+    movq    $33, (L + 72)(%rsp)
+    lea     (L + 72)(%rsp), %rsi
     lea     (L + 40)(%rsp), %rdx
     call    lantern_sha256_short
     mov     (L + 40)(%rsp), %rax
@@ -142,9 +153,13 @@ SPEC_FUNCTION compute_shuffled_permutation
 3:  mov     S8(%rsp), %rax
     cmp     S7(%rsp), %rax
     jae     4f
-    mov     %eax, (L + 33)(%rsp)            # uint_to_bytes(Uint32(position_bucket))
+    mov     %rax, %rcx
+    shl     $8, %rcx
+    or      %r14, %rcx
+    mov     %rcx, (L + 32)(%rsp)
     lea     L(%rsp), %rdi
-    ADDRESS %rsi, .Lsha256_length_37
+    movq    $37, (L + 72)(%rsp)
+    lea     (L + 72)(%rsp), %rsi
     shl     $5, %rax
     lea     (%r12,%rax), %rdx
     call    lantern_sha256_short

@@ -203,13 +203,13 @@ def test_needed_external_callees():
 
 
 def test_sha_length_relocations(build_dir):
-    # The permutation still loads both constants from the shared table.
-    fn = "lantern_compute_shuffled_permutation"
+    # The proposer calculation loads all three constants from the shared table.
+    fn = "lantern_compute_proposer_index"
     for isa in ("x86_64", "arm64"):
         _, variants = extract.extract_function(build_dir, isa, fn)
         pinned = [r for _, _, _, obj in variants for r in obj.relocations
                   if r[1].startswith(".Lsha256_length_")]
-        assert {r[1] for r in pinned} == {".Lsha256_length_33", ".Lsha256_length_37"}, pinned
+        assert {r[1] for r in pinned} == {".Lsha256_length_33", ".Lsha256_length_37", ".Lsha256_length_40"}, pinned
         for os_name in ac.OSES[isa]:
             obj_path = ac.object_path(build_dir, os_name, isa, "mainnet", "fork", "phase0")
             data = obj_path.read_bytes()

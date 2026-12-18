@@ -92,15 +92,19 @@ SPEC_END compute_shuffled_index
 
 /*
  * s1 index count, s2 seed, s3 scratch, s4 out, s5 entries, s6 round, s7 pivot,
- * s8 buckets, s9 bucket hashes, s10 bucket. Locals: L the message (seed, round, bucket), L+40 the digest.
+ * s8 buckets, s9 bucket hashes, s10 bucket. Locals: L the message (seed, round, bucket), L+40 the pivot digest, L+72 the hash length.
  */
 SPEC_FUNCTION compute_shuffled_permutation
+    .option push
+    .option norvc
     ENTER 80
     ld      s1, 0(a0)
     mv      s2, a1
     mv      s3, a2
     mv      s4, a3
-    beqz    s1, 8f                          # the spec divides by index_count
+    li      t0, 1
+    slli    t0, t0, 40                      # bucket numbers fit in four bytes
+    bltu    t0, s1, 8f
     addi    s8, s1, 255
     srli    s8, s8, 8                       # buckets
     slli    t0, s8, 5
@@ -114,6 +118,7 @@ SPEC_FUNCTION compute_shuffled_permutation
     li      t0, LIST_FIXED
     sd      t0, LIST_OFFSET(s4)
     sd      s1, LIST_COUNT(s4)
+    beqz    s1, 7f                          # the empty permutation
     addi    s5, s4, LIST_FIXED
     li      t0, 0                           # indices = [0, 1, ..., index_count - 1]
     mv      t1, s5
@@ -127,24 +132,24 @@ SPEC_FUNCTION compute_shuffled_permutation
     li      s6, 0
 2:  li      t0, SHUFFLE_ROUND_COUNT
     bgeu    s6, t0, 7f
-    sb      s6, (L + 32)(sp)                # round_bytes
+    sd      s6, (L + 32)(sp)                # round_bytes
     addi    a0, sp, L                       # pivot = bytes_to_uint64(sha256(seed + round_bytes)[0:8]) % index_count
-    ADDRESS a1, .Lsha256_length_33
+    li      t0, 33
+    sd      t0, (L + 72)(sp)
+    addi    a1, sp, (L + 72)
     addi    a2, sp, (L + 40)
     call    lantern_sha256_short
     ld      t0, (L + 40)(sp)
     remu    s7, t0, s1
     li      s10, 0                          # the source of each bucket of positions
 3:  bgeu    s10, s8, 4f
-    sb      s10, (L + 33)(sp)               # uint_to_bytes(Uint32(position_bucket))
-    srli    t0, s10, 8
-    sb      t0, (L + 34)(sp)
-    srli    t0, s10, 16
-    sb      t0, (L + 35)(sp)
-    srli    t0, s10, 24
-    sb      t0, (L + 36)(sp)
+    slli    t0, s10, 8
+    or      t0, t0, s6
+    sd      t0, (L + 32)(sp)
     addi    a0, sp, L
-    ADDRESS a1, .Lsha256_length_37
+    li      t0, 37
+    sd      t0, (L + 72)(sp)
+    addi    a1, sp, (L + 72)
     slli    a2, s10, 5
     add     a2, s9, a2
     call    lantern_sha256_short
@@ -180,6 +185,7 @@ SPEC_FUNCTION compute_shuffled_permutation
     LEAVE 80
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
     LEAVE 80
+    .option pop
 SPEC_END compute_shuffled_permutation
 
 /*

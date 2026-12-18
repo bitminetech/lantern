@@ -88,7 +88,7 @@ SPEC_END compute_shuffled_index
 
 /*
  * x19 index count, x20 seed, x21 scratch, x22 out, x23 entries, x24 round, x25 pivot,
- * x26 buckets, x27 bucket hashes. Locals: L the message (seed, round, bucket), L+40 the digest.
+ * x26 buckets, x27 bucket hashes. Locals: L the message (seed, round, bucket), L+40 the pivot digest, L+72 the hash length.
  */
 SPEC_FUNCTION compute_shuffled_permutation
     ENTER 80
@@ -96,7 +96,9 @@ SPEC_FUNCTION compute_shuffled_permutation
     mov     x20, x1
     mov     x21, x2
     mov     x22, x3
-    cbz     x19, 8f                         /* the spec divides by index_count */
+    mov     x9, #(1 << 40)                  /* bucket numbers fit in four bytes */
+    cmp     x19, x9
+    b.hi    8f
     add     x26, x19, #255
     lsr     x26, x26, #8                    /* buckets */
     lsl     x9, x26, #5
@@ -112,6 +114,7 @@ SPEC_FUNCTION compute_shuffled_permutation
     mov     x9, #LIST_FIXED
     str     x9, [x22, #LIST_OFFSET]
     str     x19, [x22, #LIST_COUNT]
+    cbz     x19, 7f                         /* the empty permutation */
     add     x23, x22, #LIST_FIXED
     mov     x9, #0                          /* indices = [0, 1, ..., index_count - 1] */
 1:  str     x9, [x23, x9, lsl #3]
@@ -124,9 +127,11 @@ SPEC_FUNCTION compute_shuffled_permutation
     mov     x24, #0
 2:  cmp     x24, #SHUFFLE_ROUND_COUNT
     b.hs    7f
-    strb    w24, [sp, #(L + 32)]            /* round_bytes */
+    str     x24, [sp, #(L + 32)]            /* round_bytes */
     add     x0, sp, #L                      /* pivot = bytes_to_uint64(sha256(seed + round_bytes)[0:8]) % index_count */
-    ADDRESS x1, .Lsha256_length_33
+    mov     x9, #33
+    str     x9, [sp, #(L + 72)]
+    add     x1, sp, #(L + 72)
     add     x2, sp, #(L + 40)
     bl      lantern_sha256_short
     ldr     x9, [sp, #(L + 40)]
@@ -135,9 +140,13 @@ SPEC_FUNCTION compute_shuffled_permutation
     mov     x28, #0                         /* the source of each bucket of positions */
 3:  cmp     x28, x26
     b.hs    4f
-    str     w28, [sp, #(L + 33)]            /* uint_to_bytes(Uint32(position_bucket)) */
+    lsl     x9, x28, #8
+    orr     x9, x9, x24
+    str     x9, [sp, #(L + 32)]
     add     x0, sp, #L
-    ADDRESS x1, .Lsha256_length_37
+    mov     x9, #37
+    str     x9, [sp, #(L + 72)]
+    add     x1, sp, #(L + 72)
     add     x2, x27, x28, lsl #5
     bl      lantern_sha256_short
     add     x28, x28, #1
