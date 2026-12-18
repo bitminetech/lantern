@@ -1110,7 +1110,7 @@ END_FUNCTION lantern_app_no_memory
  * file's size, s4 a size, s5 a size, s6 the tries. Locals: L a line number or a size.
  */
 LOCAL_FUNCTION lantern_app_start
-    ENTER 16
+    ENTER 32
     ADDRESS a0, app_builtin_config          # the config: the pinned config of the preset, then the network's
     ADDQ    a1, s1, APP_CONFIG
     addi    a2, sp, L
@@ -1389,8 +1389,41 @@ LOCAL_FUNCTION lantern_app_start
     li      a0, APP_LOG_INFO
     call    lantern_app_line_end
     j       14f
-141: call   lantern_app_db_fit                      # from anchor.ssz: room for the Db from its first slot
-    bnez    a0, 99f
+    /* Anchor restart. Keep the original span fixed across reallocations. */
+141: LDQ    t0, s1, (APP_ANCHOR + NodeAnchor_history_slot)
+    LDQ     t1, s1, (APP_NODE_ROOM + NodeRoom_db_slots)
+    add     t0, t0, t1
+    bltu    t0, t1, 97f
+    LDQ     t1, s1, APP_NODE
+    ld      t2, Node_db(t1)
+    add     t1, t1, t2
+    ld      t1, Db_first_slot(t1)
+    bltu    t0, t1, 97f
+    sub     t0, t0, t1
+    sd      t0, L+16(sp)
+142: LDQ    t0, s1, (APP_NODE_ROOM + NodeRoom_db_roots)
+    LDQ     t1, s1, (APP_NODE_ROOM + NodeRoom_db_slots)
+    sd      t0, L(sp)
+    sd      t1, L+8(sp)
+    addi    a0, sp, L
+    addi    a1, sp, L+24
+    call    lantern_app_db_fit
+    bnez    a0, 97f
+    ld      t0, L+24(sp)
+    beqz    t0, 144f
+    li      t1, 1
+    li      a1, NodeRoom_db_slots
+    beq     t0, t1, 143f
+    li      a1, NodeRoom_db_roots
+143: ADDQ   t1, s1, APP_NODE_ROOM
+    add     t1, t1, a1
+    ld      t0, 0(t1)
+    blez    t0, 97f
+    li      a0, 0
+    call    lantern_app_grow
+    bnez    a0, 97f
+    j       142b
+144:
     call    lantern_app_db_scan_all                 # the history's segments to the node
     bnez    a0, 99f
     ADDQ    a0, s1, (APP_LINE + 16)
@@ -1492,7 +1525,7 @@ LOCAL_FUNCTION lantern_app_start
     li      a0, APP_LOG_INFO
     call    lantern_app_line_end
     li      a0, 0
-    LEAVE 16
+    LEAVE 32
 93: mv      a2, a0                          # the KZG trusted setup: status <n>
     ADDRESS a0, app_m_kzg
     li      a1, app_m_kzg_len
@@ -1508,7 +1541,7 @@ LOCAL_FUNCTION lantern_app_start
 98: li      a0, APP_LOG_ERROR
     call    lantern_app_line_end
 99: li      a0, 2
-    LEAVE 16
+    LEAVE 32
 END_FUNCTION lantern_app_start
 
 /* Resolve the BufferId index to a native entry address, or zero if absent. */
@@ -3100,42 +3133,27 @@ LOCAL_FUNCTION lantern_app_db_history
     LEAVE 0
 END_FUNCTION lantern_app_db_history
 
-/*
- * For a start from anchor.ssz, after lantern_node_init: the Db's first_slot can be below
- * history_slot (the backfill's target, node.md), so db_slots doubles until the room covers the
- * slots from first_slot to the end lantern_app_db_history gave, then db_roots until it is above twice
- * db_slots, each as a short room grows: a0 = 0, or 2 after a line on the standard error. s3 the end.
- */
+/* Compare slots with saturating (roots - slots) to avoid doubling overflow. */
 LOCAL_FUNCTION lantern_app_db_fit
-    ENTER 0
-    LDQ     s3, s1, (APP_ANCHOR + NodeAnchor_history_slot)
-    LDQ     t0, s1, (APP_NODE_ROOM + NodeRoom_db_slots)
-    add     s3, s3, t0
-1:  LDQ     t0, s1, APP_NODE                # the slots from the Db's first_slot to the end
-    ld      t1, Node_db(t0)
-    add     t0, t0, t1
-    ld      t0, Db_first_slot(t0)
-    sub     t0, s3, t0
-    LDQ     t1, s1, (APP_NODE_ROOM + NodeRoom_db_slots)
-    bgeu    t1, t0, 2f
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    ld      t2, 16(a0)
+    sltu    t3, t0, t1
+    sub     t0, t0, t1
+    sltu    t0, t1, t0
+    sltiu   t0, t0, 1
+    or      t0, t0, t3
+    sltu    t3, t1, t2
+    sltu    t0, t3, t0
+    add     t0, t0, t0
+    or      t1, t0, t3
+    sd      t1, 0(a1)
     li      a0, 0
-    li      a1, NodeRoom_db_slots
-    call    lantern_app_grow
-    bnez    a0, 8f
-    j       1b
-2:  LDQ     t0, s1, (APP_NODE_ROOM + NodeRoom_db_slots)  # roots above twice them
-    slli    t0, t0, 1
-    LDQ     t1, s1, (APP_NODE_ROOM + NodeRoom_db_roots)
-    bgtu    t1, t0, 7f
-    li      a0, 0
-    li      a1, NodeRoom_db_roots
-    call    lantern_app_grow
-    bnez    a0, 8f
-    j       2b
-7:  li      a0, 0
-    LEAVE 0
-8:  call    lantern_app_no_memory
-    LEAVE 0
+    ret
+    .option pop
 END_FUNCTION lantern_app_db_fit
 
 /*

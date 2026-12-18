@@ -16,6 +16,7 @@ import LanternModels.X86_64.lantern_app_buf_findImage
 import LanternModels.X86_64.lantern_app_builder_failImage
 import LanternModels.X86_64.lantern_app_builder_handleImage
 import LanternModels.X86_64.lantern_app_db_fileImage
+import LanternModels.X86_64.lantern_app_db_fitImage
 import LanternModels.X86_64.lantern_app_db_recordImage
 import LanternModels.X86_64.lantern_app_decimalImage
 import LanternModels.X86_64.lantern_app_digitsImage
@@ -935,6 +936,7 @@ import LanternProofs.X86_64.lantern_app_buf_find.Equal
 import LanternProofs.X86_64.lantern_app_builder_fail.Equal
 import LanternProofs.X86_64.lantern_app_builder_handle.Equal
 import LanternProofs.X86_64.lantern_app_db_file.Equal
+import LanternProofs.X86_64.lantern_app_db_fit.Equal
 import LanternProofs.X86_64.lantern_app_db_record.Body
 import LanternProofs.X86_64.lantern_app_db_record.Bounds
 import LanternProofs.X86_64.lantern_app_db_record.Equal

@@ -29,7 +29,7 @@ def callers(isa, function):
                   start=5, step=1)
     if isa == "arm64":
         del counts["no_memory"]
-        counts.update(api_start=3, db_fit=1, dv_start=2, met_start=3, net=3, start=6)
+        counts.update(api_start=3, dv_start=2, met_start=3, net=3, start=6)
     return {"lantern_app_" + k: v for k, v in counts.items()}
 
 

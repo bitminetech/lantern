@@ -1854,38 +1854,57 @@ lantern_app_db_file(args, dir, name, suffix, path) -> status
 
 ## Function `lantern_app_db_fit`
 
-Grows the Db room to cover the history of a start from anchor.ssz.
+Choose the next field to double when fitting the Db to an anchor history.
 
 ### Signature
 
 ```
-lantern_app_db_fit() -> status
+lantern_app_db_fit(view, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `view` | input | Three little-endian u64 words giving root capacity, slot capacity and required span |
+| `out` | output | One little-endian u64 growth request |
 
 ### Returns
 
-- 0: the room covers it.
-- 2: a line went to the standard error.
+- Returns `OK` (0) for every view.
+
+### Caller must
+
+- Lend a readable 24-byte view and a disjoint exclusively writable 8-byte output, both public, in bounds and 8-byte aligned for this call.
 
 ### Function does
 
-- After lantern_node_init: doubles db_slots until the room covers the slots from first_slot to the end lantern_app_db_history gave, then db_roots until it is above twice db_slots, each as a short room grows.
-- The Db's first_slot can be below history_slot, the backfill's target (node.md).
+- Request slot growth (1) when the span exceeds slot capacity. Otherwise request root growth (2) unless the root capacity is strictly greater than twice the slot capacity. Return a request of 0 when both capacities suffice.
+- Compare mathematical sizes without wrapping at 64 bits.
 
 ### Function never
 
-- Makes an OS call.
+- Reads old output, mutates the view, retains pointers, calls another function or accesses the OS.
+
+### Effects
+
+- Writes only the request. The caller owns all allocation and logging.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_app_db_fit`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
+- L0, local to the app object. The core ABI takes pointers in the order `view`, `out`.
+
+### Reference
+
+- [AppDbFit.ref](../../lean/Reference/LanternReference/AppDbFit.lean) uses ETHLIB word decoding. Theorems `fits` and `progress` characterize all three outcomes.
+
+### Proofs
+
+- See the `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_db_fit/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_db_fit/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_db_fit/Statement.lean).
 
 ## Function `lantern_app_db_history`
 
@@ -5162,6 +5181,7 @@ lantern_app_start() -> status
 ### Function does
 
 - Reads the config, the anchor of genesis.ssz, anchor.ssz or the checkpoint files, then makes the store, the node and the Seen (app.md).
+- On anchor.ssz restart after node initialization, fix the history end at history_slot plus the original db_slots. Subtract the Db first_slot and keep this span across growth. On each [fit request](#function-lantern_app_db_fit), check status and double the selected NodeRoom field with lantern_app_grow until the request is zero. Then scan the segments. Report a memory error if the span or doubling is invalid or growth fails.
 
 ### Function never
 
@@ -5169,7 +5189,7 @@ lantern_app_start() -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 

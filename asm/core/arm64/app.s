@@ -1025,7 +1025,7 @@ END_FUNCTION lantern_app_fail_status
  * file's size, x22 a size, x23 a size, x24 the tries. Locals: L a line number or a size.
  */
 LOCAL_FUNCTION lantern_app_start
-    ENTER 16
+    ENTER 32
     /* the config: the pinned config of the preset, then the network's */
     ADDRESS x0, app_builtin_config
     add     x1, x19, #APP_CONFIG
@@ -1306,8 +1306,40 @@ LOCAL_FUNCTION lantern_app_start
     mov     x0, #APP_LOG_INFO
     bl      lantern_app_line_end
     b       14f
-141: bl     lantern_app_db_fit                      /* from anchor.ssz: room for the Db from its first slot */
-    cbnz    x0, 99f
+    /* Anchor restart. Keep the original span fixed across reallocations. */
+141: ldr    x9, [x19, #(APP_ANCHOR + NodeAnchor_history_slot)]
+    ldr     x10, [x19, #(APP_NODE_ROOM + NodeRoom_db_slots)]
+    adds    x9, x9, x10
+    b.hs    97f
+    ldr     x10, [x19, #APP_NODE]
+    ldr     x11, [x10, #Node_db]
+    add     x10, x10, x11
+    ldr     x10, [x10, #Db_first_slot]
+    subs    x9, x9, x10
+    b.lo    97f
+    str     x9, [sp, #(L + 16)]
+142: ldr    x9, [x19, #(APP_NODE_ROOM + NodeRoom_db_roots)]
+    ldr     x10, [x19, #(APP_NODE_ROOM + NodeRoom_db_slots)]
+    stp     x9, x10, [sp, #L]
+    add     x0, sp, #L
+    add     x1, sp, #(L + 24)
+    bl      lantern_app_db_fit
+    cbnz    x0, 97f
+    ldr     x9, [sp, #(L + 24)]
+    cbz     x9, 144f
+    cmp     x9, #1
+    mov     x1, #NodeRoom_db_slots
+    mov     x10, #NodeRoom_db_roots
+    csel    x1, x1, x10, eq
+    add     x10, x19, #APP_NODE_ROOM
+    ldr     x9, [x10, x1]
+    cmp     x9, #0
+    b.le    97f
+    mov     x0, #0
+    bl      lantern_app_grow
+    cbnz    x0, 97f
+    b       142b
+144:
     bl      lantern_app_db_scan_all                 /* the history's segments to the node */
     cbnz    x0, 99f
     ADDQ    x0, x19, (APP_LINE + 16)
@@ -1406,7 +1438,7 @@ LOCAL_FUNCTION lantern_app_start
     mov     x0, #APP_LOG_INFO
     bl      lantern_app_line_end
     mov     x0, #0
-    LEAVE 16
+    LEAVE 32
 93: mov     x2, x0                          /* the KZG trusted setup: status <n> */
     ADDRESS x0, app_m_kzg
     mov     x1, #app_m_kzg_len
@@ -1425,7 +1457,7 @@ LOCAL_FUNCTION lantern_app_start
 98: mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
 99: mov     x0, #2
-    LEAVE 16
+    LEAVE 32
 END_FUNCTION lantern_app_start
 
 
@@ -2960,51 +2992,23 @@ LOCAL_FUNCTION lantern_app_db_history
     LEAVE 0
 END_FUNCTION lantern_app_db_history
 
-/*
- * For a start from anchor.ssz, after lantern_node_init: the Db's first_slot can be below
- * history_slot (the backfill's target, node.md), so db_slots doubles until the room covers the
- * slots from first_slot to the end lantern_app_db_history gave, then db_roots until it is above twice
- * db_slots, each as a short room grows: x0 = 0, or 2 after a line on the standard error. x21 the end.
- */
+/* Compare slots with saturating (roots - slots) to avoid doubling overflow. */
 LOCAL_FUNCTION lantern_app_db_fit
-    ENTER 0
-    ldr     x21, [x19, #(APP_ANCHOR + NodeAnchor_history_slot)]
-    ldr     x9, [x19, #(APP_NODE_ROOM + NodeRoom_db_slots)]
-    add     x21, x21, x9
-1:  ldr     x9, [x19, #APP_NODE]            /* the slots from the Db's first_slot to the end */
-    ldr     x10, [x9, #Node_db]
-    add     x9, x9, x10
-    ldr     x9, [x9, #Db_first_slot]
-    sub     x9, x21, x9
-    ldr     x10, [x19, #(APP_NODE_ROOM + NodeRoom_db_slots)]
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    mov     x11, #2
+    subs    x9, x9, x10
+    csel    x9, x9, xzr, hs
     cmp     x10, x9
-    b.hs    2f
-    mov     x0, #0
-    mov     x1, #NodeRoom_db_slots
-    bl      lantern_app_grow
-    cbnz    x0, 8f
-    b       1b
-2:  ldr     x9, [x19, #(APP_NODE_ROOM + NodeRoom_db_slots)]   /* roots above twice them */
-    lsl     x9, x9, #1
-    ldr     x10, [x19, #(APP_NODE_ROOM + NodeRoom_db_roots)]
+    csel    x11, x11, xzr, hs
+    ldr     x9, [x0, #16]
+    mov     x12, #1
     cmp     x10, x9
-    b.hi    7f
+    csel    x11, x11, x12, hs
+    str     x11, [x1]
     mov     x0, #0
-    mov     x1, #NodeRoom_db_roots
-    bl      lantern_app_grow
-    cbnz    x0, 8f
-    b       2b
-7:  mov     x0, #0
-    LEAVE 0
-8:  ADDQ    x0, x19, (APP_LINE + 16)
-    bl      lantern_app_line_start                  /* no memory */
-    ADDRESS x0, app_m_memory
-    mov     x1, #app_m_memory_len
-    APP_LINE_TEXT
-    mov     x0, #APP_LOG_ERROR
-    bl      lantern_app_line_end
-    mov     x0, #2
-    LEAVE 0
+    ret
 END_FUNCTION lantern_app_db_fit
 
 /*

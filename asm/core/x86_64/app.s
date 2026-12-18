@@ -1078,7 +1078,7 @@ END_FUNCTION lantern_app_no_memory
  * file's size, r13 a size, r14 a size, r15 the tries. Locals: L a line number or a size.
  */
 LOCAL_FUNCTION lantern_app_start
-    ENTER 16
+    ENTER 32
     ADDRESS %rdi, app_builtin_config        # the config: the pinned config of the preset, then the network's
     lea     APP_CONFIG(%rbx), %rsi
     lea     L(%rsp), %rdx
@@ -1370,9 +1370,39 @@ LOCAL_FUNCTION lantern_app_start
     mov     $APP_LOG_INFO, %edi
     call    lantern_app_line_end
     jmp     14f
-141: call   lantern_app_db_fit                      # from anchor.ssz: room for the Db from its first slot
+    /* Anchor restart. Keep the original span fixed across reallocations. */
+141: mov    (APP_ANCHOR + NodeAnchor_history_slot)(%rbx), %rax
+    add     (APP_NODE_ROOM + NodeRoom_db_slots)(%rbx), %rax
+    jc      97f
+    mov     APP_NODE(%rbx), %rcx
+    mov     Node_db(%rcx), %rdx
+    sub     Db_first_slot(%rcx,%rdx), %rax
+    jb      97f
+    mov     %rax, L+16(%rsp)
+142: mov    (APP_NODE_ROOM + NodeRoom_db_roots)(%rbx), %rax
+    mov     %rax, L(%rsp)
+    mov     (APP_NODE_ROOM + NodeRoom_db_slots)(%rbx), %rax
+    mov     %rax, L+8(%rsp)
+    lea     L(%rsp), %rdi
+    lea     L+24(%rsp), %rsi
+    call    lantern_app_db_fit
     test    %rax, %rax
-    jnz     99f
+    jnz     97f
+    mov     L+24(%rsp), %rax
+    test    %rax, %rax
+    jz      144f
+    cmp     $1, %rax
+    mov     $NodeRoom_db_slots, %esi
+    mov     $NodeRoom_db_roots, %ecx
+    cmovne  %rcx, %rsi
+    cmpq    $0, APP_NODE_ROOM(%rbx,%rsi)
+    jle     97f
+    xor     %edi, %edi
+    call    lantern_app_grow
+    test    %rax, %rax
+    jnz     97f
+    jmp     142b
+144:
     call    lantern_app_db_scan_all                 # the history's segments to the node
     test    %rax, %rax
     jnz     99f
@@ -1480,7 +1510,7 @@ LOCAL_FUNCTION lantern_app_start
     mov     $APP_LOG_INFO, %edi
     call    lantern_app_line_end
     xor     %eax, %eax
-    LEAVE 16
+    LEAVE 32
 93: mov     %rax, %rdx                      # the KZG trusted setup: status <n>
     ADDRESS %rdi, app_m_kzg
     mov     $app_m_kzg_len, %esi
@@ -1496,7 +1526,7 @@ LOCAL_FUNCTION lantern_app_start
 98: mov     $APP_LOG_ERROR, %edi
     call    lantern_app_line_end
 99: mov     $2, %eax
-    LEAVE 16
+    LEAVE 32
 END_FUNCTION lantern_app_start
 
 /* Resolve the BufferId index to a native entry address, or zero if absent. */
@@ -3081,43 +3111,24 @@ LOCAL_FUNCTION lantern_app_db_history
     LEAVE 0
 END_FUNCTION lantern_app_db_history
 
-/*
- * For a start from anchor.ssz, after lantern_node_init: the Db's first_slot can be below
- * history_slot (the backfill's target, node.md), so db_slots doubles until the room covers the
- * slots from first_slot to the end lantern_app_db_history gave, then db_roots until it is above twice
- * db_slots, each as a short room grows: rax = 0, or 2 after a line on the standard error. r12 the end.
- */
+/* Compare slots with saturating (roots - slots) to avoid doubling overflow. */
 LOCAL_FUNCTION lantern_app_db_fit
-    ENTER 0
-    mov     (APP_ANCHOR + NodeAnchor_history_slot)(%rbx), %r12
-    add     (APP_NODE_ROOM + NodeRoom_db_slots)(%rbx), %r12
-1:  mov     APP_NODE(%rbx), %rax            # the slots from the Db's first_slot to the end
-    mov     Node_db(%rax), %rcx
-    mov     Db_first_slot(%rax,%rcx), %rcx
-    mov     %r12, %rax
-    sub     %rcx, %rax
-    cmp     %rax, (APP_NODE_ROOM + NodeRoom_db_slots)(%rbx)
-    jae     2f
-    xor     %edi, %edi
-    mov     $NodeRoom_db_slots, %esi
-    call    lantern_app_grow
-    test    %rax, %rax
-    jnz     8f
-    jmp     1b
-2:  mov     (APP_NODE_ROOM + NodeRoom_db_slots)(%rbx), %rax  # roots above twice them
-    shl     $1, %rax
-    cmp     %rax, (APP_NODE_ROOM + NodeRoom_db_roots)(%rbx)
-    ja      7f
-    xor     %edi, %edi
-    mov     $NodeRoom_db_roots, %esi
-    call    lantern_app_grow
-    test    %rax, %rax
-    jnz     8f
-    jmp     2b
-7:  xor     %eax, %eax
-    LEAVE 0
-8:  call    lantern_app_no_memory
-    LEAVE 0
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    xor     %r8d, %r8d
+    mov     $2, %r9d
+    mov     8(%rdi), %rdx
+    sub     %rdx, %rax
+    cmovb   %r8, %rax
+    cmp     %rax, %rdx
+    cmovb   %r8, %r9
+    mov     $1, %r8d
+    mov     16(%rdi), %rax
+    cmp     %rax, %rdx
+    cmovb   %r8, %r9
+    mov     %r9, (%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_db_fit
 
 /*
