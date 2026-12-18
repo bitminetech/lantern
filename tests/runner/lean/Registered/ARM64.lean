@@ -576,6 +576,8 @@ import Registered.ARM64.lantern_node_body_item.Statement
 import Registered.ARM64.lantern_node_body_item.Axioms
 import Registered.ARM64.lantern_produce_choice.Statement
 import Registered.ARM64.lantern_produce_choice.Axioms
+import Registered.ARM64.lantern_upgrade_header.Statement
+import Registered.ARM64.lantern_upgrade_header.Axioms
 import Registered.ARM64.lantern_seen_init.Statement
 import Registered.ARM64.lantern_seen_init.Axioms
 import Registered.ARM64.lantern_db_init.Statement

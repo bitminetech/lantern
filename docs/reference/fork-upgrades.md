@@ -857,47 +857,58 @@ lantern_upgrade_empty_header(header) -> status
 
 ## Function `lantern_upgrade_header`
 
-The ExecutionPayloadHeader of a fork from that of the fork before.
+Upgrade the execution payload header from Bellatrix to Capella or from Capella to Deneb.
 
 ### Signature
 
 ```
-lantern_upgrade_header(header, pre)
+lantern_upgrade_header(pre, extra, header) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `header` | output | `ExecutionPayloadHeader` of the object's fork |
-| `pre` | input | `ExecutionPayloadHeader` of the fork before |
+| `pre` | input | previous fixed header, 560 bytes for Bellatrix or 592 for Capella |
+| `extra` | input | 32 bytes holding the previous extra_data followed by zero padding |
+| `header` | output | new header room of 624 bytes for Capella or 640 for Deneb |
 
 ### Caller must
 
-- `pre` is a valid `BeaconState` value of the fork before.
-- `out` is apart from `pre`.
+- Supply eight-byte aligned, non-wrapping buffers. Separate the output from both inputs and the inputs and output from stack and code. Synchronize conflicting accesses and keep the inputs stable during the call. All inputs and addresses are public.
+- Select the implementation for the destination fork. Pass the previous header's fixed fields and a snapshot of its extra_data. The count at byte 456 is at most 32. The caller resolves the PartRef at byte 448 before the call and copies exactly the count into a zeroed stack slot. The helper does not follow the original offset.
+- Supply the whole output room allocated by `UP_CAPACITY`, with arbitrary initial contents.
 
 ### Function does
 
-- Copies the fields of `pre` and its extra_data; the fields the fork adds are zero.
-- Reads `pre` with the layouts of the fork before: include/types.inc of that fork, each type name under the prefix `PRE_` (include/ssz_types.inc, `SSZ_NAMES`).
+- Follow pinned ETHLIB `ExecutionPayloadHeader.upgrade`. Preserve all shared fields, clear the four alignment bytes after prev_randao, and retain the extra_data count and bytes. Capella adds a zero withdrawals_root. Deneb keeps the withdrawals_root and adds zero blob_gas_used and excess_blob_gas.
+- Set the extra_data offset to the destination fixed size (592 or 608). Set the header size to this offset plus the count rounded up to eight bytes. Populate the whole reserved 32-byte tail, including the caller's zero padding.
+
+### Returns
+
+- `LANTERN_OK` after writing the header.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
-- Changes `pre`.
+- Reads the original output, changes either input, calls a function or makes an OS call.
+
+### Effects
+
+- Writes only the output. Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 64 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address, zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_upgrade_header`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `header`, `pre`.
+- Convention: the core ABI of section 6. The three pointers arrive in rdi, rsi and rdx on x86-64, x0 through x2 on ARM64 and a0 through a2 on RISC-V.
+
+### Verification
+
+The reference uses `EthLib.Consensus.ExecutionPayloadHeader.upgrade` in the ETHLIB revision pinned in `lean/verification-scope.json`. The vector generator covers both fork layouts, all extra_data counts and varied prior fields and padding. The linked checks cover the caller's conversion from PartRef to padded input as well as the destination and transfer. The leaf proof starts at the three pointer arguments.
 
 ## Function `lantern_upgrade_builder_count`
 

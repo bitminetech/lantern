@@ -373,6 +373,7 @@ import LanternModels.RISCV64.lantern_update_unrealized_checkpointsImage
 import LanternModels.RISCV64.lantern_upgrade_builder_countImage
 import LanternModels.RISCV64.lantern_upgrade_deposit_countImage
 import LanternModels.RISCV64.lantern_upgrade_empty_headerImage
+import LanternModels.RISCV64.lantern_upgrade_headerImage
 import LanternModels.RISCV64.lantern_validate_merge_blockImage
 import LanternModels.RISCV64.lantern_validator_roomImage
 import LanternModels.RISCV64.lantern_verify_attestation_payload_statusImage
@@ -2274,6 +2275,13 @@ import LanternProofs.RISCV64.lantern_update_unrealized_checkpoints.Equal
 import LanternProofs.RISCV64.lantern_upgrade_builder_count.Equal
 import LanternProofs.RISCV64.lantern_upgrade_deposit_count.Equal
 import LanternProofs.RISCV64.lantern_upgrade_empty_header.Equal
+import LanternProofs.RISCV64.lantern_upgrade_header.Capella
+import LanternProofs.RISCV64.lantern_upgrade_header.Capella.Program
+import LanternProofs.RISCV64.lantern_upgrade_header.Capella.Replay
+import LanternProofs.RISCV64.lantern_upgrade_header.Deneb
+import LanternProofs.RISCV64.lantern_upgrade_header.Deneb.Program
+import LanternProofs.RISCV64.lantern_upgrade_header.Deneb.Replay
+import LanternProofs.RISCV64.lantern_upgrade_header.Equal
 import LanternProofs.RISCV64.lantern_validate_merge_block.Equal
 import LanternProofs.RISCV64.lantern_validate_merge_block.Program
 import LanternProofs.RISCV64.lantern_validate_merge_block.Replay

@@ -373,6 +373,7 @@ import LanternModels.ARM64.lantern_update_unrealized_checkpointsImage
 import LanternModels.ARM64.lantern_upgrade_builder_countImage
 import LanternModels.ARM64.lantern_upgrade_deposit_countImage
 import LanternModels.ARM64.lantern_upgrade_empty_headerImage
+import LanternModels.ARM64.lantern_upgrade_headerImage
 import LanternModels.ARM64.lantern_validate_merge_blockImage
 import LanternModels.ARM64.lantern_validator_roomImage
 import LanternModels.ARM64.lantern_verify_attestation_payload_statusImage
@@ -1571,6 +1572,9 @@ import LanternProofs.ARM64.lantern_update_unrealized_checkpoints.Equal
 import LanternProofs.ARM64.lantern_upgrade_builder_count.Equal
 import LanternProofs.ARM64.lantern_upgrade_deposit_count.Equal
 import LanternProofs.ARM64.lantern_upgrade_empty_header.Equal
+import LanternProofs.ARM64.lantern_upgrade_header.Capella
+import LanternProofs.ARM64.lantern_upgrade_header.Deneb
+import LanternProofs.ARM64.lantern_upgrade_header.Equal
 import LanternProofs.ARM64.lantern_validate_merge_block.Equal
 import LanternProofs.ARM64.lantern_validator_room.Balances
 import LanternProofs.ARM64.lantern_validator_room.Current

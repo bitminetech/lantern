@@ -204,7 +204,19 @@ STATE_PARTS STATE_PART_COUNT
 .elseif (\how) == UP_HEADER_EMPTY
     call    lantern_upgrade_empty_header
 .elseif (\how) == UP_HEADER
-    PART    %rsi, %rdx, %rbx, PRE_BeaconState_latest_execution_payload_header
+    /* Gather only the live extra_data bytes into the zero-padded input. */
+    mov     %rdi, %rdx
+    PART    %rdi, %rax, %rbx, PRE_BeaconState_latest_execution_payload_header
+    PART    %rsi, %rcx, %rdi, PRE_ExecutionPayloadHeader_extra_data
+    mov     %rdi, %r8
+    lea     (L + 32)(%rsp), %rdi
+    movq    $0, 0(%rdi)
+    movq    $0, 8(%rdi)
+    movq    $0, 16(%rdi)
+    movq    $0, 24(%rdi)
+    rep movsb
+    mov     %r8, %rdi
+    lea     (L + 32)(%rsp), %rsi
     call    lantern_upgrade_header
 .elseif (\how) == UP_BID
     mov     %rbx, %rsi
@@ -236,54 +248,62 @@ END_FUNCTION lantern_upgrade_empty_header
 .endif
 
 .if FORK == FORK_CAPELLA || FORK == FORK_DENEB
-/* The header fields of the fork before, which the new header takes. */
-.macro UP_HEADER_FIELDS m
-    \m parent_hash
-    \m fee_recipient
-    \m state_root
-    \m receipts_root
-    \m logs_bloom
-    \m prev_randao
-    \m block_number
-    \m gas_limit
-    \m gas_used
-    \m timestamp
-    \m base_fee_per_gas
-    \m block_hash
-    \m transactions_root
-.if FORK == FORK_DENEB
-    \m withdrawals_root
+/* The old fixed part, padded extra_data and new HEADER_ROOM are separate.
+ * The size and PartRef are rebuilt. The final word of prev_randao also
+ * contains four alignment bytes that are cleared before publication. */
+.if (PRE_ExecutionPayloadHeader_extra_data != 448) || (ExecutionPayloadHeader_extra_data != 448) || (MAX_EXTRA_DATA_BYTES != 32)
+.error "unexpected payload header layout"
 .endif
-.endm
-
-.macro UP_COPY_HEADER_FIELD name
-    mov     0(%rsp), %rdi
-    mov     8(%rsp), %rsi
-    add     $ExecutionPayloadHeader_\name, %rdi
-    add     $PRE_ExecutionPayloadHeader_\name, %rsi
-    mov     $ExecutionPayloadHeader_\name\()__mem, %edx
-    call    lantern_copy
-.endm
-
-/* The header of the fork at rdi from the header rsi of the fork before: its fields and extra_data, the new fields zero. */
+.if FORK == FORK_CAPELLA
+.if (PRE_ExecutionPayloadHeader__fixed != 560) || (ExecutionPayloadHeader__fixed != 592)
+.error "unexpected Capella header sizes"
+.endif
+.else
+.if (PRE_ExecutionPayloadHeader__fixed != 592) || (ExecutionPayloadHeader__fixed != 608)
+.error "unexpected Deneb header sizes"
+.endif
+.endif
 LOCAL_FUNCTION lantern_upgrade_header
-    FRAME 16
-    mov     %rdi, 0(%rsp)
-    mov     %rsi, 8(%rsp)
-    MOVQ    %rsi, ExecutionPayloadHeader__fixed
-    ZERO_ALIGNED %rdi, %rsi, (16)
-    UP_HEADER_FIELDS UP_COPY_HEADER_FIELD
-    mov     0(%rsp), %rdi
-    mov     8(%rsp), %rcx
-    PART    %rsi, %rdx, %rcx, PRE_ExecutionPayloadHeader_extra_data
-    movq    $ExecutionPayloadHeader__fixed, ExecutionPayloadHeader_extra_data(%rdi)
-    mov     %rdx, (ExecutionPayloadHeader_extra_data + 8)(%rdi)
-    lea     (ExecutionPayloadHeader__fixed + 7)(%rdx), %rax
+    UNWIND_END_PROLOGUE
+    mov     456(%rdi), %rax
+    add     $(ExecutionPayloadHeader__fixed + 7), %rax
     and     $-8, %rax
-    mov     %rax, (%rdi)                    # its size
-    add     $ExecutionPayloadHeader__fixed, %rdi
-    call    lantern_copy
-    UNFRAME 16
+    mov     %rax, (%rdx)
+    .irp off, 8,16,24,32,40,48,56,64,72,80,88,96,104,112,120,128,136,144,152,160,168,176,184,192,200,208,216,224,232,240,248,256,264,272,280,288,296,304,312,320,328,336,344,352,360,368,376,384,392,400
+    mov     \off(%rdi), %rax
+    mov     %rax, (\off)(%rdx)
+    .endr
+    mov     408(%rdi), %rax
+    shl     $32, %rax
+    shr     $32, %rax
+    mov     %rax, 408(%rdx)
+    .irp off, 416,424,432,440
+    mov     \off(%rdi), %rax
+    mov     %rax, (\off)(%rdx)
+    .endr
+    mov     $ExecutionPayloadHeader__fixed, %eax
+    mov     %rax, 448(%rdx)
+    .irp off, 456,464,472,480,488,496,504,512,520,528,536,544,552
+    mov     \off(%rdi), %rax
+    mov     %rax, (\off)(%rdx)
+    .endr
+.if FORK == FORK_DENEB
+    .irp off, 560,568,576,584
+    mov     \off(%rdi), %rax
+    mov     %rax, (\off)(%rdx)
+    .endr
+.endif
+    mov     $0, %eax
+    .irp off, 0,8,16,24
+    .if PRE_ExecutionPayloadHeader__fixed + \off < ExecutionPayloadHeader__fixed
+    mov     %rax, (PRE_ExecutionPayloadHeader__fixed + \off)(%rdx)
+    .endif
+    .endr
+    .irp off, 0,8,16,24
+    mov     \off(%rsi), %rax
+    mov     %rax, (ExecutionPayloadHeader__fixed + \off)(%rdx)
+    .endr
+    RETURN_OK
 END_FUNCTION lantern_upgrade_header
 .endif
 
