@@ -17,6 +17,7 @@ import LanternModels.ARM64.lantern_app_builder_failImage
 import LanternModels.ARM64.lantern_app_builder_handleImage
 import LanternModels.ARM64.lantern_app_db_fileImage
 import LanternModels.ARM64.lantern_app_db_fitImage
+import LanternModels.ARM64.lantern_app_db_historyImage
 import LanternModels.ARM64.lantern_app_db_recordImage
 import LanternModels.ARM64.lantern_app_decimalImage
 import LanternModels.ARM64.lantern_app_digitsImage
@@ -863,6 +864,7 @@ import LanternProofs.ARM64.lantern_app_builder_fail.Equal
 import LanternProofs.ARM64.lantern_app_builder_handle.Equal
 import LanternProofs.ARM64.lantern_app_db_file.Equal
 import LanternProofs.ARM64.lantern_app_db_fit.Equal
+import LanternProofs.ARM64.lantern_app_db_history.Equal
 import LanternProofs.ARM64.lantern_app_db_record.Body
 import LanternProofs.ARM64.lantern_app_db_record.Bounds
 import LanternProofs.ARM64.lantern_app_db_record.Equal

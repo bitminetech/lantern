@@ -44,8 +44,8 @@ The binary: options, startup and the loop.
 - [`lantern_app_db_drop`](#function-lantern_app_db_drop): does a NODE_ACT_DB_DROP.
 - [`lantern_app_db_exists`](#function-lantern_app_db_exists): whether a block segment's file is there.
 - [`lantern_app_db_file`](#function-lantern_app_db_file): a path in the data directory.
-- [`lantern_app_db_fit`](#function-lantern_app_db_fit): grows the Db room to cover the history of a start from anchor.ssz.
-- [`lantern_app_db_history`](#function-lantern_app_db_history): finds the history of a start from anchor.ssz.
+- [`lantern_app_db_fit`](#function-lantern_app_db_fit) selects a Db field to grow for an anchor restart.
+- [`lantern_app_db_history`](#function-lantern_app_db_history) sizes the history from the first and last segments.
 - [`lantern_app_db_path`](#function-lantern_app_db_path): the path of a segment file in the data directory.
 - [`lantern_app_db_record`](#function-lantern_app_db_record): the offset of a valid mapped ByteList, or zero.
 - [`lantern_app_db_scan_all`](#function-lantern_app_db_scan_all): scans the segment files there for a start from anchor.ssz.
@@ -1908,33 +1908,57 @@ lantern_app_db_fit(view, out) -> status
 
 ## Function `lantern_app_db_history`
 
-Finds the history of a start from anchor.ssz.
+Size the Db history for the block segment range discovered during startup.
 
 ### Signature
 
 ```
-lantern_app_db_history()
+lantern_app_db_history(view, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `view` | input | Two little-endian u64 words, the last and first segment indices inclusive |
+| `out` | output | Two little-endian u64 words, history_slot and db_slots |
+
+### Returns
+
+- Returns `OK` (0) for every supported range.
+
+### Caller must
+
+- Provide two disjoint public 16-byte regions, both 8-byte aligned. Lend the view for reading and the output for exclusive writing for this call.
+- Supply first ≤ last ≤ 2^49 − 3. Startup checks the bound before probing the anchor range and before accepting later files. The limit leaves room for a power-of-two root capacity above twice the largest possible slot count.
 
 ### Function does
 
-- The first block segment file there, from 0 to the anchor's segment, gives the anchor's history_slot.
-- The Db gets room for the slots from it to the last block segment file there, from the anchor's on, and a segment more, and a power of two of roots above twice them.
+- Write the first slot of the first segment and the slot count from that slot through the entire segment following the last. Each segment has 8192 slots.
 
 ### Function never
 
-- Makes an OS call.
+- Reads prior output bytes, retains a pointer, changes inputs, calls another function or accesses the OS.
+
+### Effects
+
+- Only the 16 output bytes change. Startup owns file discovery and root table allocation.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Ten instructions. Stack use is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_app_db_history`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
+- L0, local to the app object. Pass `view` then `out` using the section 6 core ABI.
+
+### Reference
+
+- [AppDbHistory.ref](../../lean/Reference/LanternReference/AppDbHistory.lean) uses ETHLIB little-endian word decoding. The theorem `coverage` establishes the exclusive end, minimum span and bound needed for root sizing.
+
+### Proofs
+
+- See the `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_db_history/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_db_history/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_db_history/Statement.lean).
 
 ## Function `lantern_app_db_path`
 
@@ -5181,6 +5205,7 @@ lantern_app_start() -> status
 ### Function does
 
 - Reads the config, the anchor of genesis.ssz, anchor.ssz or the checkpoint files, then makes the store, the node and the Seen (app.md).
+- For history sizing on an anchor.ssz restart, probe block files from segment zero through the anchor segment. Take the first present segment, defaulting to the anchor segment. Extend the upper bound from the anchor through consecutive later segments until the first absent file. Report a memory error for an unsupported range. Pass both indices to [lantern_app_db_history](#function-lantern_app_db_history), check status, install both results and select the smallest power of two above twice db_slots as db_roots.
 - On anchor.ssz restart after node initialization, fix the history end at history_slot plus the original db_slots. Subtract the Db first_slot and keep this span across growth. On each [fit request](#function-lantern_app_db_fit), check status and double the selected NodeRoom field with lantern_app_grow until the request is zero. Then scan the segments. Report a memory error if the span or doubling is invalid or growth fails.
 
 ### Function never

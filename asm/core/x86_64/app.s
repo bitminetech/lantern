@@ -1333,7 +1333,52 @@ LOCAL_FUNCTION lantern_app_start
     call    lantern_app_db_start                    # the history's files
     cmpq    $1, S7(%rsp)
     jne     13f
-    call    lantern_app_db_history                  # from anchor.ssz: the segments there
+    /* Find the first block file and the end of the anchor run. */
+    mov     (APP_ANCHOR + 32)(%rbx), %r12
+    shr     $DB_SEGMENT_SHIFT, %r12
+    lea     2(%r12), %rax
+    shr     $49, %rax
+    jnz     97f
+    mov     %r12, %r13
+    xor     %ebp, %ebp
+1301:  cmp     %r12, %rbp
+    ja      1302f
+    mov     %rbp, %rdi
+    call    lantern_app_db_exists
+    test    %rax, %rax
+    jnz     1311f
+    inc     %rbp
+    jmp     1301b
+1311: mov     %rbp, %r13
+1302:  mov     %r12, %r14
+    lea     1(%r12), %rbp
+1303:  mov     %rbp, %rdi
+    call    lantern_app_db_exists
+    test    %rax, %rax
+    jz      1304f
+    lea     2(%rbp), %rax
+    shr     $49, %rax
+    jnz     97f
+    mov     %rbp, %r14
+    inc     %rbp
+    jmp     1303b
+1304: mov   %r14, L(%rsp)
+    mov     %r13, L+8(%rsp)
+    lea     L(%rsp), %rdi
+    lea     L+16(%rsp), %rsi
+    call    lantern_app_db_history
+    test    %rax, %rax
+    jnz     97f
+    mov     L+16(%rsp), %rax
+    mov     %rax, (APP_ANCHOR + NodeAnchor_history_slot)(%rbx)
+    mov     L+24(%rsp), %rax
+    mov     %rax, (APP_NODE_ROOM + NodeRoom_db_slots)(%rbx)
+    add     %rax, %rax
+    bsr     %rax, %rcx
+    inc     %ecx
+    mov     $1, %eax
+    shl     %cl, %rax
+    mov     %rax, (APP_NODE_ROOM + NodeRoom_db_roots)(%rbx)
 13:
     lea     APP_NODE_ROOM(%rbx), %rdi
     lea     L(%rsp), %rsi
@@ -3064,51 +3109,19 @@ LOCAL_FUNCTION lantern_app_db_exists
     LEAVE 16
 END_FUNCTION lantern_app_db_exists
 
-/*
- * For a start from anchor.ssz: the first block segment file there, from 0 to the anchor's
- * segment, gives the anchor's history_slot; the Db has room for the slots from it to the last
- * block segment file there, from the anchor's on, and a segment more, and a power of two of roots
- * above twice them. rbp a segment, r12 the anchor's segment, r13 the first, r14 the last.
- */
+/* Last and first segments in, history_slot and slot capacity out. */
 LOCAL_FUNCTION lantern_app_db_history
-    ENTER 0
-    mov     (APP_ANCHOR + 32)(%rbx), %r12
-    shr     $DB_SEGMENT_SHIFT, %r12
-    mov     %r12, %r13
-    xor     %ebp, %ebp
-1:  cmp     %r12, %rbp
-    ja      2f
-    mov     %rbp, %rdi
-    call    lantern_app_db_exists
-    test    %rax, %rax
-    jnz     11f
-    inc     %rbp
-    jmp     1b
-11: mov     %rbp, %r13
-2:  mov     %r12, %r14
-    lea     1(%r12), %rbp
-3:  mov     %rbp, %rdi
-    call    lantern_app_db_exists
-    test    %rax, %rax
-    jz      4f
-    mov     %rbp, %r14
-    inc     %rbp
-    jmp     3b
-4:  mov     %r13, %rax
-    shl     $DB_SEGMENT_SHIFT, %rax
-    mov     %rax, (APP_ANCHOR + NodeAnchor_history_slot)(%rbx)
-    mov     %r14, %rax
-    sub     %r13, %rax
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    sub     %rcx, %rax
     add     $2, %rax
+    shl     $DB_SEGMENT_SHIFT, %rcx
     shl     $DB_SEGMENT_SHIFT, %rax
-    mov     %rax, (APP_NODE_ROOM + NodeRoom_db_slots)(%rbx)
-    add     %rax, %rax
-    bsr     %rax, %rcx
-    inc     %ecx
-    mov     $1, %eax
-    shl     %cl, %rax
-    mov     %rax, (APP_NODE_ROOM + NodeRoom_db_roots)(%rbx)
-    LEAVE 0
+    mov     %rcx, (%rsi)
+    mov     %rax, 8(%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_db_history
 
 /* Compare slots with saturating (roots - slots) to avoid doubling overflow. */

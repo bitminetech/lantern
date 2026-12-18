@@ -1273,7 +1273,48 @@ LOCAL_FUNCTION lantern_app_start
     bl      lantern_app_db_start                    /* the history's files */
     cmp     x25, #1
     b.ne    13f
-    bl      lantern_app_db_history                  /* from anchor.ssz: the segments there */
+    /* Find the first block file and the end of the anchor run. */
+    ldr     x21, [x19, #(APP_ANCHOR + 32)]
+    lsr     x21, x21, #DB_SEGMENT_SHIFT
+    add     x9, x21, #2
+    lsr     x9, x9, #49
+    cbnz    x9, 97f
+    mov     x22, x21
+    mov     x20, #0
+1301:  cmp     x20, x21
+    b.hi    1302f
+    mov     x0, x20
+    bl      lantern_app_db_exists
+    cbnz    x0, 1311f
+    add     x20, x20, #1
+    b       1301b
+1311: mov     x22, x20
+1302:  mov     x23, x21
+    add     x20, x21, #1
+1303:  mov     x0, x20
+    bl      lantern_app_db_exists
+    cbz     x0, 1304f
+    add     x9, x20, #2
+    lsr     x9, x9, #49
+    cbnz    x9, 97f
+    mov     x23, x20
+    add     x20, x20, #1
+    b       1303b
+1304: stp   x23, x22, [sp, #L]
+    add     x0, sp, #L
+    add     x1, sp, #(L + 16)
+    bl      lantern_app_db_history
+    cbnz    x0, 97f
+    ldp     x10, x9, [sp, #(L + 16)]
+    str     x10, [x19, #(APP_ANCHOR + NodeAnchor_history_slot)]
+    str     x9, [x19, #(APP_NODE_ROOM + NodeRoom_db_slots)]
+    lsl     x10, x9, #1
+    clz     x11, x10
+    mov     x12, #64
+    sub     x11, x12, x11
+    mov     x12, #1
+    lsl     x10, x12, x11
+    str     x10, [x19, #(APP_NODE_ROOM + NodeRoom_db_roots)]
 13:
     add     x0, x19, #APP_NODE_ROOM
     add     x1, sp, #L
@@ -2948,48 +2989,19 @@ LOCAL_FUNCTION lantern_app_db_exists
     LEAVE 16
 END_FUNCTION lantern_app_db_exists
 
-/*
- * For a start from anchor.ssz: the first block segment file there, from 0 to the anchor's
- * segment, gives the anchor's history_slot; the Db has room for the slots from it to the last
- * block segment file there, from the anchor's on, and a segment more, and a power of two of roots
- * above twice them. x20 a segment, x21 the anchor's segment, x22 the first, x23 the last.
- */
+/* Last and first segments in, history_slot and slot capacity out. */
 LOCAL_FUNCTION lantern_app_db_history
-    ENTER 0
-    ldr     x21, [x19, #(APP_ANCHOR + 32)]
-    lsr     x21, x21, #DB_SEGMENT_SHIFT
-    mov     x22, x21
-    mov     x20, #0
-1:  cmp     x20, x21
-    b.hi    2f
-    mov     x0, x20
-    bl      lantern_app_db_exists
-    cbnz    x0, 11f
-    add     x20, x20, #1
-    b       1b
-11: mov     x22, x20
-2:  mov     x23, x21
-    add     x20, x21, #1
-3:  mov     x0, x20
-    bl      lantern_app_db_exists
-    cbz     x0, 4f
-    mov     x23, x20
-    add     x20, x20, #1
-    b       3b
-4:  lsl     x9, x22, #DB_SEGMENT_SHIFT
-    str     x9, [x19, #(APP_ANCHOR + NodeAnchor_history_slot)]
-    sub     x9, x23, x22
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    sub     x9, x9, x10
     add     x9, x9, #2
-    lsl     x9, x9, #DB_SEGMENT_SHIFT
-    str     x9, [x19, #(APP_NODE_ROOM + NodeRoom_db_slots)]
-    lsl     x10, x9, #1
-    clz     x11, x10
-    mov     x12, #64
-    sub     x11, x12, x11
-    mov     x12, #1
-    lsl     x10, x12, x11
-    str     x10, [x19, #(APP_NODE_ROOM + NodeRoom_db_roots)]
-    LEAVE 0
+    lsl     x11, x10, #DB_SEGMENT_SHIFT
+    lsl     x10, x9, #DB_SEGMENT_SHIFT
+    str     x11, [x1]
+    str     x10, [x1, #8]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_app_db_history
 
 /* Compare slots with saturating (roots - slots) to avoid doubling overflow. */

@@ -1356,7 +1356,48 @@ LOCAL_FUNCTION lantern_app_start
     call    lantern_app_db_start                    # the history's files
     li      t0, 1
     bne     s7, t0, 13f
-    call    lantern_app_db_history                  # from anchor.ssz: the segments there
+    /* Find the first block file and the end of the anchor run. */
+    LDQ     s3, s1, (APP_ANCHOR + 32)
+    srli    s3, s3, DB_SEGMENT_SHIFT
+    addi    t0, s3, 2
+    srli    t0, t0, 49
+    bnez    t0, 97f
+    mv      s4, s3
+    li      s2, 0
+1301:  bgtu    s2, s3, 1302f
+    mv      a0, s2
+    call    lantern_app_db_exists
+    bnez    a0, 1311f
+    addi    s2, s2, 1
+    j       1301b
+1311: mv      s4, s2
+1302:  mv      s5, s3
+    addi    s2, s3, 1
+1303:  mv      a0, s2
+    call    lantern_app_db_exists
+    beqz    a0, 1304f
+    addi    t0, s2, 2
+    srli    t0, t0, 49
+    bnez    t0, 97f
+    mv      s5, s2
+    addi    s2, s2, 1
+    j       1303b
+1304: sd    s5, L(sp)
+    sd      s4, L+8(sp)
+    addi    a0, sp, L
+    addi    a1, sp, L+16
+    call    lantern_app_db_history
+    bnez    a0, 97f
+    ld      t0, L+16(sp)
+    STQ     t0, s1, (APP_ANCHOR + NodeAnchor_history_slot)
+    ld      t0, L+24(sp)
+    STQ     t0, s1, (APP_NODE_ROOM + NodeRoom_db_slots)
+    slli    t0, t0, 1                       # a power of two above twice the slots
+    li      t1, 1
+1305:  bgtu    t1, t0, 1306f
+    slli    t1, t1, 1
+    j       1305b
+1306:  STQ     t1, s1, (APP_NODE_ROOM + NodeRoom_db_roots)
 13:
     ADDQ    a0, s1, APP_NODE_ROOM
     addi    a1, sp, L
@@ -3091,46 +3132,22 @@ LOCAL_FUNCTION lantern_app_db_exists
     LEAVE 16
 END_FUNCTION lantern_app_db_exists
 
-/*
- * For a start from anchor.ssz: the first block segment file there, from 0 to the anchor's
- * segment, gives the anchor's history_slot; the Db has room for the slots from it to the last
- * block segment file there, from the anchor's on, and a segment more, and a power of two of roots
- * above twice them. s2 a segment, s3 the anchor's segment, s4 the first, s5 the last.
- */
+/* Last and first segments in, history_slot and slot capacity out. */
 LOCAL_FUNCTION lantern_app_db_history
-    ENTER 0
-    LDQ     s3, s1, (APP_ANCHOR + 32)
-    srli    s3, s3, DB_SEGMENT_SHIFT
-    mv      s4, s3
-    li      s2, 0
-1:  bgtu    s2, s3, 2f
-    mv      a0, s2
-    call    lantern_app_db_exists
-    bnez    a0, 11f
-    addi    s2, s2, 1
-    j       1b
-11: mv      s4, s2
-2:  mv      s5, s3
-    addi    s2, s3, 1
-3:  mv      a0, s2
-    call    lantern_app_db_exists
-    beqz    a0, 4f
-    mv      s5, s2
-    addi    s2, s2, 1
-    j       3b
-4:  slli    t0, s4, DB_SEGMENT_SHIFT
-    STQ     t0, s1, (APP_ANCHOR + NodeAnchor_history_slot)
-    sub     t0, s5, s4
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    sub     t0, t0, t1
     addi    t0, t0, 2
+    slli    t1, t1, DB_SEGMENT_SHIFT
     slli    t0, t0, DB_SEGMENT_SHIFT
-    STQ     t0, s1, (APP_NODE_ROOM + NodeRoom_db_slots)
-    slli    t0, t0, 1                       # a power of two above twice the slots
-    li      t1, 1
-5:  bgtu    t1, t0, 6f
-    slli    t1, t1, 1
-    j       5b
-6:  STQ     t1, s1, (APP_NODE_ROOM + NodeRoom_db_roots)
-    LEAVE 0
+    sd      t1, 0(a1)
+    sd      t0, 8(a1)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_app_db_history
 
 /* Compare slots with saturating (roots - slots) to avoid doubling overflow. */

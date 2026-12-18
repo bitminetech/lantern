@@ -558,6 +558,8 @@ import Registered.X86_64.lantern_key_sum_scan.Statement
 import Registered.X86_64.lantern_key_sum_scan.Axioms
 import Registered.X86_64.lantern_app_db_fit.Statement
 import Registered.X86_64.lantern_app_db_fit.Axioms
+import Registered.X86_64.lantern_app_db_history.Statement
+import Registered.X86_64.lantern_app_db_history.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement
