@@ -14,7 +14,7 @@ open Lantern.Proofs.X86_64.Helpers
 open Lantern.Proofs.X86_64.Helpers.Mem
 
 
-variable {k : Kind} {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {k : Kind} {e d viewer : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : Cpu}
 
 theorem configFit (ent : Entry k m a) (off : Nat) (ok : off = capOffset k) :
@@ -42,9 +42,10 @@ def loadTrace (e : Contract.Env) : Trace :=
   [(e.base + 28#64, i28),
     (e.base + 32#64, i32)]
 
-theorem load (h : Layout k e a l) (v : Valid k e m a) (r : Resume k e m a t)
+theorem load (h : Layout k e a l) (v : Valid k e m a)
+    (inc : ∀ p, stack e p → stack viewer p) (r : Resume k e m a t)
     (ok : good m a) (s28 : Cpu) (start : Ready e s28 28) (mem : s28.mem = t.mem) :
-    ∃ u, Chunk e s28 u (loadTrace e) [] [] [] ∧ Ready e u 37 ∧ u.mem = t.mem ∧
+    ∃ u, Chunk e viewer s28 u (loadTrace e) [] [] [] ∧ Ready e u 37 ∧ u.mem = t.mem ∧
       u.regs.get .rsi = addr a.config ∧
       (u.regs.get .rax).toNat = Lantern.Reference.BalanceChurn.rounded k m a := by
   have live28 := start.live
@@ -65,11 +66,11 @@ theorem load (h : Layout k e a l) (v : Valid k e m a) (r : Resume k e m a t)
   have save32 := keep (r := .rsi) (by simp [sysvCalleeSaved]) save28 reg32
   have addr28 : s28.regs.get .rsp + 0#64 = rsp e - 40#64 := by rw [sp28]; bv_omega
   rw [addr28] at val32
-  have c28 := single (off := 28) (i := i28) h v cl28 pc28 rfl (by change 28 + 4 ≤ 66; decide)
+  have c28 := single (viewer:=viewer) (off := 28) (i := i28) h v cl28 pc28 rfl (by change 28 + 4 ≤ 66; decide)
     live28 eq28 (depth40 sp28) [] [] [] (by
       rw [visibleOne (b := s28.regs.get .rsp + 0#64)
         (by simp [accessOf,dataAccesses,operandAccess,Ea.addr,Ea.offset])]
-      rw [addr28]; exact masked h v 40 (by decide)) rfl rfl
+      rw [addr28]; exact masked h v inc 40 (by decide)) rfl rfl
   obtain ⟨s37,eq32⟩ : ∃ t, t = X86.step i32 s32 := ⟨_,rfl⟩
   have facts32 := step_mov_load_rsp s32 .rax 16#64 5 live32
   try dsimp only at facts32
@@ -83,11 +84,11 @@ theorem load (h : Layout k e a l) (v : Valid k e m a) (r : Resume k e m a t)
   have save37 := keep (r := .rax) (by simp [sysvCalleeSaved]) save32 reg37
   have addr32 : s32.regs.get .rsp + 16#64 = rsp e - 24#64 := by rw [sp32]; bv_omega
   rw [addr32] at val37
-  have c32 := single (off := 32) (i := i32) h v cl32 pc32 rfl (by change 32 + 5 ≤ 66; decide)
+  have c32 := single (viewer:=viewer) (off := 32) (i := i32) h v cl32 pc32 rfl (by change 32 + 5 ≤ 66; decide)
     live32 eq32 (depth40 sp32) [] [] [] (by
       rw [visibleOne (b := s32.regs.get .rsp + 16#64)
         (by simp [accessOf,dataAccesses,operandAccess,Ea.addr,Ea.offset])]
-      rw [addr32]; exact masked h v 24 (by decide)) rfl rfl
+      rw [addr32]; exact masked h v inc 24 (by decide)) rfl rfl
   have same : s37.mem = s28.mem := by rw [mem37,mem32]
   have finish : Ready e s37 37 :=
     ⟨live37,pc37,sp37,by rw [df37,df32,start.df],save37,cl37⟩

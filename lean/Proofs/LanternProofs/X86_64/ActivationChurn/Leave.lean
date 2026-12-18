@@ -14,7 +14,7 @@ open Lantern.Proofs.X86_64.Helpers
 open Lantern.Proofs.X86_64.Helpers.Mem
 
 
-variable {k : Kind} {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {k : Kind} {e d viewer : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : Cpu}
 
 
@@ -23,9 +23,10 @@ def lastTrace (e : Contract.Env) : Trace :=
     (e.base + 65#64, i65)]
 
 theorem leave (h : Layout k e a l) (v : Valid k e m a)
+    (inc : ∀ p, stack e p → stack viewer p)
     (s61 : Cpu) (start : Ready e s61 61)
     (caller : s61.mem.readSize .q (rsp e) = e.cpu.mem.readSize .q (rsp e)) :
-    ∃ f, Chunk e s61 f (lastTrace e) [] [] [] ∧ Returned e f ∧
+    ∃ f, Chunk e viewer s61 f (lastTrace e) [] [] [] ∧ Returned e f ∧ f.ms = none ∧
       f.mem = s61.mem ∧ f.regs.get .rax = s61.regs.get .rax := by
   have live61 := start.live
   have sp61 := start.sp
@@ -40,7 +41,7 @@ theorem leave (h : Layout k e a l) (v : Valid k e m a)
   erw [st61] at facts61
   obtain ⟨live65,mem65,ip65,df65,val65,reg65⟩ := facts61
   have pc65 : s65.rip = e.base + 65#64 := by rw [ip65,pc61,BitVec.add_assoc] <;> rfl
-  have c61 := single (off := 61) (i := i61) h v cl61 pc61 rfl (by change 61 + 4 ≤ 66; decide)
+  have c61 := single (viewer:=viewer) (off := 61) (i := i61) h v cl61 pc61 rfl (by change 61 + 4 ≤ 66; decide)
     live61 eq61 (depth40 sp61) [] [] [] rfl rfl rfl
 
   have sp65 : s65.regs.get .rsp = rsp e := by rw [val65,sp61]; bv_omega
@@ -55,12 +56,12 @@ theorem leave (h : Layout k e a l) (v : Valid k e m a)
   dsimp only [i65] at st65
   erw [st65] at facts65
   obtain ⟨live66,mem66,ip66,df66,val66,reg66⟩ := facts65
-  have c65 := single (off := 65) (i := i65) h v cl65 pc65 rfl (by change 65 + 1 ≤ 66; decide)
+  have c65 := single (viewer:=viewer) (off := 65) (i := i65) h v cl65 pc65 rfl (by change 65 + 1 ≤ 66; decide)
     live65 eq65 (depth0 sp65) [] [] [] (by
       rw [visibleOne (b := s65.regs.get .rsp) (by rfl),sp65]
-      simpa using masked h v 0 (by decide)) rfl rfl
+      simpa using masked h v inc 0 (by decide)) rfl rfl
 
-  refine ⟨s66,c61.join c65,⟨?_,?_,?_,?_⟩,mem66.trans mem65,?_⟩
+  refine ⟨s66,c61.join c65,⟨?_,?_,?_,?_⟩,live66,mem66.trans mem65,?_⟩
   · rw [ip66,mem65,sp65,caller] <;> rfl
   · rw [val66,sp65] <;> rfl
   · have spare : GPR.rsp ∉ sysvCalleeSaved := by simp [sysvCalleeSaved]

@@ -1108,74 +1108,68 @@ SPEC_END initiate_validator_exit
 .endif
 
 .if FORK >= FORK_ELECTRA
-/*
- * rbx state, rbp exit balance, r12 config, r13 scratch, r14 out, r15 result, S7 earliest exit epoch.
- * Locals: L current epoch, L+8 activation exit epoch, L+16 churn.
+/* Store the queue and epoch only after every checked operation succeeds.
+ * The limit helper validates scratch before producing the per-epoch rate.
+ * A zero rate is an error only when the amount needs a later epoch.
  */
 SPEC_FUNCTION compute_exit_epoch_and_update_churn
-    ENTER 32
-    mov     %rdi, %rbx
-    mov     (%rsi), %rbp
-    mov     %rdx, %r12
-    mov     %rcx, %r13
-    mov     %r8, %r14
-    mov     %r9, %r15
-    NEED_SCRATCH %r13, %rbx, 1, 9f
-    movq    $0, (%r15)
-    mov     %rbx, %rdi
-    lea     L(%rsp), %rsi
-    call    lantern_get_current_epoch
-    lea     L(%rsp), %rdi
-    lea     (L + 8)(%rsp), %rsi
-    call    lantern_compute_activation_exit_epoch
-    mov     BeaconState_earliest_exit_epoch(%rbx), %rax
-    mov     (L + 8)(%rsp), %rcx
-    cmp     %rcx, %rax                      # max(state.earliest_exit_epoch, activation exit epoch)
-    cmovb   %rcx, %rax
-    mov     %rax, S7(%rsp)
-    mov     %rbx, %rdi
-    mov     %r12, %rsi
-    mov     %r13, %rdx
-    lea     (L + 16)(%rsp), %rcx
+    FRAME 48
+    mov     %rdi, 0(%rsp)
+    mov     %rsi, 8(%rsp)
+    mov     %r8, 16(%rsp)
+    mov     %r9, 24(%rsp)
+    mov     %rdx, %rsi
+    mov     %rcx, %rdx
+    lea     32(%rsp), %rcx
 .if FORK >= FORK_GLOAS
-    call    lantern_get_exit_churn_limit     # per_epoch_churn = get_exit_churn_limit(state)
+    call    lantern_get_exit_churn_limit
 .else
     call    lantern_get_activation_exit_churn_limit
 .endif
+    cmp     $LANTERN_BUFFER_TOO_SMALL, %rax
+    je      9f
+    mov     24(%rsp), %r9
     test    %rax, %rax
-    jnz     7f
-    mov     S7(%rsp), %rsi                  # earliest_exit_epoch
-    mov     (L + 16)(%rsp), %rdi            # per_epoch_churn
-    mov     BeaconState_exit_balance_to_consume(%rbx), %r8
-    cmp     %rsi, BeaconState_earliest_exit_epoch(%rbx)    # a new earliest epoch starts with a full churn
-    jae     2f
-    mov     %rdi, %r8
-2:  cmp     %r8, %rbp
+    jnz     6f
+    mov     0(%rsp), %r8
+    mov     8(%rsp), %r11
+    mov     (%r11), %r11
+    mov     32(%rsp), %rdi
+    mov     BeaconState_slot(%r8), %rsi
+    shr     $LOG2_SLOTS_PER_EPOCH, %rsi
+    add     $(1 + MAX_SEED_LOOKAHEAD), %rsi
+    mov     BeaconState_earliest_exit_epoch(%r8), %rax
+    mov     BeaconState_exit_balance_to_consume(%r8), %rcx
+    cmp     %rsi, %rax
+    cmovae  %rax, %rsi
+    cmovb   %rdi, %rcx
+    cmp     %rcx, %r11
     jbe     3f
-    mov     %rbp, %rax                      # balance_to_process
-    sub     %r8, %rax
+    test    %rdi, %rdi
+    jz      6f
+    mov     %r11, %rax
+    sub     %rcx, %rax
     dec     %rax
     xor     %edx, %edx
     div     %rdi
-    inc     %rax                            # additional_epochs
+    inc     %rax
     add     %rax, %rsi
     jc      6f
-    mul     %rdi                            # additional_epochs * per_epoch_churn, checked
+    mul     %rdi
     test    %rdx, %rdx
     jnz     6f
-    add     %rax, %r8
+    add     %rax, %rcx
     jc      6f
-3:  sub     %rbp, %r8
-    mov     %r8, BeaconState_exit_balance_to_consume(%rbx)
-    mov     %rsi, BeaconState_earliest_exit_epoch(%rbx)
-    mov     %rsi, (%r14)
-    xor     %eax, %eax
-7:  LEAVE 32
-6:  movq    $LANTERN_INVALID_OVERFLOW, (%r15)
-    xor     %eax, %eax
-    LEAVE 32
-9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 32
+3:  sub     %r11, %rcx
+    mov     16(%rsp), %r10
+    mov     %rcx, BeaconState_exit_balance_to_consume(%r8)
+    mov     %rsi, BeaconState_earliest_exit_epoch(%r8)
+    mov     %rsi, (%r10)
+    movq    $0, (%r9)
+    jmp     8f
+6:  movq    $LANTERN_INVALID_OVERFLOW, (%r9)
+8:  xor     %eax, %eax
+9:  UNFRAME 48
 SPEC_END compute_exit_epoch_and_update_churn
 .endif
 

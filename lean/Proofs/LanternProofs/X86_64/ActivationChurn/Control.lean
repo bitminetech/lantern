@@ -48,7 +48,7 @@ theorem agreement {xs ys : Trace} (h : Layout k e a l) (h' : Layout k d a l)
       simp only [Lantern.Proofs.X86_64.BalanceChurn.calleeReads,stack,stackLow,code,sp,size,base,text]
       rfl
     have mask' : Lantern.Proofs.X86_64.BalanceChurn.visible e = Lantern.Proofs.X86_64.BalanceChurn.visible d := mask
-    unfold nestedReads
+    unfold nestedReads nestedReadsIn
     rw [before]
     simp only [Lantern.Proofs.X86_64.BalanceChurn.added,same]
     simp only [Lantern.Proofs.X86_64.BalanceChurn.extraReads,mask',arg]

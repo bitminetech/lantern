@@ -1050,71 +1050,62 @@ SPEC_END initiate_validator_exit
 .endif
 
 .if FORK >= FORK_ELECTRA
-/*
- * x19 state, x20 exit balance, x21 config, x22 scratch, x23 out, x24 earliest exit epoch,
- * x25 per epoch churn, x26 exit balance to consume, x27 result.
- * Locals: L current epoch, L+8 activation exit epoch, L+16 churn.
+/* Store the queue and epoch only after every checked operation succeeds.
+ * The limit helper validates scratch before producing the per-epoch rate.
+ * A zero rate is an error only when the amount needs a later epoch.
  */
 SPEC_FUNCTION compute_exit_epoch_and_update_churn
-    ENTER 32
-    mov     x19, x0
-    ldr     x20, [x1]
-    mov     x21, x2
-    mov     x22, x3
-    mov     x23, x4
-    mov     x27, x5
-    NEED_SCRATCH x22, x19, 1, 9f
-    str     xzr, [x27]
-    mov     x0, x19
-    add     x1, sp, #L
-    bl      lantern_get_current_epoch
-    add     x0, sp, #L
-    add     x1, sp, #(L + 8)
-    bl      lantern_compute_activation_exit_epoch
-    LDQ     x9, x19, BeaconState_earliest_exit_epoch
-    ldr     x10, [sp, #(L + 8)]
-    cmp     x9, x10
-    csel    x24, x9, x10, hi                /* max(state.earliest_exit_epoch, activation exit epoch) */
-    mov     x0, x19
-    mov     x1, x21
-    mov     x2, x22
-    add     x3, sp, #(L + 16)
+    FRAME 48
+    stp     x0, x1, [sp, #16]
+    stp     x4, x5, [sp, #32]
+    mov     x1, x2
+    mov     x2, x3
+    add     x3, sp, #48
 .if FORK >= FORK_GLOAS
-    bl      lantern_get_exit_churn_limit    /* per_epoch_churn = get_exit_churn_limit(state) */
+    bl      lantern_get_exit_churn_limit
 .else
     bl      lantern_get_activation_exit_churn_limit
 .endif
-    cbnz    x0, 7f
-    ldr     x25, [sp, #(L + 16)]
-    LDQ     x9, x19, BeaconState_earliest_exit_epoch
-    LDQ     x26, x19, BeaconState_exit_balance_to_consume
-    cmp     x9, x24
-    csel    x26, x25, x26, lo               /* a new earliest epoch starts with a full churn */
-    cmp     x20, x26
-    b.ls    1f
-    sub     x9, x20, x26                    /* balance_to_process */
-    sub     x9, x9, #1
-    udiv    x9, x9, x25
-    add     x9, x9, #1                      /* additional_epochs */
-    adds    x24, x24, x9
+    cmp     x0, #LANTERN_BUFFER_TOO_SMALL
+    b.eq    9f
+    ldp     x4, x5, [sp, #32]
+    cbnz    x0, 6f
+    ldp     x0, x1, [sp, #16]
+    ldr     x1, [x1]
+    ldr     x2, [sp, #48]
+    ldr     x3, [x0, #BeaconState_slot]
+    lsr     x3, x3, #LOG2_SLOTS_PER_EPOCH
+    add     x3, x3, #(1 + MAX_SEED_LOOKAHEAD)
+    movz    x9, #(BeaconState_exit_balance_to_consume & 65535)
+    movk    x9, #(BeaconState_exit_balance_to_consume >> 16), lsl #16
+    add     x9, x0, x9
+    ldp     x6, x7, [x9]
+    cmp     x7, x3
+    csel    x3, x7, x3, hs
+    csel    x6, x2, x6, lo
+    cmp     x1, x6
+    b.ls    3f
+    cbz     x2, 6f
+    sub     x10, x1, x6
+    sub     x10, x10, #1
+    udiv    x10, x10, x2
+    add     x10, x10, #1
+    adds    x3, x3, x10
     b.cs    6f
-    mul     x10, x9, x25                    /* additional_epochs * per_epoch_churn, checked */
-    umulh   x11, x9, x25
-    cbnz    x11, 6f
-    adds    x26, x26, x10
+    mul     x11, x10, x2
+    umulh   x12, x10, x2
+    cbnz    x12, 6f
+    adds    x6, x6, x11
     b.cs    6f
-1:  sub     x26, x26, x20
-    STQ     x26, x19, BeaconState_exit_balance_to_consume
-    STQ     x24, x19, BeaconState_earliest_exit_epoch
-    str     x24, [x23]
-    mov     x0, #LANTERN_OK
-7:  LEAVE 32
-6:  mov     x9, #LANTERN_INVALID_OVERFLOW
-    str     x9, [x27]
-    mov     x0, #LANTERN_OK
-    LEAVE 32
-9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+3:  sub     x6, x6, x1
+    stp     x6, x3, [x9]
+    str     x3, [x4]
+    str     xzr, [x5]
+    b       8f
+6:  mov     x10, #LANTERN_INVALID_OVERFLOW
+    str     x10, [x5]
+8:  mov     x0, #LANTERN_OK
+9:  UNFRAME 48
 SPEC_END compute_exit_epoch_and_update_churn
 .endif
 

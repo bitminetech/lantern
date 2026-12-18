@@ -36,8 +36,8 @@ structure Resume (k : Kind) (e : Contract.Env) (m : Lantern.Reference.Memory) (a
 structure Invocation (k : Kind) (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args) (l : Site)
     (t : Arm64.State) (tr : List Event) : Prop where
   post : Resume k e m a t
-  reads : dataBytes e false tr = readTrace k e m a
-  writes : dataBytes e true tr = []
+  reads : ∀ viewer, (∀ p, stack e p → stack viewer p) → dataBytes viewer false tr = readTrace k viewer m a
+  writes : ∀ viewer, (∀ p, stack e p → stack viewer p) → dataBytes viewer true tr = []
   calls : Contract.calls e tr = ["lantern_get_total_active_balance","lantern_get_current_epoch","lantern_compute_epoch_at_slot"]
   stack : stackUse e tr ≤ 160
   steps : tr.length ≤ Lantern.Proofs.ARM64.BalanceChurn.stepBound m a
@@ -169,11 +169,19 @@ theorem invoke (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
       GetTotalActiveBalance.validatorsCount s.mem.read8 b.toBalance := inp.base.count
   have post := resumed v pre inp (t := t) (tr := tr) walk ce ok unch pe la ret
   refine ⟨t,tr,post,?_,?_,obs.calls,?_,?_,?_,?_⟩
-  · rw [obs.reads]
+  · intro viewer inc
+    obtain ⟨u,ys,w,_,o,_⟩ := Lantern.Proofs.ARM64.BalanceChurn.evalIn lk ca ce viewer
+      (fun p hp => inc p (stackSub v pre p hp))
+    obtain ⟨rfl,rfl⟩ := DWalk.unique walk w
+    rw [o.reads]
     unfold readTrace Lantern.Proofs.ARM64.BalanceChurn.accesses Lantern.Proofs.ARM64.BalanceChurn.readTrace
     rw [Lantern.Proofs.ARM64.BalanceChurn.readEq (c := b.toBalance) inp.base rfl rfl rfl,statusEq inp (tmp k e)]
     rfl
-  · exact noWrites (s := s) (fun _ hp => hp) v ent h obs.writes
+  · intro viewer inc
+    obtain ⟨u,ys,w,_,o,_⟩ := Lantern.Proofs.ARM64.BalanceChurn.evalIn lk ca ce viewer
+      (fun p hp => inc p (stackSub v pre p hp))
+    obtain ⟨rfl,rfl⟩ := DWalk.unique walk w
+    exact noWrites (s := s) inc v ent h o.writes
   · apply stackUse_le_of_all
     intro ev hev
     have st : (s.sp - ev.low).toNat ≤ 112 :=

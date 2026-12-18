@@ -14,7 +14,7 @@ open Lantern.Proofs.X86_64.Helpers
 open Lantern.Proofs.X86_64.Helpers.Mem
 
 
-variable {k : Kind} {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {k : Kind} {e d viewer : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : Cpu}
 
 
@@ -33,8 +33,9 @@ def branchTrace (e : Contract.Env) : Trace :=
   [(e.base + 23#64, i23),
     (e.base + 26#64, i26)]
 
-theorem branch (h : Layout k e a l) (v : Valid k e m a) (s23 : Cpu) (r : Resume k e m a s23) :
-    ∃ u, Chunk e s23 u (branchTrace e) [] [] [] ∧
+theorem branch (h : Layout k e a l) (v : Valid k e m a)
+    (_inc : ∀ p, stack e p → stack viewer p) (s23 : Cpu) (r : Resume k e m a s23) :
+    ∃ u, Chunk e viewer s23 u (branchTrace e) [] [] [] ∧
       Ready e u (if good m a then 28 else 61) ∧ u.mem = s23.mem ∧ u.regs = s23.regs := by
   have live23 := r.live
   have pc23 := r.pc
@@ -48,7 +49,7 @@ theorem branch (h : Layout k e a l) (v : Valid k e m a) (s23 : Cpu) (r : Resume 
   erw [st23] at facts23
   obtain ⟨live26,mem26,ip26,df26,zf26,regs26⟩ := facts23
   have pc26 : s26.rip = e.base + 26#64 := by rw [ip26,pc23,BitVec.add_assoc] <;> rfl
-  have c23 := single (off := 23) (i := i23) h v cl23 pc23 rfl (by change 23 + 3 ≤ 66; decide)
+  have c23 := single (viewer:=viewer) (off := 23) (i := i23) h v cl23 pc23 rfl (by change 23 + 3 ≤ 66; decide)
     live23 eq23 (depth40 sp23) [] [] [] rfl rfl rfl
 
   have cl26 : Clean e s26.mem := mem26.symm ▸ cl23
@@ -77,7 +78,7 @@ theorem branch (h : Layout k e a l) (v : Valid k e m a) (s23 : Cpu) (r : Resume 
   dsimp only [i26] at st26
   erw [st26] at facts26
   obtain ⟨live28,mem28,ip28,df28,regs28⟩ := facts26
-  have c26 := single (off := 26) (i := i26) h v cl26 pc26 rfl (by change 26 + 2 ≤ 66; decide)
+  have c26 := single (viewer:=viewer) (off := 26) (i := i26) h v cl26 pc26 rfl (by change 26 + 2 ≤ 66; decide)
     live26 eq26 (depth40 sp26) [] [] [] rfl rfl rfl
 
   rw [regs26] at regs28

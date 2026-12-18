@@ -17,14 +17,14 @@ def visible (e : Contract.Env) (p : BitVec 64) : Bool :=
 def span8 (e : Contract.Env) (p : BitVec 64) :=
   ((List.range 8).map (fun j => p + BitVec.ofNat 64 j)).filter (visible e)
 
-theorem frame8 (v : Valid k e m a) {p : BitVec 64} (hp : p = e.state.sp - 48#64 ∨
+theorem frame8In {viewer : Contract.Env} (inc : ∀ p, stack e p → stack viewer p) (v : Valid k e m a) {p : BitVec 64} (hp : p = e.state.sp - 48#64 ∨
     p = e.state.sp - 40#64 ∨ p = e.state.sp - 32#64 ∨ p = e.state.sp - 24#64 ∨ p = e.state.sp - 16#64 ∨ p = e.state.sp - 8#64) :
-    span8 e p = [] := by
+    span8 viewer p = [] := by
   apply List.filter_eq_nil_iff.mpr
   intro q h
   simp only [List.mem_map,List.mem_range] at h
   rcases h with ⟨j,hj,rfl⟩
-  simp [visible,inFrame v hp j hj]
+  simp [visible,inc _ (inFrame v hp j hj)]
 
 theorem spanWithin {u : Nat} (fit : Fits u 8) {p : BitVec 64} (h : p ∈ span8 e (addr u)) :
     Within u 8 p := by
@@ -54,17 +54,18 @@ theorem dataAppend (e : Contract.Env) (w : Bool) (xs ys : List Event) :
     dataBytes e w (xs ++ ys) = dataBytes e w xs ++ dataBytes e w ys := by
   simp only [dataBytes,List.flatMap_append,List.filter_append]
 
-theorem visibleTrace (v : Valid k e m a) (inv : Invocation k e m a l t tr) :
-    dataBytes e false (trace e k m a l tr) = accesses e k m a ∧
-    dataBytes e true (trace e k m a l tr) = stores e m a := by
-  have s48 := frame8 v (p := e.state.sp - 48#64) (by simp)
-  have s40 := frame8 v (p := e.state.sp - 40#64) (by simp)
-  have s32 := frame8 v (p := e.state.sp - 32#64) (by simp)
-  have s24 := frame8 v (p := e.state.sp - 24#64) (by simp)
-  have s16 := frame8 v (p := e.state.sp - 16#64) (by simp)
+theorem visibleTraceIn {viewer : Contract.Env} (inc : ∀ p, stack e p → stack viewer p)
+    (v : Valid k e m a) (inv : Invocation k e m a l t tr) :
+    dataBytes viewer false (trace e k m a l tr) = accesses viewer k m a ∧
+    dataBytes viewer true (trace e k m a l tr) = stores viewer m a := by
+  have s48 := frame8In inc v (p := e.state.sp - 48#64) (by simp)
+  have s40 := frame8In inc v (p := e.state.sp - 40#64) (by simp)
+  have s32 := frame8In inc v (p := e.state.sp - 32#64) (by simp)
+  have s24 := frame8In inc v (p := e.state.sp - 24#64) (by simp)
+  have s16 := frame8In inc v (p := e.state.sp - 16#64) (by simp)
 
-  have s8 := frame8 v (p := e.state.sp - 8#64) (by simp)
-  simp only [trace,dataAppend,inv.reads,inv.writes,accesses,stores,suffixTrace]
+  have s8 := frame8In inc v (p := e.state.sp - 8#64) (by simp)
+  simp only [trace,dataAppend,inv.reads viewer inc,inv.writes viewer inc,accesses,stores,suffixTrace]
   cases k <;> split <;> simp only [preTrace,dist,loadTrace,mathTrace,epilogue,dataBytes,
     List.flatMap_append,List.flatMap_cons,List.flatMap_nil,List.filter_cons,List.filter_nil,
     List.filter_append,List.nil_append,List.append_nil,show (true == false) = false from rfl,
@@ -127,7 +128,7 @@ structure Observed (e : Contract.Env) (k : Kind) (m : Lantern.Reference.Memory) 
 
 theorem observed (h : Layout k e a l) (v : Valid k e m a) (inv : Invocation k e m a l t tr) :
     Observed e k m a l (trace e k m a l tr) := by
-  have ⟨rd,wr⟩ := visibleTrace v inv
+  have ⟨rd,wr⟩ := visibleTraceIn (viewer := e) (fun _ hp => hp) v inv
   refine ⟨rd,wr,callTrace h inv,stackTrace inv,boundTrace inv,?_⟩
   rw [trace,List.map_append,List.map_append,inv.pc]
   rfl

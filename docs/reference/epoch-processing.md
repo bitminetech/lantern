@@ -1940,28 +1940,30 @@ lantern_compute_exit_epoch_and_update_churn(state, exit_balance, config, scratch
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the epoch and `result` is `LANTERN_VALID`, or `result` is `LANTERN_INVALID_OVERFLOW` when a Uint64 result leaves its range.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short; the state is unchanged.
+- `LANTERN_OK` when the function has written a result.
+- `LANTERN_BUFFER_TOO_SMALL` when scratch is short. In that case state, out and result are unchanged.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Pass six eight-byte-aligned pointers. Supply a valid BeaconState, a u64 exit balance, a Config with a positive churn quotient for this fork, a Scratch buffer with its byte capacity in the first u64 and separate u64 output and result slots.
+- Keep state, scratch, out and result separate from one another and from both inputs.
 
 ### Function does
 
-- The churn per epoch: lantern_get_activation_exit_churn_limit in electra and fulu, lantern_get_exit_churn_limit in gloas.
-- Checks the scratch, and the room of each list it may append to, before it changes `state`; when either is short, returns `LANTERN_BUFFER_TOO_SMALL` with `state` unchanged.
+- Use the activation exit churn limit in Electra and Fulu and the exit churn limit in Gloas.
+- Start at the later of the recorded earliest exit epoch and the activation exit epoch for the current slot. Reset the available balance to the limit when moving to a new starting epoch.
+- Advance by the fewest additional epochs needed to cover the exit balance. On success, update the two exit queue fields, write the epoch to out and write `LANTERN_VALID` to result.
+- On arithmetic failure, including a zero rate when additional churn is needed, write `LANTERN_INVALID_OVERFLOW` to result and leave state and out unchanged.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Modifies scratch or either input, makes an OS call or keeps a pointer after returning.
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
-- Scratch: S(1).
+- Each ISA uses 64 bytes of its own stack, including the x86-64 return address. Conservative bounds including callees are 408 bytes on x86-64, 352 on ARM64 and 416 on RISC-V.
+- Scratch needs 32 + 8n bytes for n validators.
+- The state, exit balance, configuration and scratch capacity are public.
 
 ### ABI
 

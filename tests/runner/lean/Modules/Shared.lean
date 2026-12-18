@@ -76,6 +76,7 @@ import LanternReference.CheckpointBlock
 import LanternReference.CheckpointCall
 import LanternReference.CheckpointIs
 import LanternReference.ChunkBound
+import LanternReference.ChurnUpdate
 import LanternReference.CommitteeCacheInit
 import LanternReference.CommitteeCacheSize
 import LanternReference.CommitteeFind
@@ -89,6 +90,7 @@ import LanternReference.ComputeColumnsForCustodyGroup
 import LanternReference.ComputeCommittee
 import LanternReference.ComputeDomain
 import LanternReference.ComputeEpochAtSlot
+import LanternReference.ComputeExitEpochAndUpdateChurn
 import LanternReference.ComputeForkVersion
 import LanternReference.ComputeMaxDataColumnSidecarSize
 import LanternReference.ComputeMaxRequestBlobSidecars
@@ -451,6 +453,11 @@ import LanternProofs.AttestationSameSlot
 import LanternProofs.Baseline
 import LanternProofs.BlockScratchStores
 import LanternProofs.CheckpointIs
+import LanternProofs.ChurnQueue
+import LanternProofs.ChurnUpdate
+import LanternProofs.ChurnUpdateCall
+import LanternProofs.ChurnUpdateInputs
+import LanternProofs.ChurnUpdateResult
 import LanternProofs.CommitteeCacheInitWrites
 import LanternProofs.CommitteeKey
 import LanternProofs.ComputeCommittee

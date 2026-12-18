@@ -110,7 +110,7 @@ theorem evaluate (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a) :
       Observed k e m a l tr ∧ (spec k).Guarantees .riscv64 stepBound (stack e) m a (project e f tr) := by
   obtain ⟨_,_,pre⟩ := beginCall h v
   obtain ⟨_,_,xs,inv⟩ := invoke h v ent pre
-  obtain ⟨z,f,walk,ret,post⟩ := afterCall h v ent inv.post inv.ready
+  obtain ⟨z,f,walk,ret,_,post⟩ := afterCall h v ent inv.post inv.ready
   obtain ⟨rd,wr⟩ := visibleTrace v inv
   have cl := callTrace h inv
   have obs : Observed k e m a l (trace k e m a l xs) := by

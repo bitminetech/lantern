@@ -1,0 +1,124 @@
+import LanternProofs.ChurnUpdateResult
+import LanternProofs.X86_64.ChurnUpdate.Program
+
+namespace Lantern.Proofs.X86_64.ChurnUpdate
+
+open X86
+open Lantern.Models
+open Lantern.Models.X86_64
+open Lantern.Reference
+open Lantern.Reference.ChurnUpdate
+open Lantern.Contract
+open Lantern.Proofs.X86_64.Contract
+open Lantern.Proofs.X86_64.Helpers
+open Lantern.Proofs.X86_64.Helpers.Mem
+
+open Lantern.Proofs.ChurnUpdate
+set_option linter.unusedSimpArgs false
+set_option maxHeartbeats 1200000
+set_option maxRecDepth 16000
+
+variable {e : Env} {m : Memory} {a : Args} {s t b : Cpu} {i p n k : Nat}
+
+
+abbrev Log := List (Val × Instr)
+abbrev origin (e : Env) := e.base
+abbrev Site := Lantern.Proofs.X86_64.ActivationChurn.Site
+def later (a : Args) := decide (a.fork = Fork.gloas)
+def target (e : Env) (a : Args) := e.base + (if later a then 400#64 else 320#64)
+def lateSite (e : Env) (a : Args) (l : Site) : Site := ⟨target e a,l.chain⟩
+
+def lateEnv (e : Env) (a : Args) (l : Site) (s : Cpu) :=
+  Lantern.Proofs.X86_64.ActivationChurn.child .exit e (lateSite e a l) s
+
+def earlyEnv (e : Env) (a : Args) (l : Site) (s : Cpu) :=
+  let c := { e with base := target e a, textSize := 66, entryOffset := 0, cpu := s, bound := 216, valid := True }
+  { c with
+    fetch := Lantern.Proofs.X86_64.ActivationChurn.fetch .balance c l
+    loaded := fun mem => bytesLoaded (Lantern.Proofs.X86_64.ActivationChurn.linkedBytes (Lantern.Proofs.X86_64.ActivationChurn.disp c l) .balance) c.base mem ∧
+      (Lantern.Proofs.X86_64.ActivationChurn.child .balance c l s).loaded mem }
+
+def sub (e : Env) (a : Args) (l : Site) (s : Cpu) :=
+  if later a then lateEnv e a l s else earlyEnv e a l s
+def layers (e : Env) (a : Args) (l : Site) (s : Cpu) (b : Lantern.Reference.BalanceChurn.Args) : Prop :=
+  if later a then Lantern.Proofs.X86_64.BalanceChurn.Layout .exit (lateEnv e a l s) b l.chain
+  else Lantern.Proofs.X86_64.ActivationChurn.Layout .balance (earlyEnv e a l s) b l
+def images (e : Env) (a : Args) (l : Site) (q : Val) :=
+  if later a then Lantern.Proofs.X86_64.ActivationChurn.images (lateSite e a l) q
+  else (q - target e a).toNat < 66 ∨ Lantern.Proofs.X86_64.ActivationChurn.images l q
+
+def fetch (e : Env) (a : Args) (l : Site) (s : Cpu) :=
+  if (s.rip-e.base).toNat < 210 then fetchAt (imageBytes a.preset (later a)) (instrAt a.preset (later a)) e.base s
+  else (sub e a l e.cpu).fetch s
+
+structure Layout (e : Env) (a : Args) (l : Site) : Prop where
+  text : e.textSize = 210
+  offset : e.entryOffset = 0
+  valid : e.valid = True
+  code : e.fetch = fetch e a l
+  loaded : e.loaded = (fun mem => bytesLoaded (imageBytes a.preset (later a)) e.base mem ∧
+    (sub e a l e.cpu).loaded mem)
+  canon : canonical (target e a) = true
+  name : e.calleeName (target e a) = (if later a then "lantern_get_exit_churn_limit"
+    else "lantern_get_activation_exit_churn_limit")
+  perm : ∀ q, (q - target e a).toNat < (if later a then 94 else 66) →
+    e.authority.readable q ∧ e.authority.executable q ∧ ¬e.authority.writable q
+  apart : ∀ p, Contract.code e p → ¬images e a l p
+  inner : layers e a l e.cpu a.toLimit
+  separate : ∀ p, argumentByte a p → ¬stack e p
+  scratch : ∀ p, Within a.scratch a.scratchBytes p → e.authority.readable p ∧ e.authority.writable p
+
+abbrev admitted (e : Env) (m : Memory) (a : Args) :=
+  (∃ l, Layout e a l) ∧ Admissible (argsList a) (readable a) (writable .exit a) e m ∧ e.bound = 280
+
+theorem initial (ha : admitted e m a) : bytesLoaded (imageBytes a.preset (later a)) e.base e.cpu.mem := by
+  obtain ⟨_,h⟩ := ha.1
+  have ld := ha.2.1.loaded
+  rw [h.loaded] at ld
+  exact ld.1
+
+theorem getOp (ha : admitted e m a) (load : bytesLoaded (imageBytes a.preset (later a)) e.base s.mem)
+    {op : Instr} (pc : s.rip = e.base + addr i) (hi : instrAt a.preset (later a) i = some op)
+    (bound : i < 210 ∧ i + op.len ≤ 210) : e.fetch s = some op := by
+  obtain ⟨_,h⟩ := ha.1
+  have inside : (s.rip-e.base).toNat < 210 := by
+    rw [pc];exact Lantern.Proofs.X86_64.ActivationChurn.offset_lt (by decide) bound.1
+  rw [h.code,fetch,ite_eq_left inside]
+  exact fetchAt_of_loaded _ _ _ _ i op load pc hi (by rw [bodySize];exact bound.2) (by omega)
+
+theorem subFetch {l : Site} (h : Layout e a l) (s t : Cpu) (i : Instr)
+    (hit : (sub e a l s).fetch t = some i) : e.fetch t = some i := by
+  have img : images e a l t.rip := by
+    unfold sub at hit
+    unfold images
+    split at hit
+    next g =>
+      rw [ite_eq_left g]
+      exact Lantern.Proofs.X86_64.ActivationChurn.calleeImage (k:=.exit) (e:=e) (l:=lateSite e a l) (s:=s) hit
+    next g =>
+      rw [ite_eq_right g]
+      change Lantern.Proofs.X86_64.ActivationChurn.fetch .balance (earlyEnv e a l s) l t = some i at hit
+      unfold Lantern.Proofs.X86_64.ActivationChurn.fetch at hit
+      split at hit
+      next j hj =>
+        left
+        unfold fetchAt at hj
+        dsimp only at hj
+        split at hj
+        next ins eq =>
+          have z := Lantern.Proofs.X86_64.ActivationChurn.instrAt_lt eq
+          rw [Lantern.Proofs.X86_64.ActivationChurn.linkedBytes_size] at z
+          exact z
+        next => contradiction
+      next =>
+        right
+        exact Lantern.Proofs.X86_64.ActivationChurn.calleeImage (k:=.balance) (e:=earlyEnv e a l s) (l:=l) (s:=s) hit
+  have absent : ¬(t.rip-e.base).toNat < 210 := fun cp =>
+    h.apart _ (by unfold Contract.code;rw [h.text];exact cp) img
+  rw [h.code,fetch,ite_eq_right absent]
+  unfold sub at hit ⊢
+  split <;> rename_i g
+  · rw [ite_eq_left g] at hit;exact hit
+  · rw [ite_eq_right g] at hit;exact hit
+
+end Lantern.Proofs.X86_64.ChurnUpdate

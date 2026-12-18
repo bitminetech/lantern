@@ -14,13 +14,14 @@ open Lantern.Proofs.X86_64.Helpers
 open Lantern.Proofs.X86_64.Helpers.Mem
 
 
-variable {k : Kind} {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {k : Kind} {e d viewer : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : Cpu}
 
 set_option linter.constructorNameAsVariable false in
 set_option maxHeartbeats 400000 in
-theorem invoke (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
-    (pre : Pre k e a l s) : ∃ t tr, Invocation k e m a l s t tr := by
+theorem invoke (h : Layout k e a l) (v : Valid k e m a)
+    (inc : ∀ p, stack e p → stack viewer p) (ent : Entry k m a)
+    (pre : Pre k e viewer a l s) : ∃ t tr, Invocation k e viewer m a l s t tr := by
   have inp := inputEq v ent pre
   have en := inp.enter ent (tmpSlot h v ent)
   have same : Lantern.Reference.BalanceCall.Inputs m s.mem.read (activeArgs e a) :=
@@ -28,21 +29,21 @@ theorem invoke (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
       ((pre.outside p (fun st => (v.stackApart p st).2.1 (.inl hp))).trans (v.memory p)).symm)
   have incl : ∀ p, stack (child k e l s) p → stack e p := fun p hp => (childStack h v pre.sp p hp).1
   obtain ⟨t,tr,o,ret,live,unch,res⟩ :=
-    Lantern.Proofs.X86_64.BalanceChurn.evalIn (nestedLayout h v pre) (enter h v ent pre) en e incl
-  have write : dataBytes e true (obs s tr) = [] := by
+    Lantern.Proofs.X86_64.BalanceChurn.evalIn (nestedLayout h v pre) (enter h v ent pre) en viewer (fun p hp => inc p (incl p hp))
+  have write : dataBytes viewer true (obs s tr) = [] := by
     refine o.part.writesEq.trans ?_
     unfold Lantern.Proofs.X86_64.BalanceChurn.stores
     split
-    · change visible e (addr (tmp e)) = []
+    · change visible viewer (addr (tmp e)) = []
       have eq : addr (tmp e) = rsp e - 24#64 := by
         simp only [tmp,slot,addr,BitVec.ofNat_toNat,BitVec.setWidth_eq]
       rw [eq]
-      exact masked h v 24 (by decide)
+      exact masked h v inc 24 (by decide)
     · rfl
-  have rd : dataBytes e false (obs s tr) = nestedReads e k m a := by
+  have rd : dataBytes viewer false (obs s tr) = nestedReadsIn viewer e k m a := by
     refine o.part.readsEq.trans ?_
-    unfold nestedReads Lantern.Proofs.X86_64.BalanceChurn.added
-    rw [subArgs pre,Lantern.Proofs.X86_64.BalanceChurn.readsEq (e := e) same]
+    unfold nestedReadsIn Lantern.Proofs.X86_64.BalanceChurn.added
+    rw [subArgs pre,Lantern.Proofs.X86_64.BalanceChurn.readsEq (e := viewer) same]
     simp only [subStatus (e := e) inp]
   have pcs : tr.map Prod.fst = calleePCs e l k m a := by
     refine o.pcs.trans ?_

@@ -14,7 +14,7 @@ open Lantern.Proofs.X86_64.Helpers
 open Lantern.Proofs.X86_64.Helpers.Mem
 
 
-variable {k : Kind} {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {k : Kind} {e d viewer : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : Cpu}
 
 
@@ -32,7 +32,7 @@ structure Resume (k : Kind) (e : Contract.Env) (m : Memory) (a : Args) (t : Cpu)
   result : (t.regs.get .rax).toNat = Status.OK →
     HoldsU64 t.mem.read (tmp e) (Lantern.Reference.BalanceChurn.rounded k m a)
 
-theorem restore (h : Layout k e a l) (v : Valid k e m a) (pre : Pre k e a l s)
+theorem restore (h : Layout k e a l) (v : Valid k e m a) (pre : Pre k e viewer a l s)
     (unch : ∀ p, ¬Within (tmp e) 8 p → ¬stack (child k e l s) p → t.mem.read p = s.mem.read p)
     (b : Nat) (hb : b = 0 ∨ b = 32 ∨ b = 40) :
     t.mem.readSize .q (rsp e - BitVec.ofNat 64 b) =
@@ -51,7 +51,7 @@ theorem restore (h : Layout k e a l) (v : Valid k e m a) (pre : Pre k e a l s)
     have := (childStack h v pre.sp _ bad).2
     omega
 
-theorem liftBound (pre : Pre k e a l s) {xs : List (Cpu × Instr)}
+theorem liftBound (pre : Pre k e viewer a l s) {xs : List (Cpu × Instr)}
     (hb : Lantern.Proofs.X86_64.BalanceChurn.bounded (child k e l s) xs) : bounded e xs := by
   intro y hy
   have d : (s.regs.get .rsp + 8 - y.1.regs.get .rsp).toNat ≤ 168 := hb y hy
@@ -100,7 +100,7 @@ theorem shifted (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
   intro p hp
   exact same p (.inl hp)
 
-theorem subArgs (pre : Pre k e a l s) :
+theorem subArgs (pre : Pre k e viewer a l s) :
     Lantern.Proofs.X86_64.BalanceChurn.args (child k e l s) (args e a) = activeArgs e a := by
   have loc : Lantern.Proofs.X86_64.BalanceChurn.tmp (child k e l s) = slot e 72 := by
     change (s.regs.get .rsp - 24#64).toNat = (rsp e - 72#64).toNat
@@ -110,8 +110,10 @@ theorem subArgs (pre : Pre k e a l s) :
   rw [loc]
   rfl
 
-def nestedReads (e : Contract.Env) (k : Kind) (m : Memory) (a : Args) :=
-  Lantern.Proofs.X86_64.BalanceChurn.calleeReads e m (activeArgs e a) ++ Lantern.Proofs.X86_64.BalanceChurn.added e k m (args e a)
+def nestedReadsIn (viewer e : Contract.Env) (k : Kind) (m : Memory) (a : Args) :=
+  Lantern.Proofs.X86_64.BalanceChurn.calleeReads viewer m (activeArgs e a) ++ Lantern.Proofs.X86_64.BalanceChurn.added viewer k m (args e a)
+
+def nestedReads (e : Contract.Env) := nestedReadsIn e e
 
 def calleePCs (e : Contract.Env) (l : Site) (k : Kind) (m : Memory) (a : Args) :=
   let c := child k e l e.cpu
@@ -133,9 +135,9 @@ theorem subStatus (inp : Lantern.Reference.ActivationCall.Inputs k m n a) :
   unfold Lantern.Proofs.X86_64.BalanceChurn.good
   rw [aux]
 
-structure Invocation (k : Kind) (e : Contract.Env) (m : Memory) (a : Args) (l : Site)
+structure Invocation (k : Kind) (e viewer : Contract.Env) (m : Memory) (a : Args) (l : Site)
     (s t : Cpu) (tr : Trace) : Prop where
-  part : Chunk e s t tr (nestedReads e k m a) [] ["lantern_get_total_active_balance","lantern_get_current_epoch"]
+  part : Chunk e viewer s t tr (nestedReadsIn viewer e k m a) [] ["lantern_get_total_active_balance","lantern_get_current_epoch"]
   closed : closes 0 tr = true
   pcs : tr.map Prod.fst = calleePCs e l k m a
   len : tr.length ≤ Lantern.Proofs.X86_64.BalanceChurn.stepBound m a

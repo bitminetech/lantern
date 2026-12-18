@@ -11383,6 +11383,42 @@
           ]
         }
       },
+      "lantern_compute_exit_epoch_and_update_churn": {
+        "contract": "Lantern.Reference.ComputeExitEpochAndUpdateChurn",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_compute_exit_epoch_and_update_churn.equal",
+          "step_bound": "Lantern.X86_64.lantern_compute_exit_epoch_and_update_churn.stepBound",
+          "machine": "Lantern.X86_64.lantern_compute_exit_epoch_and_update_churn.machine",
+          "public_trace": "Lantern.X86_64.lantern_compute_exit_epoch_and_update_churn.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_compute_exit_epoch_and_update_churn.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_compute_exit_epoch_and_update_churn.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_compute_exit_epoch_and_update_churn.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_compute_exit_epoch_and_update_churn.equal",
+          "step_bound": "Lantern.ARM64.lantern_compute_exit_epoch_and_update_churn.stepBound",
+          "machine": "Lantern.ARM64.lantern_compute_exit_epoch_and_update_churn.machine",
+          "public_trace": "Lantern.ARM64.lantern_compute_exit_epoch_and_update_churn.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_compute_exit_epoch_and_update_churn.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_compute_exit_epoch_and_update_churn.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_compute_exit_epoch_and_update_churn.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_compute_exit_epoch_and_update_churn.equal",
+          "step_bound": "Lantern.RISCV64.lantern_compute_exit_epoch_and_update_churn.stepBound",
+          "machine": "Lantern.RISCV64.lantern_compute_exit_epoch_and_update_churn.machine",
+          "public_trace": "Lantern.RISCV64.lantern_compute_exit_epoch_and_update_churn.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_compute_exit_epoch_and_update_churn.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_compute_exit_epoch_and_update_churn.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_compute_exit_epoch_and_update_churn.Equal"
+          ]
+        }
+      },
       "lantern_compute_committee": {
         "contract": "Lantern.Reference.ComputeCommittee",
         "x86_64": {
