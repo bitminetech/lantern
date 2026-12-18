@@ -21,6 +21,7 @@ import struct
 
 LEAF = "lantern_sr_hash"
 FORKS = ac.FORKS
+ROOT_FN = "lantern_merkle_root"
 MERKLE = "lantern_is_valid_merkle_branch"
 GET_DOMAIN = "lantern_get_domain"
 DOMAIN = "lantern_compute_domain"
@@ -199,7 +200,55 @@ def check_merkle(target, preset, fork, leaf, sha, stem, named, syms, obj, origin
     return entry, patched, sites
 
 
-def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=False, fork_data=False, domain=False, get_domain=False, merkle=False):
+def check_root(target, preset, fork, leaf, sha, stem, named, syms, obj, origin, read):
+    isa = target.split("-")[1]
+    entry = leaf + (736 if isa == "riscv64" else 624)
+    if ROOT_FN in syms:
+        ac.require(entry in syms[ROOT_FN], "unexpected frontier root placement")
+    image, relocs = function_image(target, preset, fork, ROOT_FN)
+    direct = [(at, kind) for at, name, kind in relocs if name == LEAF]
+    ac.require(len(direct) == 1, "expected one hash call")
+    if isa == "riscv64":
+        # The loop back edge uses an uncompressed JAL with rd=x0.
+        ac.require(relocs[-1] == (240, ".local+0x58", "R_RISCV_JAL") and
+                   image[240:244] == bytes.fromhex("6f000000"), "wrong loop back edge")
+        image = bytearray(image)
+        d = (88 - 240) & 0x1fffff
+        word = ((d & 0x100000) << 11) | ((d & 0x7fe) << 20) | ((d & 0x800) << 9) | (d & 0xff000)
+        struct.pack_into("<I", image, 240, word | 0x6f)
+        relocs = relocs[:-1]
+    patched = linked_image(image, [(at, SHA if name == LEAF else name, kind)
+                                   for at, name, kind in relocs], isa, entry, leaf)
+    ac.require(entry + len(patched) <= sha and read(entry, len(patched)) == patched,
+               f"{stem}: wrong frontier root body")
+    at = direct[0][0]
+    dest, delta, _ = signed_call(isa, read, entry, at)
+    ac.require(dest == leaf and (isa != "riscv64" or entry+at+delta == leaf), "wrong hash destination")
+    name = "initialize_beacon_state_from_eth1"
+    start = named(stem + name)
+    code = read(start, obj.functions["lantern_" + name].size)
+    sites = slot.decoded_calls(isa, code, start, entry)
+    ac.require(len(sites) == 2, f"{stem}: missing deposit or validator root call")
+    calls = []
+    for depth, off in zip((32, 40), sites):
+        site = start + off
+        dest, disp, operand = signed_call(isa, read, site, int(isa == "x86_64"))
+        ac.require(dest == entry and (isa != "riscv64" or site+disp == entry), "wrong root target")
+        # The Phase0 initializer passes a pointer to its local depth word.
+        if isa == "arm64":
+            adapter = struct.pack("<III", 0xd2800009 | depth << 5, 0xf90053e9, 0x910283e2)
+        elif isa == "x86_64":
+            adapter = bytes.fromhex("48c7442460") + struct.pack("<I", depth) + bytes.fromhex("488d542460")
+        else:
+            adapter = struct.pack("<IHH", depth << 20 | 0x293, 0xe096, 0x0090)
+        ac.require(adapter in code[off-32:off], f"{stem}: missing depth {depth} adapter")
+        calls.append(dict(caller=stem+name, entry=start, site=site, target=dest, depth=depth,
+                          resume=site+slot.CALL_BYTES[isa], displacement=disp,
+                          operand=operand.hex(), caller_sha256=hashlib.sha256(code).hexdigest()))
+    return entry, patched, calls
+
+
+def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=False, fork_data=False, domain=False, get_domain=False, merkle=False, merkle_root=False):
     domain = domain or get_domain
     fork_data = fork_data or domain
     os_name, isa = target.split("-")
@@ -232,7 +281,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
             blob = bytearray()
             sha = named((prefix if app else "") + SERIAL)
             ac.require(read(sha, len(callee)) == callee, f"{path}: serial SHA bytes differ")
-            for fork in FORKS:
+            for fork in (("phase0",) if merkle_root else FORKS):
                 stem = (prefix if app else "") + "lantern_" + fork + "_"
                 obj = objects(directory, preset, prefix, fork, os_name, isa)
                 branch = named(stem + "state_branch")
@@ -289,10 +338,11 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                         calls.append(dict(caller=stem + name, entry=start, site=site, target=dest,
                                           resume=site+slot.CALL_BYTES[isa], displacement=disp,
                                           operand=operand.hex(), caller_sha256=hashlib.sha256(caller).hexdigest()))
-                if merkle:
-                    address, image, sites = check_merkle(
+                if merkle or merkle_root:
+                    check = check_root if merkle_root else check_merkle
+                    address, image, sites = check(
                         target, preset, fork, leaf, sha, stem, named, syms, obj, origin, read)
-                    entries.append(dict(name=MERKLE, fork=fork, profile=profile, address=address, bias=bias,
+                    entries.append(dict(name=ROOT_FN if merkle_root else MERKLE, fork=fork, profile=profile, address=address, bias=bias,
                                         tail=leaf, sha=sha, sha_bytes_sha256=hashlib.sha256(callee).hexdigest(),
                                         tail_sha256=hashlib.sha256(code).hexdigest(), calls=sites,
                                         code_bytes=len(image), body_sha256=hashlib.sha256(image).hexdigest()))
@@ -359,9 +409,9 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 if bodies and app:
                     blob += struct.pack("<QQQQ", leaf % 4096, len(code), sha-leaf, len(callee)) + code + callee
             if bodies and app:
-                label = "is-valid-merkle-branch" if merkle else "get-domain" if get_domain else "compute-domain" if domain else "fork-data-root" if fork_data else "sr-hash"
+                label = "merkle-root" if merkle_root else "is-valid-merkle-branch" if merkle else "get-domain" if get_domain else "compute-domain" if domain else "fork-data-root" if fork_data else "sr-hash"
                 (directory / f"{label}-{preset}-{profile}.bin").write_bytes(blob)
-        for name in (MERKLE if merkle else GET_DOMAIN if get_domain else DOMAIN if domain else FORK_DATA if fork_data else LEAF,):
+        for name in (ROOT_FN if merkle_root else MERKLE if merkle else GET_DOMAIN if get_domain else DOMAIN if domain else FORK_DATA if fork_data else LEAF,):
             if name in syms:
                 ac.require({x["address"] for x in entries if x["name"] == name} == syms[name],
                            f"{path}: unbound {name}")
@@ -382,9 +432,10 @@ if __name__ == "__main__":
     parser.add_argument("--domain", action="store_true")
     parser.add_argument("--get-domain", action="store_true")
     parser.add_argument("--merkle", action="store_true")
+    parser.add_argument("--root", action="store_true")
     args = parser.parse_args()
-    records = check_target(args.directory, args.target, args.nm, args.write_bodies, args.all_binaries, args.fork_data, args.domain, args.get_domain, args.merkle)
-    if args.write_bodies and not args.fork_data and not args.domain and not args.get_domain and not args.merkle:
+    records = check_target(args.directory, args.target, args.nm, args.write_bodies, args.all_binaries, args.fork_data, args.domain, args.get_domain, args.merkle, args.root)
+    if args.write_bodies and not args.fork_data and not args.domain and not args.get_domain and not args.merkle and not args.root:
         write_certificates(args.directory / "SrHashLinked.lean", args.target.split("-")[1], records)
     for report in records:
         print(json.dumps(report, sort_keys=True))

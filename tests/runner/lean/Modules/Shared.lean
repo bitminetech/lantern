@@ -217,6 +217,7 @@ import LanternReference.MergeTransitionBlock
 import LanternReference.MerkleAdd
 import LanternReference.MerkleAddEthLib
 import LanternReference.MerkleBranch
+import LanternReference.MerkleRoot
 import LanternReference.MerkleZeros
 import LanternReference.MetricsObserve
 import LanternReference.NextForkEpoch
@@ -475,6 +476,9 @@ import LanternProofs.MatchingTargetArithmetic
 import LanternProofs.MergeTransitionBlock
 import LanternProofs.MerkleBranch
 import LanternProofs.MerkleBranchStage
+import LanternProofs.MerkleRoot
+import LanternProofs.MerkleRootMemory
+import LanternProofs.MerkleRootRound
 import LanternProofs.MerkleZeros
 import LanternProofs.MetricsObserve.Linked
 import LanternProofs.MetricsObserve.WitnessBytes

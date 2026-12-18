@@ -565,6 +565,62 @@ SPEC_FUNCTION is_valid_merkle_branch
     .option pop
 SPEC_END is_valid_merkle_branch
 
+.if FORK == FORK_PHASE0
+/* Deposit and validator frontiers. Start with zeroNode(0). At level i
+ * use branch[i] on the left for a set count bit, zeros[i] on the right
+ * otherwise. The last round mixes in the little-endian count at L+128. */
+LOCAL_FUNCTION lantern_merkle_root
+    .option push
+    .option norvc
+    ENTER 160
+    addi    s1, a0, 8
+    ld      s2, 0(a2)
+    ld      s3, 0(a0)
+    mv      s4, a1
+    mv      s5, a3
+    mv      s6, a1
+    sd      s3, (L + 128)(sp)
+    sd      zero, (L + 136)(sp)
+    sd      zero, (L + 144)(sp)
+    sd      zero, (L + 152)(sp)
+1:  mv      t0, s6
+    addi    t1, sp, (L + 128)
+    beqz    s2, 2f
+    mv      t1, s4
+    andi    t2, s3, 1
+    beqz    t2, 2f
+    mv      t0, s1
+    mv      t1, s6
+2:  .irp off, 0, 8, 16, 24
+    ld      t2, \off(t0)
+    sd      t2, (L + 24 + \off)(sp)
+    ld      t2, \off(t1)
+    sd      t2, (L + 56 + \off)(sp)
+    .endr
+    li      t2, 64
+    sd      t2, (L + 88)(sp)
+    addi    a0, sp, (L + 24)
+    addi    a1, sp, (L + 88)
+    addi    a2, sp, L
+    addi    a3, sp, (L + 96)
+    call    lantern_sr_hash
+    addi    s6, sp, (L + 96)
+    beqz    s2, 3f
+    addi    s1, s1, 32
+    addi    s4, s4, 32
+    srli    s3, s3, 1
+    addi    s2, s2, -1
+    j       1b
+3:  .irp off, 0, 8, 16, 24
+    ld      t1, \off(s6)
+    sd      t1, \off(s5)
+    .endr
+    li      a0, LANTERN_OK
+    LEAVE 160
+    .option pop
+END_FUNCTION lantern_merkle_root
+.endif
+
 .if FORK > FORK_PHASE0
 
 /* Copy the 41 zero roots from the first pointer to the work area at the second. */

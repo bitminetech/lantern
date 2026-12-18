@@ -16,6 +16,11 @@
  * docs/reference/state.md#function-lantern_zero
  */
 
+/* lantern_merkle_root(tree, zeros, depth, out)
+ * docs/reference/genesis.md#function-lantern_merkle_root
+ * Four pointers. Read *depth levels and write the length-mixed root to out.
+ */
+
 /* lantern_is_valid_merkle_branch(leaf, branch, depth, index, root, out)
  * docs/reference/helpers.md#function-lantern_is_valid_merkle_branch
  * Six pointers. Read *depth siblings and write one Boolean word to out.

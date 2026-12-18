@@ -53,62 +53,6 @@ LOCAL_FUNCTION lantern_merkle_add
     LEAVE 112
 END_FUNCTION lantern_merkle_add
 
-/*
- * The root of tree a0 as a list of depth a2 levels, its length mixed in, at a3; a1 holds the zero hashes.
- * s1 tree, s2 zeros, s3 depth, s4 out, s5 size, s6 level. Locals: L the hash pair, L+64 the digest.
- */
-LOCAL_FUNCTION lantern_merkle_root
-    ENTER 96
-    mv      s1, a0
-    mv      s2, a1
-    mv      s3, a2
-    mv      s4, a3
-    ld      s5, 0(s1)
-    addi    a0, sp, (L + 32)                # node = zero, in the pair's right half
-    li      a1, 32
-    ZERO_ALIGNED a0, a1, (88 + 96)
-    li      s6, 0
-1:  bgeu    s6, s3, 4f
-    andi    t0, s5, 1
-    beqz    t0, 2f
-    slli    t1, s6, 5                       # odd: hash(branch[level] + node)
-    add     t1, s1, t1
-    addi    t1, t1, 8
-    addi    t0, sp, L
-    COPY32  t0, t1
-    j       3f
-2:  addi    t0, sp, L                       # even: hash(node + zero_hashes[level])
-    addi    t1, sp, (L + 32)
-    COPY32  t0, t1
-    slli    t1, s6, 5
-    add     t1, s2, t1
-    addi    t0, sp, (L + 32)
-    COPY32  t0, t1
-3:  addi    a0, sp, L
-    ADDRESS a1, .Lsha256_length_64
-    addi    a2, sp, (L + 64)
-    call    lantern_sha256_short
-    addi    t0, sp, (L + 32)
-    addi    t1, sp, (L + 64)
-    COPY32  t0, t1
-    srli    s5, s5, 1
-    addi    s6, s6, 1
-    j       1b
-4:  addi    t0, sp, L                       # hash(node + the length as 32 bytes, little endian)
-    addi    t1, sp, (L + 32)
-    COPY32  t0, t1
-    addi    a0, sp, (L + 32)
-    li      a1, 32
-    ZERO_ALIGNED a0, a1, (88 + 96)
-    ld      t0, 0(s1)
-    sd      t0, (L + 32)(sp)
-    addi    a0, sp, L
-    ADDRESS a1, .Lsha256_length_64
-    mv      a2, s4
-    call    lantern_sha256_short
-    LEAVE 96
-END_FUNCTION lantern_merkle_root
-
 /* Copy the first MERKLE_DEPTH roots of the read-only SSZ table to the genesis work area. */
 LOCAL_FUNCTION lantern_merkle_zeros
     UNWIND_END_PROLOGUE
@@ -192,7 +136,7 @@ SPEC_END initialize_beacon_state_from_eth1_size
 /*
  * s1 eth1_block_hash, s2 room, s3 config, s4 scratch, s5 out, s6 cursor or index,
  * s7 deposit count, s8 deposits, s9 scratch size, s10 extras: tree, zeros, body.
- * Locals: L eth1_timestamp, L+8 size, L+16 result, L+24 root (32), L+56 count.
+ * Locals: L eth1_timestamp, L+8 size, L+16 result, L+24 root (32), L+56 count, L+64 depth.
  */
 SPEC_FUNCTION initialize_beacon_state_from_eth1
     ENTER 80
@@ -287,7 +231,9 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
     mv      a0, s10                         # eth1_data.deposit_root = hash_tree_root(deposit_data_list)
     li      t0, TREE_BYTES
     add     a1, s10, t0
-    li      a2, DEPOSIT_CONTRACT_TREE_DEPTH
+    li      t0, DEPOSIT_CONTRACT_TREE_DEPTH
+    sd      t0, (L + 64)(sp)
+    addi    a2, sp, (L + 64)
     ADDQ    a3, s5, BeaconState_eth1_data + Eth1Data_deposit_root
     call    lantern_merkle_root
     li      t0, GENESIS_EXTRA
@@ -347,7 +293,9 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
 52: mv      a0, s10
     li      t0, TREE_BYTES
     add     a1, s10, t0
-    li      a2, MERKLE_DEPTH
+    li      t0, MERKLE_DEPTH
+    sd      t0, (L + 64)(sp)
+    addi    a2, sp, (L + 64)
     ADDQ    a3, s5, BeaconState_genesis_validators_root
     call    lantern_merkle_root
 8:  li      a0, LANTERN_OK

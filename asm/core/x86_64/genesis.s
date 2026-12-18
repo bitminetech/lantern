@@ -52,64 +52,6 @@ LOCAL_FUNCTION lantern_merkle_add
     LEAVE 112
 END_FUNCTION lantern_merkle_add
 
-/*
- * The root of tree rdi as a list of depth rdx levels, its length mixed in, at rcx; rsi holds the zero hashes.
- * rbx tree, rbp zeros, r12 depth, r13 out, r14 size, r15 level. Locals: L the hash pair, L+64 the digest.
- */
-LOCAL_FUNCTION lantern_merkle_root
-    ENTER 96
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    mov     %rcx, %r13
-    mov     (%rbx), %r14
-    lea     (L + 32)(%rsp), %rdi            # node = zero, in the pair's right half
-    mov     $32, %esi
-    ZERO_ALIGNED %rdi, %rsi, (L + 96)
-    xor     %r15d, %r15d
-1:  cmp     %r12, %r15
-    jae     4f
-    test    $1, %r14
-    jz      2f
-    mov     %r15, %rax                      # odd: hash(branch[level] + node)
-    shl     $5, %rax
-    lea     8(%rbx,%rax), %rax
-    lea     L(%rsp), %rcx
-    COPY32  %rcx, %rax
-    jmp     3f
-2:  lea     L(%rsp), %rcx                   # even: hash(node + zero_hashes[level])
-    lea     (L + 32)(%rsp), %rax
-    COPY32  %rcx, %rax
-    mov     %r15, %rax
-    shl     $5, %rax
-    add     %rbp, %rax
-    lea     (L + 32)(%rsp), %rcx
-    COPY32  %rcx, %rax
-3:  lea     L(%rsp), %rdi
-    ADDRESS %rsi, .Lsha256_length_64
-    lea     (L + 64)(%rsp), %rdx
-    call    lantern_sha256_short
-    lea     (L + 32)(%rsp), %rcx
-    lea     (L + 64)(%rsp), %rax
-    COPY32  %rcx, %rax
-    shr     $1, %r14
-    inc     %r15
-    jmp     1b
-4:  lea     L(%rsp), %rcx                   # hash(node + the length as 32 bytes, little endian)
-    lea     (L + 32)(%rsp), %rax
-    COPY32  %rcx, %rax
-    lea     (L + 32)(%rsp), %rdi
-    mov     $32, %esi
-    ZERO_ALIGNED %rdi, %rsi, (L + 96)
-    mov     (%rbx), %rax
-    mov     %rax, (L + 32)(%rsp)
-    lea     L(%rsp), %rdi
-    ADDRESS %rsi, .Lsha256_length_64
-    mov     %r13, %rdx
-    call    lantern_sha256_short
-    LEAVE 96
-END_FUNCTION lantern_merkle_root
-
 /* Copy the first MERKLE_DEPTH roots of the read-only SSZ table to the genesis work area. */
 LOCAL_FUNCTION lantern_merkle_zeros
     UNWIND_END_PROLOGUE
@@ -184,7 +126,7 @@ SPEC_END initialize_beacon_state_from_eth1_size
 /*
  * rbx eth1_block_hash, rbp room, r12 config, r13 scratch, r14 out, r15 cursor or index,
  * S7 deposit count, S8 deposits, S9 scratch size, S10 extras: tree, zeros, body.
- * Locals: L eth1_timestamp, L+8 size, L+16 result, L+24 root (32), L+56 count.
+ * Locals: L eth1_timestamp, L+8 size, L+16 result, L+24 root (32), L+56 count, L+64 depth.
  */
 SPEC_FUNCTION initialize_beacon_state_from_eth1
     ENTER (80 + 16)
@@ -284,7 +226,8 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
     call    lantern_merkle_add
     mov     S10(%rsp), %rdi                 # eth1_data.deposit_root = hash_tree_root(deposit_data_list)
     lea     TREE_BYTES(%rdi), %rsi
-    mov     $DEPOSIT_CONTRACT_TREE_DEPTH, %edx
+    movq    $DEPOSIT_CONTRACT_TREE_DEPTH, (L + 64)(%rsp)
+    lea     (L + 64)(%rsp), %rdx
     lea     (BeaconState_eth1_data + Eth1Data_deposit_root)(%r14), %rcx
     call    lantern_merkle_root
     mov     S9(%rsp), %rax
@@ -350,7 +293,8 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
     jmp     51b
 52: mov     S10(%rsp), %rdi
     lea     TREE_BYTES(%rdi), %rsi
-    mov     $MERKLE_DEPTH, %edx
+    movq    $MERKLE_DEPTH, (L + 64)(%rsp)
+    lea     (L + 64)(%rsp), %rdx
     lea     BeaconState_genesis_validators_root(%r14), %rcx
     call    lantern_merkle_root
 8:  xor     %eax, %eax

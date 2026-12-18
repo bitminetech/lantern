@@ -562,6 +562,60 @@ SPEC_FUNCTION is_valid_merkle_branch
     LEAVE 128
 SPEC_END is_valid_merkle_branch
 
+.if FORK == FORK_PHASE0
+/* Deposit and validator frontiers. Start with zeroNode(0). At level i
+ * use branch[i] on the left for a set count bit, zeros[i] on the right
+ * otherwise. The last round mixes in the little-endian count at L+128. */
+LOCAL_FUNCTION lantern_merkle_root
+    ENTER 160
+    lea     8(%rdi), %rbx
+    mov     (%rdx), %rbp
+    mov     (%rdi), %r12
+    mov     %rsi, %r13
+    mov     %rcx, %r14
+    mov     %rsi, %r15
+    mov     %r12, (L + 128)(%rsp)
+    movq    $0, (L + 136)(%rsp)
+    movq    $0, (L + 144)(%rsp)
+    movq    $0, (L + 152)(%rsp)
+1:  mov     %r15, %rdi
+    lea     (L + 128)(%rsp), %rsi
+    test    %rbp, %rbp
+    jz      2f
+    mov     %r13, %rsi
+    test    $1, %r12
+    jz      2f
+    mov     %rbx, %rdi
+    mov     %r15, %rsi
+2:  .irp off, 0, 8, 16, 24
+    mov     \off(%rdi), %rax
+    mov     %rax, (L + 24 + \off)(%rsp)
+    mov     \off(%rsi), %rax
+    mov     %rax, (L + 56 + \off)(%rsp)
+    .endr
+    movq    $64, (L + 88)(%rsp)
+    lea     (L + 24)(%rsp), %rdi
+    lea     (L + 88)(%rsp), %rsi
+    lea     L(%rsp), %rdx
+    lea     (L + 96)(%rsp), %rcx
+    call    lantern_sr_hash
+    lea     (L + 96)(%rsp), %r15
+    test    %rbp, %rbp
+    jz      3f
+    add     $32, %rbx
+    add     $32, %r13
+    shr     $1, %r12
+    dec     %rbp
+    jmp     1b
+3:  .irp off, 0, 8, 16, 24
+    mov     \off(%r15), %rdx
+    mov     %rdx, \off(%r14)
+    .endr
+    xor     %eax, %eax
+    LEAVE 160
+END_FUNCTION lantern_merkle_root
+.endif
+
 .if FORK > FORK_PHASE0
 
 /* Copy the 41 zero roots from the first pointer to the work area at the second. */

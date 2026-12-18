@@ -278,39 +278,45 @@ lantern_merkle_add(tree, leaf) -> status
 
 ## Function `lantern_merkle_root`
 
-The root of a deposit tree as a list, its length mixed in.
+Compute the SSZ list root for the deposit or validator frontier.
 
 ### Signature
 
 ```
-lantern_merkle_root(tree, zeros, depth, out)
+lantern_merkle_root(tree, zeros, depth, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `tree` | input | the deposit tree |
-| `zeros` | input | the zero hashes of each level (lantern_merkle_zeros) |
-| `depth` | input | u64 in a register: the levels |
+| `tree` | input | 1288 bytes holding the little-endian u64 count followed by 40 roots |
+| `zeros` | input | 1280 bytes holding the 40 zero roots from `lantern_merkle_zeros` |
+| `depth` | input | pointer to a u64 level count from 0 through 40 |
 | `out` | output | 32 bytes |
 
 ### Caller must
 
-- The `size` field of `out` is its buffer size.
+- Pass four eight-byte-aligned pointers with the full extents listed above.
+- Keep the output separate from all inputs.
+- Supply zero roots in increasing level order, starting with 32 zero bytes.
 
 ### Function does
 
-- Writes the root of the tree's leaves as a list of `depth` levels, mixed with its length.
+- Start with the level-zero empty root. For each level below the requested depth, use the corresponding count bit to choose a frontier root on the left or a zero root on the right.
+- Hash each pair through `lantern_sr_hash`. Mix in the original count as a 32-byte little-endian integer, write the resulting root and return `LANTERN_OK`.
+- Use 32 levels for deposits and 40 for validators at the two genesis call sites.
 
 ### Function never
 
+- Changes the input frontier or retains any pointer.
 - Makes an OS call.
-- Keeps a pointer after it returns.
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 176 bytes on ARM64, 160 bytes on RISC-V.
+- The function uses 256 bytes of stack on each ISA, including the incoming return address on x86-64.
+- Including callees, the stack bound is 784 bytes on x86-64, 688 on ARM64 and 752 on RISC-V.
+- The depth and count are public. The trace is independent of the remaining input bytes.
 
 ### ABI
 
