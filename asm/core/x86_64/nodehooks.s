@@ -5217,67 +5217,28 @@ SPEC_FUNCTION node_new_payload
 SPEC_END node_new_payload
 .endif
 
-/*
- * rax = 1 when the chain of the state rbx is healthy for a builder (node.md,
- * lantern_node_produce_check: the skips before its slot, the epochs since finality, the skipped
- * slots of the last SLOTS_PER_EPOCH), else 0. Uses rcx, rdx, rsi, rdi, r8-r11.
- */
+/* Apply the three builder thresholds without incrementing a u64 slot. */
 LOCAL_FUNCTION lantern_produce_health
     UNWIND_END_PROLOGUE
-    mov     BeaconState_slot(%rbx), %r8
-    mov     (BeaconState_latest_block_header + BeaconBlockHeader_slot)(%rbx), %rax
-    inc     %rax                            # S - 1 - the head's slot, 0 below 0
-    mov     %r8, %rcx
-    sub     %rax, %rcx
-    jb      1f
-    cmp     $BUILDER_FALLBACK_SKIPS, %rcx
-    ja      8f
-1:  mov     %r8, %rax                       # the epochs since finality
-    xor     %edx, %edx
-    mov     $SLOTS_PER_EPOCH, %ecx
-    div     %rcx
-    sub     (BeaconState_finalized_checkpoint + Checkpoint_epoch)(%rbx), %rax
-    jb      2f
-    cmp     $BUILDER_FALLBACK_EPOCHS_SINCE_FINALIZATION, %rax
-    ja      8f
-2:  mov     %r8, %r9                        # the slots from max(S - SLOTS_PER_EPOCH, 0): a skip has the root before it
-    sub     $SLOTS_PER_EPOCH, %r9
-    jae     3f
-    xor     %r9d, %r9d
-3:  xor     %r10d, %r10d
-    lea     BeaconState_block_roots(%rbx), %r11
-4:  cmp     %r8, %r9
-    jae     6f
-    test    %r9, %r9
-    jz      5f
-    mov     %r9, %rsi
-    and     $(SLOTS_PER_HISTORICAL_ROOT - 1), %rsi
-    shl     $5, %rsi
-    add     %r11, %rsi
-    lea     -1(%r9), %rdi
-    and     $(SLOTS_PER_HISTORICAL_ROOT - 1), %rdi
-    shl     $5, %rdi
-    add     %r11, %rdi
-    mov     (%rsi), %rax
-    xor     (%rdi), %rax
-    mov     8(%rsi), %rcx
-    xor     8(%rdi), %rcx
-    or      %rcx, %rax
-    mov     16(%rsi), %rcx
-    xor     16(%rdi), %rcx
-    or      %rcx, %rax
-    mov     24(%rsi), %rcx
-    xor     24(%rdi), %rcx
-    or      %rcx, %rax
-    jnz     5f
-    inc     %r10
-5:  inc     %r9
-    jmp     4b
-6:  cmp     $BUILDER_FALLBACK_SKIPS_PER_EPOCH, %r10
-    ja      8f
-    mov     $1, %eax
-    ret
-8:  xor     %eax, %eax
+    mov     (%rdi), %rax
+    xor     %r8d, %r8d
+    mov     $1, %r9d
+    mov     8(%rdi), %rdx
+    sub     %rdx, %rax
+    cmovb   %r8, %rax
+    cmp     $(BUILDER_FALLBACK_SKIPS + 2), %rax
+    cmovae  %r8, %r9
+    mov     16(%rdi), %rax
+    mov     24(%rdi), %rdx
+    sub     %rdx, %rax
+    cmovb   %r8, %rax
+    cmp     $(BUILDER_FALLBACK_EPOCHS_SINCE_FINALIZATION + 1), %rax
+    cmovae  %r8, %r9
+    mov     32(%rdi), %rax
+    cmp     $(BUILDER_FALLBACK_SKIPS_PER_EPOCH + 1), %rax
+    cmovae  %r8, %r9
+    mov     %r9, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_produce_health
 
@@ -5315,8 +5276,54 @@ SPEC_FUNCTION node_produce_check
     jnz     7f
     mov     (L + 8)(%rsp), %rax
     mov     %rax, (%r13)
-    call    lantern_produce_health                  # the chain's health for a builder
-    mov     %rax, 8(%r13)
+    # Count skips over the bounded historical window. The epoch is at L.
+    mov     BeaconState_slot(%rbx), %r8
+    mov     %r8, %r9                        # the slots from max(S - SLOTS_PER_EPOCH, 0): a skip has the root before it
+    sub     $SLOTS_PER_EPOCH, %r9
+    jae     3f
+    xor     %r9d, %r9d
+3:  xor     %r10d, %r10d
+    lea     BeaconState_block_roots(%rbx), %r11
+4:  cmp     %r8, %r9
+    jae     6f
+    test    %r9, %r9
+    jz      5f
+    mov     %r9, %rsi
+    and     $(SLOTS_PER_HISTORICAL_ROOT - 1), %rsi
+    shl     $5, %rsi
+    add     %r11, %rsi
+    lea     -1(%r9), %rdi
+    and     $(SLOTS_PER_HISTORICAL_ROOT - 1), %rdi
+    shl     $5, %rdi
+    add     %r11, %rdi
+    mov     (%rsi), %rax
+    xor     (%rdi), %rax
+    mov     8(%rsi), %rcx
+    xor     8(%rdi), %rcx
+    or      %rcx, %rax
+    mov     16(%rsi), %rcx
+    xor     16(%rdi), %rcx
+    or      %rcx, %rax
+    mov     24(%rsi), %rcx
+    xor     24(%rdi), %rcx
+    or      %rcx, %rax
+    jnz     5f
+    inc     %r10
+5:  inc     %r9
+    jmp     4b
+6:  mov     %r8, (L + 16)(%rsp)
+    mov     (BeaconState_latest_block_header + BeaconBlockHeader_slot)(%rbx), %rax
+    mov     %rax, (L + 24)(%rsp)
+    mov     L(%rsp), %rax
+    mov     %rax, (L + 32)(%rsp)
+    mov     (BeaconState_finalized_checkpoint + Checkpoint_epoch)(%rbx), %rax
+    mov     %rax, (L + 40)(%rsp)
+    mov     %r10, (L + 48)(%rsp)
+    lea     (L + 16)(%rsp), %rdi
+    lea     8(%r13), %rsi
+    call    lantern_produce_health
+    test    %rax, %rax
+    jnz     7f
     cmpq    $0, 128(%rbp)                   # skip_randao_verification: the point at infinity
     je      1f
     cmpb    $0xc0, (%rbp)

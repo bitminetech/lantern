@@ -301,6 +301,7 @@ import LanternModels.X86_64.lantern_produce_att_bitsImage
 import LanternModels.X86_64.lantern_produce_bid_partsImage
 import LanternModels.X86_64.lantern_produce_copy_bitsImage
 import LanternModels.X86_64.lantern_produce_differImage
+import LanternModels.X86_64.lantern_produce_healthImage
 import LanternModels.X86_64.lantern_produce_in_slashingImage
 import LanternModels.X86_64.lantern_produce_roomImage
 import LanternModels.X86_64.lantern_produce_same_dataImage
@@ -1462,6 +1463,7 @@ import LanternProofs.X86_64.lantern_produce_bid_parts.Steps
 import LanternProofs.X86_64.lantern_produce_bid_parts.Witness
 import LanternProofs.X86_64.lantern_produce_copy_bits.Equal
 import LanternProofs.X86_64.lantern_produce_differ.Equal
+import LanternProofs.X86_64.lantern_produce_health.Equal
 import LanternProofs.X86_64.lantern_produce_in_slashing.Equal
 import LanternProofs.X86_64.lantern_produce_room.Equal
 import LanternProofs.X86_64.lantern_produce_same_data.Equal

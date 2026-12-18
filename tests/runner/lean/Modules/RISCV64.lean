@@ -301,6 +301,7 @@ import LanternModels.RISCV64.lantern_produce_att_bitsImage
 import LanternModels.RISCV64.lantern_produce_bid_partsImage
 import LanternModels.RISCV64.lantern_produce_copy_bitsImage
 import LanternModels.RISCV64.lantern_produce_differImage
+import LanternModels.RISCV64.lantern_produce_healthImage
 import LanternModels.RISCV64.lantern_produce_in_slashingImage
 import LanternModels.RISCV64.lantern_produce_roomImage
 import LanternModels.RISCV64.lantern_produce_same_dataImage
@@ -1998,6 +1999,9 @@ import LanternProofs.RISCV64.lantern_produce_copy_bits.Equal
 import LanternProofs.RISCV64.lantern_produce_differ.Equal
 import LanternProofs.RISCV64.lantern_produce_differ.Program
 import LanternProofs.RISCV64.lantern_produce_differ.Replay
+import LanternProofs.RISCV64.lantern_produce_health.Equal
+import LanternProofs.RISCV64.lantern_produce_health.Program
+import LanternProofs.RISCV64.lantern_produce_health.Replay
 import LanternProofs.RISCV64.lantern_produce_in_slashing.Equal
 import LanternProofs.RISCV64.lantern_produce_room.Equal
 import LanternProofs.RISCV64.lantern_produce_same_data.Equal

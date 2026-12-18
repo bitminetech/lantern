@@ -2579,6 +2579,7 @@ lantern_node_produce_check(state, request, scratch, out) -> status
 ### Function does
 
 - The state is not changed: the reveal is checked without mixing it in.
+- For the builder health view, scan the historical roots, supply both slots and epochs and the skip count to [lantern_produce_health](#function-lantern_produce_health), and check status before continuing. Its flag goes in the second output word.
 - The health (beacon-api.md, produceBlockV3, the builder): with S the state's slot, all of these hold:
   - max(S - 1 - the slot of `latest_block_header`, 0) is at most `BUILDER_FALLBACK_SKIPS` (3).
   - max(compute_epoch_at_slot(S) - `finalized_checkpoint.epoch`, 0) is at most `BUILDER_FALLBACK_EPOCHS_SINCE_FINALIZATION` (3).
@@ -13993,35 +13994,59 @@ lantern_produce_differ(left, right, out) -> status
 
 ## Function `lantern_produce_health`
 
-Whether the chain is healthy for a builder.
+Test builder health against the three fallback thresholds.
 
 ### Signature
 
 ```
-lantern_produce_health() -> flag
+lantern_produce_health(view, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `view` | input | Five little-endian u64 words in order, the state slot, latest header slot, current epoch, finalized epoch and number of skipped slots over the last epoch |
+| `out` | output | One little-endian u64 flag |
+
+### Returns
+
+- Returns `OK` (0) for every view.
+
+### Caller must
+
+- Lend a readable 40-byte view and a disjoint exclusively writable 8-byte output. Both buffers are public, in bounds and 8-byte aligned for this call.
+- For a chain decision, take all fields from one state. Use the current epoch at its slot and count skipped slots as defined in [lantern_node_produce_check](#function-lantern_node_produce_check).
 
 ### Function does
 
-- Returns 1 when the chain of the state is healthy for a builder, else 0 (node.md, lantern_node_produce_check): the skips before its slot, the epochs since finality, the skipped slots of the last `SLOTS_PER_EPOCH`.
+- Write 1 if at most three slots between header and state are skipped, at most three epochs have elapsed since finality, and at most eight slots in the last epoch are skipped. Otherwise write 0.
+- Saturate negative differences to zero. Compare without wraparound over the full u64 range.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads old output, modifies the view, retains pointers, makes a call or commits external effects.
+
+### Effects
+
+- Writes only the flag. No OS or resource effects.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
+- Takes 20 instructions on x86-64, 19 on ARM64 and 19 on RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_produce_health`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the state in x19, rbx, s1.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0 to x17; rax, rcx, rdx, rsi, rdi, r8 to r11; a0 to a7, t0 to t4.
+- L0, local to each fork object. The section 6 pointer order is `view`, `out`.
+
+### Reference
+
+- `Lantern.Reference.ProduceHealth.ref` uses ETHLIB little-endian words. The theorem `projected` relates a state snapshot to ETHLIB epoch arithmetic and historical roots for each preset.
+
+### Proofs
+
+- The `equal` statements cover all three thresholds on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_produce_health/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_produce_health/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_produce_health/Statement.lean). Linked checks bind the producer’s historical scan and call for every fork and preset.
 
 ## Function `lantern_produce_in_slashing`
 

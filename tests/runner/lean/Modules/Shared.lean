@@ -326,6 +326,7 @@ import LanternReference.ProduceAttBits
 import LanternReference.ProduceBidParts
 import LanternReference.ProduceCopyBits
 import LanternReference.ProduceDiffer
+import LanternReference.ProduceHealth
 import LanternReference.ProduceInSlashing
 import LanternReference.ProduceRoom
 import LanternReference.ProduceSameData

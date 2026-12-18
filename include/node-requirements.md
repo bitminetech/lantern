@@ -9,3 +9,5 @@ The [subscription driver](../docs/reference/node.md#function-lantern_node_subscr
 The [event handler](../docs/reference/node.md#function-lantern_node_event) applies [vote work limits](../docs/reference/node.md#function-lantern_node_votes) to the [block import counts](../docs/reference/node.md#function-lantern_node_vote_counts).
 
 The [message handler](../docs/reference/node.md#function-lantern_node_message_run) applies [proposer cache selection](../docs/reference/node.md#function-lantern_node_gossip_state) before queuing gossip work.
+
+The [producer check](../docs/reference/node.md#function-lantern_node_produce_check) builds the [builder health view](../docs/reference/node.md#function-lantern_produce_health) from one state.

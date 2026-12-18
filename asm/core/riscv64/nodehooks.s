@@ -5158,67 +5158,31 @@ SPEC_END node_new_payload
     SWB     \reg, \base, (\off) + 4, \tmp
 .endm
 
-/*
- * a0 = 1 when the chain of the state s1 is healthy for a builder (node.md,
- * lantern_node_produce_check: the skips before its slot, the epochs since finality, the skipped
- * slots of the last SLOTS_PER_EPOCH), else 0. Uses a1-a7, t0-t4.
- */
+/* Apply the three builder thresholds without incrementing a u64 slot. */
 LOCAL_FUNCTION lantern_produce_health
     UNWIND_END_PROLOGUE
-    LDQ     t0, s1, BeaconState_slot
-    LDQ     t1, s1, BeaconState_latest_block_header + BeaconBlockHeader_slot
-    addi    t1, t1, 1                       # S - 1 - the head's slot, 0 below 0
-    bltu    t0, t1, 1f
-    sub     t2, t0, t1
-    li      t3, BUILDER_FALLBACK_SKIPS
-    bgtu    t2, t3, 8f
-1:  li      t3, SLOTS_PER_EPOCH             # the epochs since finality
-    divu    t2, t0, t3
-    LDQ     t4, s1, BeaconState_finalized_checkpoint + Checkpoint_epoch
-    bltu    t2, t4, 2f
-    sub     t2, t2, t4
-    li      t4, BUILDER_FALLBACK_EPOCHS_SINCE_FINALIZATION
-    bgtu    t2, t4, 8f
-2:  li      t1, 0                           # the slots from max(S - SLOTS_PER_EPOCH, 0): a skip has the root before it
-    bltu    t0, t3, 3f
-    sub     t1, t0, t3
-3:  li      t2, 0
-    ADDQ    a1, s1, BeaconState_block_roots
-    li      t4, (SLOTS_PER_HISTORICAL_ROOT - 1)
-4:  bgeu    t1, t0, 6f
-    beqz    t1, 5f
-    and     a2, t1, t4
-    slli    a2, a2, 5
-    add     a2, a1, a2
-    addi    a3, t1, -1
-    and     a3, a3, t4
-    slli    a3, a3, 5
-    add     a3, a1, a3
-    ld      a4, 0(a2)
-    ld      a5, 0(a3)
-    xor     a4, a4, a5
-    ld      a5, 8(a2)
-    ld      a6, 8(a3)
-    xor     a5, a5, a6
-    or      a4, a4, a5
-    ld      a5, 16(a2)
-    ld      a6, 16(a3)
-    xor     a5, a5, a6
-    or      a4, a4, a5
-    ld      a5, 24(a2)
-    ld      a6, 24(a3)
-    xor     a5, a5, a6
-    or      a4, a4, a5
-    bnez    a4, 5f
-    addi    t2, t2, 1
-5:  addi    t1, t1, 1
-    j       4b
-6:  li      t3, BUILDER_FALLBACK_SKIPS_PER_EPOCH
-    bgtu    t2, t3, 8f
-    li      a0, 1
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    sltu    t2, t0, t1
+    sub     t0, t0, t1
+    sltiu   t0, t0, (BUILDER_FALLBACK_SKIPS + 2)
+    or      t1, t0, t2
+    ld      t0, 16(a0)
+    ld      t2, 24(a0)
+    sltu    t3, t0, t2
+    sub     t0, t0, t2
+    sltiu   t0, t0, (BUILDER_FALLBACK_EPOCHS_SINCE_FINALIZATION + 1)
+    or      t0, t0, t3
+    and     t1, t1, t0
+    ld      t0, 32(a0)
+    sltiu   t0, t0, (BUILDER_FALLBACK_SKIPS_PER_EPOCH + 1)
+    and     t1, t1, t0
+    sd      t1, 0(a1)
+    li      a0, 0
     ret
-8:  li      a0, 0
-    ret
+    .option pop
 END_FUNCTION lantern_produce_health
 
 /*
@@ -5254,8 +5218,55 @@ SPEC_FUNCTION node_produce_check
     bnez    a0, 7f
     ld      t0, (L + 8)(sp)
     sd      t0, 0(s4)
-    call    lantern_produce_health                  # the chain's health for a builder
-    sd      a0, 8(s4)
+    # Count skips in the historical ring. Keep the current epoch at L.
+    LDQ     t0, s1, BeaconState_slot
+    li      t3, SLOTS_PER_EPOCH
+    li      t1, 0                           # the slots from max(S - SLOTS_PER_EPOCH, 0): a skip has the root before it
+    bltu    t0, t3, 3f
+    sub     t1, t0, t3
+3:  li      t2, 0
+    ADDQ    a1, s1, BeaconState_block_roots
+    li      t4, (SLOTS_PER_HISTORICAL_ROOT - 1)
+4:  bgeu    t1, t0, 6f
+    beqz    t1, 5f
+    and     a2, t1, t4
+    slli    a2, a2, 5
+    add     a2, a1, a2
+    addi    a3, t1, -1
+    and     a3, a3, t4
+    slli    a3, a3, 5
+    add     a3, a1, a3
+    ld      a4, 0(a2)
+    ld      a5, 0(a3)
+    xor     a4, a4, a5
+    ld      a5, 8(a2)
+    ld      a6, 8(a3)
+    xor     a5, a5, a6
+    or      a4, a4, a5
+    ld      a5, 16(a2)
+    ld      a6, 16(a3)
+    xor     a5, a5, a6
+    or      a4, a4, a5
+    ld      a5, 24(a2)
+    ld      a6, 24(a3)
+    xor     a5, a5, a6
+    or      a4, a4, a5
+    bnez    a4, 5f
+    addi    t2, t2, 1
+5:  addi    t1, t1, 1
+    j       4b
+6:  sd      t0, (L + 16)(sp)
+    LDQ     t0, s1, BeaconState_latest_block_header + BeaconBlockHeader_slot
+    sd      t0, (L + 24)(sp)
+    ld      t0, L(sp)
+    sd      t0, (L + 32)(sp)
+    LDQ     t0, s1, BeaconState_finalized_checkpoint + Checkpoint_epoch
+    sd      t0, (L + 40)(sp)
+    sd      t2, (L + 48)(sp)
+    addi    a0, sp, (L + 16)
+    addi    a1, s4, 8
+    call    lantern_produce_health
+    bnez    a0, 7f
     ld      t0, 128(s2)                     # skip_randao_verification: the point at infinity
     beqz    t0, 1f
     lbu     t0, 0(s2)
