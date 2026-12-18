@@ -363,6 +363,7 @@ import LanternModels.X86_64.lantern_sort_u64Image
 import LanternModels.X86_64.lantern_sr_cleanImage
 import LanternModels.X86_64.lantern_sr_layoutImage
 import LanternModels.X86_64.lantern_sr_levels_usedImage
+import LanternModels.X86_64.lantern_sr_zerosImage
 import LanternModels.X86_64.lantern_state_cache_initImage
 import LanternModels.X86_64.lantern_state_cache_sizeImage
 import LanternModels.X86_64.lantern_store_justified_checkpoint_stateImage
@@ -1682,6 +1683,7 @@ import LanternProofs.X86_64.lantern_sort_u64.Equal
 import LanternProofs.X86_64.lantern_sr_clean.Equal
 import LanternProofs.X86_64.lantern_sr_layout.Equal
 import LanternProofs.X86_64.lantern_sr_levels_used.Equal
+import LanternProofs.X86_64.lantern_sr_zeros.Equal
 import LanternProofs.X86_64.lantern_state_cache_init.Equal
 import LanternProofs.X86_64.lantern_state_cache_size.Equal
 import LanternProofs.X86_64.lantern_store_justified_checkpoint_state.Equal

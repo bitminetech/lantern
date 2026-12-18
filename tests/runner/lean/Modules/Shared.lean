@@ -397,6 +397,7 @@ import LanternReference.SortU64
 import LanternReference.SrClean
 import LanternReference.SrLayout
 import LanternReference.SrLevelsUsed
+import LanternReference.SrZeros
 import LanternReference.StateCacheInit
 import LanternReference.StateCacheSize
 import LanternReference.StoreJustifiedCheckpointState
@@ -522,6 +523,7 @@ import LanternProofs.SrLayout.Progress
 import LanternProofs.SrLayout.Run
 import LanternProofs.SrLayout.Safety
 import LanternProofs.SrLayout.Writes
+import LanternProofs.SrZeros
 import LanternProofs.StateCacheInit
 import LanternProofs.StateCacheSize
 import LanternProofs.StoreJustifiedCheckpointState

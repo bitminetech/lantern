@@ -626,6 +626,8 @@ import Registered.RISCV64.lantern_settle_builder_payment.Statement
 import Registered.RISCV64.lantern_settle_builder_payment.Axioms
 import Registered.RISCV64.lantern_set_or_append_list.Statement
 import Registered.RISCV64.lantern_set_or_append_list.Axioms
+import Registered.RISCV64.lantern_sr_zeros.Statement
+import Registered.RISCV64.lantern_sr_zeros.Axioms
 import Registered.RISCV64.lantern_merkle_zeros.Statement
 import Registered.RISCV64.lantern_merkle_zeros.Axioms
 import Registered.RISCV64.lantern_get_validator_from_deposit.Statement

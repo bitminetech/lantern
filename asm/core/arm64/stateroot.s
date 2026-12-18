@@ -433,14 +433,17 @@ LOCAL_FUNCTION lantern_sr_hash
     UNFRAME 16
 END_FUNCTION lantern_sr_hash
 
-/* The zero hash of each depth 0 to 40 in the area at x23, from sr_zero_hashes. */
+/* Copy the 41 zero roots from the first pointer to the work area at the second. */
 LOCAL_FUNCTION lantern_sr_zeros
-    FRAME 0
-    mov     x0, x23
-    ADDRESS x1, sr_zero_hashes
-    mov     x2, #(41 * 32)
-    bl      lantern_copy
-    UNFRAME 0
+    UNWIND_END_PROLOGUE
+    mov     x2, #(41 * 32 / 8)
+1:  ldr     x3, [x0]
+    str     x3, [x1]
+    add     x0, x0, #8
+    add     x1, x1, #8
+    sub     x2, x2, #1
+    cbnz    x2, 1b
+    RETURN_OK
 END_FUNCTION lantern_sr_zeros
 
 /*
@@ -1291,6 +1294,8 @@ LOCAL_FUNCTION lantern_sr_root
     add     x12, x23, #STATE_ROOT_HASH
     stp     x9, x10, [x12]
     str     x11, [x12, #16]
+    mov     x1, x23
+    ADDRESS x0, sr_zero_hashes
     bl      lantern_sr_zeros
     SR_FIELD_ROOTS L
 .if FORK >= FORK_GLOAS
@@ -1403,6 +1408,8 @@ SPEC_FUNCTION state_branch
     add     x12, x23, #STATE_ROOT_HASH
     stp     x9, x10, [x12]
     str     x11, [x12, #16]
+    mov     x1, x23
+    ADDRESS x0, sr_zero_hashes
     bl      lantern_sr_zeros
     SR_FIELD_ROOTS none
 .if FORK >= FORK_GLOAS

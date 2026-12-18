@@ -1003,32 +1003,57 @@ lantern_sr_clean(capacity, count, old, dirty) -> status
 
 ## Function `lantern_sr_zeros`
 
-The zero hash of each depth from 0 to 40.
+Copies the zero hashes for depths 0 through 40 into the state root work area.
 
 ### Signature
 
 ```
-lantern_sr_zeros()
+lantern_sr_zeros(table, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `table` | input | Pointer to the 41 consecutive 32-byte zero roots |
+| `out` | output | Pointer to 1,312 bytes in the work area |
+
+### Returns
+
+- `LANTERN_OK` after copying all 41 roots.
+
+### Caller must
+
+- Pass disjoint 8-byte aligned regions with nonwrapping extents. Keep the input readable and stable and grant exclusive write access to the output.
+- Supply the SSZ zero roots in order. Depth 0 is 32 zero bytes. Each subsequent root is SHA-256 of two copies of the preceding root.
 
 ### Function does
 
-- Copies the zero hash of each depth 0 to 40 into the work area from `sr_zero_hashes` (include/zero_hashes.inc): depth 0 is 32 zero bytes, depth d + 1 is SHA-256 of depth d twice. The constants replace 40 SHA-256 calls of each lantern_state_root.
+- Copies 164 consecutive 64-bit words. Both the state root and branch paths use the read-only table from [zero_hashes.inc](../../include/zero_hashes.inc).
 
 ### Function never
 
-- Makes an OS call.
+- Modifies the table, writes outside the output, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- The x86-64 implementation uses 8 bytes of stack for the return address and at most 171 modeled steps. ARM64 and RISC-V use no stack and at most 987 modeled steps.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_sr_zeros`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the work area in x23, r14, s5.
+- Argument order: `table`, `out`.
+
+### Reference
+
+- The [reference](../../lean/Reference/LanternReference/SrZeros.lean) uses ETHLIB's [zeroNode](../../lean/Imports/ethlib/EthLib/Consensus/DepositTree.lean) for each depth. The [reference vectors](../../tests/runner/lean/SrZerosVectors.lean) compare every byte against an independent SHA-256 calculation.
+- The [linked checks](../../tests/runner/check_sr_zeros_linked.py) bind both call sites, their table and output pointer setup, and the complete copy loop in each fork from Altair through Gloas. Each caller must provide the stated work area.
+
+### Proofs
+
+- The registered `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_sr_zeros/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_sr_zeros/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_sr_zeros/Statement.lean).
 
 ## Function `lantern_zero`
 

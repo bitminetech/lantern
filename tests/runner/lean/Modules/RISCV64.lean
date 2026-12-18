@@ -363,6 +363,7 @@ import LanternModels.RISCV64.lantern_sort_u64Image
 import LanternModels.RISCV64.lantern_sr_cleanImage
 import LanternModels.RISCV64.lantern_sr_layoutImage
 import LanternModels.RISCV64.lantern_sr_levels_usedImage
+import LanternModels.RISCV64.lantern_sr_zerosImage
 import LanternModels.RISCV64.lantern_state_cache_initImage
 import LanternModels.RISCV64.lantern_state_cache_sizeImage
 import LanternModels.RISCV64.lantern_store_justified_checkpoint_stateImage
@@ -2320,6 +2321,9 @@ import LanternProofs.RISCV64.lantern_sr_layout.Equal
 import LanternProofs.RISCV64.lantern_sr_levels_used.Equal
 import LanternProofs.RISCV64.lantern_sr_levels_used.Program
 import LanternProofs.RISCV64.lantern_sr_levels_used.Replay
+import LanternProofs.RISCV64.lantern_sr_zeros.Equal
+import LanternProofs.RISCV64.lantern_sr_zeros.Program
+import LanternProofs.RISCV64.lantern_sr_zeros.Replay
 import LanternProofs.RISCV64.lantern_state_cache_init.Equal
 import LanternProofs.RISCV64.lantern_state_cache_size.Equal
 import LanternProofs.RISCV64.lantern_store_justified_checkpoint_state.Equal
