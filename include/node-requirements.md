@@ -15,3 +15,5 @@ The [producer check](../docs/reference/node.md#function-lantern_node_produce_che
 [JSON descriptor selection](../docs/reference/node.md#function-lantern_node_type_of_kind) uses an immutable per-fork [kind directory](node_kind.inc).
 
 [Body item](../docs/reference/node.md#function-lantern_node_body_item) takes a ByteList, a 16-byte query and a separate 24-byte output. Check status before loading any result word.
+
+The [block producer](../docs/reference/node.md#function-lantern_node_produce_block) passes aligned bid, engine value and boost words to [builder choice](../docs/reference/node.md#function-lantern_produce_choice) and consumes the flag on success.

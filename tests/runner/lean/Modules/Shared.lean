@@ -334,6 +334,7 @@ import LanternReference.ProcessRandaoMixesReset
 import LanternReference.ProcessSlashingsReset
 import LanternReference.ProduceAttBits
 import LanternReference.ProduceBidParts
+import LanternReference.ProduceChoice
 import LanternReference.ProduceCopyBits
 import LanternReference.ProduceDiffer
 import LanternReference.ProduceHealth
@@ -471,6 +472,8 @@ import LanternProofs.ProcessDepositRequest
 import LanternProofs.ProcessEffectiveBalanceUpdates
 import LanternProofs.ProcessEth1Data
 import LanternProofs.ProduceBidPartsStores
+import LanternProofs.ProduceChoice
+import LanternProofs.ProduceChoiceWords
 import LanternProofs.PtcAtStores
 import LanternProofs.QueueExcessActiveBalance
 import LanternProofs.RequestsRoomMath

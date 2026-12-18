@@ -6095,93 +6095,61 @@ SPEC_END node_produce_bid
 .endif
 
 .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
-/*
- * rax = 1 when the bid at 40(r12) wins the choice (beacon-api.md, produceBlockV3): the
- * engine's block_value (0 in bellatrix or with no result) below builder_boost_factor * (the bid's
- * value // 100), the product saturating at 2^256 - 1; else 0. r12 params. Uses rcx, rdx, rsi,
- * rdi, r8-r11.
- */
+/* Compare the full bid against the engine value in an aligned snapshot.
+ * Keep both the remainder across limbs and the carry above bit 255. */
 LOCAL_FUNCTION lantern_produce_choice
     UNWIND_END_PROLOGUE
-    mov     40(%r12), %rsi                  # the bid's value: in its message, from the offset at byte 0
-    mov     8(%rsi), %rax
-    add     %rax, %rsi
-    mov     (%rsi), %eax
-    add     %rax, %rsi
-    add     $BID_VALUE, %rsi
     mov     $100, %ecx                      # // 100, from the top limb
     xor     %edx, %edx
-    mov     24(%rsi), %rax
+    mov     24(%rdi), %rax
     div     %rcx
     mov     %rax, %r11
-    mov     16(%rsi), %rax
+    mov     16(%rdi), %rax
     div     %rcx
     mov     %rax, %r10
-    mov     8(%rsi), %rax
+    mov     8(%rdi), %rax
     div     %rcx
     mov     %rax, %r9
-    mov     (%rsi), %rax
+    mov     (%rdi), %rax
     div     %rcx
     mov     %rax, %r8
-    mov     (%r12), %rcx                    # times builder_boost_factor
-    mov     PRODUCE_BOOST(%rcx), %rcx
+    mov     64(%rdi), %rcx
     mov     %r8, %rax
     mul     %rcx
     mov     %rax, %r8
-    mov     %rdx, %rsi
     mov     %r9, %rax
+    mov     %rdx, %r9
     mul     %rcx
-    add     %rsi, %rax
+    add     %rax, %r9
     adc     $0, %rdx
-    mov     %rax, %r9
-    mov     %rdx, %rsi
     mov     %r10, %rax
+    mov     %rdx, %r10
     mul     %rcx
-    add     %rsi, %rax
+    add     %rax, %r10
     adc     $0, %rdx
-    mov     %rax, %r10
-    mov     %rdx, %rsi
     mov     %r11, %rax
+    mov     %rdx, %r11
     mul     %rcx
-    add     %rsi, %rax
+    add     %rax, %r11
     adc     $0, %rdx
-    mov     %rax, %r11
+    mov     $-1, %rax
     test    %rdx, %rdx
-    jz      1f
-    mov     $-1, %r8                        # saturating
-    mov     %r8, %r9
-    mov     %r8, %r10
-    mov     %r8, %r11
-1:  xor     %eax, %eax                      # the engine's value: block_value at byte 4 of its result
-    xor     %ecx, %ecx
-    xor     %edx, %edx
-    xor     %edi, %edi
-.if FORK >= FORK_CAPELLA
-    mov     16(%r12), %rsi
-    test    %rsi, %rsi
-    jz      2f
-    mov     8(%rsi), %rax
-    lea     4(%rsi,%rax), %rsi
-    mov     (%rsi), %rax
-    mov     8(%rsi), %rcx
-    mov     16(%rsi), %rdx
-    mov     24(%rsi), %rdi
-2:
-.endif
-    cmp     %r11, %rdi                      # the local block when its value is at least the product
-    ja      8f
-    jb      9f
-    cmp     %r10, %rdx
-    ja      8f
-    jb      9f
-    cmp     %r9, %rcx
-    ja      8f
-    jb      9f
-    cmp     %r8, %rax
-    jae     8f
-9:  mov     $1, %eax
-    ret
-8:  xor     %eax, %eax
+    cmovne  %rax, %r8
+    cmovne  %rax, %r9
+    cmovne  %rax, %r10
+    cmovne  %rax, %r11
+    mov     32(%rdi), %rax
+    sub     %r8, %rax
+    mov     40(%rdi), %rax
+    sbb     %r9, %rax
+    mov     48(%rdi), %rax
+    sbb     %r10, %rax
+    mov     56(%rdi), %rax
+    sbb     %r11, %rax
+    mov     $0, %eax
+    adc     $0, %rax
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_produce_choice
 
@@ -6580,9 +6548,46 @@ SPEC_FUNCTION node_produce_block
 .if FORK >= FORK_BELLATRIX
     cmpq    $0, 40(%r12)                    # a bid: the choice, then the stand-in payload of the winner
     je      51f
+    mov     40(%r12), %rsi
+    mov     8(%rsi), %rax
+    add     %rax, %rsi
+    mov     (%rsi), %eax
+    add     %rax, %rsi
+    add     $BID_VALUE, %rsi
+    .irp off, 0, 8, 16, 24
+    mov     \off(%rsi), %rax
+    mov     %rax, (L + 120 + \off)(%rsp)
+    .endr
+    xor     %eax, %eax
+    xor     %ecx, %ecx
+    xor     %edx, %edx
+    xor     %edi, %edi
+.if FORK >= FORK_CAPELLA
+    mov     16(%r12), %rsi
+    test    %rsi, %rsi
+    jz      50f
+    mov     8(%rsi), %rax
+    lea     4(%rsi,%rax), %rsi
+    mov     (%rsi), %rax
+    mov     8(%rsi), %rcx
+    mov     16(%rsi), %rdx
+    mov     24(%rsi), %rdi
+50:
+.endif
+    mov     %rax, (L + 152)(%rsp)
+    mov     %rcx, (L + 160)(%rsp)
+    mov     %rdx, (L + 168)(%rsp)
+    mov     %rdi, (L + 176)(%rsp)
+    mov     (%r12), %rcx
+    mov     PRODUCE_BOOST(%rcx), %rcx
+    mov     %rcx, (L + 184)(%rsp)
+    lea     (L + 120)(%rsp), %rdi
+    lea     (L + 192)(%rsp), %rsi
     call    lantern_produce_choice
     test    %rax, %rax
-    jz      51f
+    jnz     51f
+    cmpq    $0, (L + 192)(%rsp)
+    je      51f
     mov     40(%r12), %rax
     mov     %rax, (L + PBL_BID)(%rsp)
     /* Expand the checked SSZ offsets at L+184 and save the byte base at L+224. */

@@ -309,6 +309,7 @@ import LanternModels.X86_64.lantern_process_randao_mixes_resetImage
 import LanternModels.X86_64.lantern_process_slashings_resetImage
 import LanternModels.X86_64.lantern_produce_att_bitsImage
 import LanternModels.X86_64.lantern_produce_bid_partsImage
+import LanternModels.X86_64.lantern_produce_choiceImage
 import LanternModels.X86_64.lantern_produce_copy_bitsImage
 import LanternModels.X86_64.lantern_produce_differImage
 import LanternModels.X86_64.lantern_produce_healthImage
@@ -1487,6 +1488,7 @@ import LanternProofs.X86_64.lantern_produce_bid_parts.Offsets
 import LanternProofs.X86_64.lantern_produce_bid_parts.Replay
 import LanternProofs.X86_64.lantern_produce_bid_parts.Steps
 import LanternProofs.X86_64.lantern_produce_bid_parts.Witness
+import LanternProofs.X86_64.lantern_produce_choice.Equal
 import LanternProofs.X86_64.lantern_produce_copy_bits.Equal
 import LanternProofs.X86_64.lantern_produce_differ.Equal
 import LanternProofs.X86_64.lantern_produce_health.Equal

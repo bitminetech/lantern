@@ -309,6 +309,7 @@ import LanternModels.RISCV64.lantern_process_randao_mixes_resetImage
 import LanternModels.RISCV64.lantern_process_slashings_resetImage
 import LanternModels.RISCV64.lantern_produce_att_bitsImage
 import LanternModels.RISCV64.lantern_produce_bid_partsImage
+import LanternModels.RISCV64.lantern_produce_choiceImage
 import LanternModels.RISCV64.lantern_produce_copy_bitsImage
 import LanternModels.RISCV64.lantern_produce_differImage
 import LanternModels.RISCV64.lantern_produce_healthImage
@@ -2042,6 +2043,9 @@ import LanternProofs.RISCV64.lantern_produce_bid_parts.Replay
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Retire
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Steps
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Witness
+import LanternProofs.RISCV64.lantern_produce_choice.Equal
+import LanternProofs.RISCV64.lantern_produce_choice.Program
+import LanternProofs.RISCV64.lantern_produce_choice.Replay
 import LanternProofs.RISCV64.lantern_produce_copy_bits.Equal
 import LanternProofs.RISCV64.lantern_produce_differ.Equal
 import LanternProofs.RISCV64.lantern_produce_differ.Program

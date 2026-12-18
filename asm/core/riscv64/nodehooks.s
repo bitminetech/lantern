@@ -6111,92 +6111,125 @@ SPEC_END node_produce_bid
 .endif
 
 .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
-/* The 64-bit limb at off of the u256 at t0, divided by 100 with the remainder t3 (t4 = 100), to limb. Uses t1, t2, a7. */
-.macro PB_DIV100 limb, off
-    LWB     t1, t0, (\off) + 4, t2
-    slli    a7, t3, 32
-    or      t1, t1, a7
-    divu    t2, t1, t4
-    remu    t3, t1, t4
-    slli    \limb, t2, 32
-    LWB     t1, t0, (\off), t2
-    slli    a7, t3, 32
-    or      t1, t1, a7
-    divu    t2, t1, t4
-    remu    t3, t1, t4
-    or      \limb, \limb, t2
-.endm
-
-/*
- * a0 = 1 when the bid at 40(s3) wins the choice (beacon-api.md, produceBlockV3): the engine's
- * block_value (0 in bellatrix or with no result) below builder_boost_factor * (the bid's value //
- * 100), the product saturating at 2^256 - 1; else 0. s3 params. Uses a1-a7, t0-t6.
- */
+    .balign 4
+/* Compare the full bid against the engine value in an aligned snapshot.
+ * Keep both the remainder across limbs and the carry above bit 255. */
 LOCAL_FUNCTION lantern_produce_choice
     UNWIND_END_PROLOGUE
-    ld      t0, 40(s3)                      # the bid's value: in its message, from the offset at byte 0
-    ld      t1, 8(t0)
-    add     t0, t0, t1
-    LWB     t1, t0, 0, t2
-    add     t0, t0, t1
-    addi    t0, t0, BID_VALUE
-    li      t4, 100
+    .option push
+    .option norvc
     li      t3, 0
-    PB_DIV100 a4, 24
-    PB_DIV100 a3, 16
-    PB_DIV100 a2, 8
-    PB_DIV100 a1, 0
-    ld      a5, 0(s3)                       # times builder_boost_factor
-    ld      a5, PRODUCE_BOOST(a5)
-    mul     t0, a1, a5
-    mulhu   t5, a1, a5
-    mul     t1, a2, a5
-    mulhu   t6, a2, a5
+    li      t4, 100
+    ld      t0, 24(a0)
+    srli    t1, t0, 32
+    slli    t3, t3, 32
+    add     t1, t1, t3
+    divu    t2, t1, t4
+    mul     t3, t2, t4
+    sub     t3, t1, t3
+    slli    t1, t0, 32
+    srli    t1, t1, 32
+    slli    t3, t3, 32
+    add     t1, t1, t3
+    divu    a6, t1, t4
+    mul     t3, a6, t4
+    sub     t3, t1, t3
+    slli    t2, t2, 32
+    add     a5, a6, t2
+    ld      t0, 16(a0)
+    srli    t1, t0, 32
+    slli    t3, t3, 32
+    add     t1, t1, t3
+    divu    t2, t1, t4
+    mul     t3, t2, t4
+    sub     t3, t1, t3
+    slli    t1, t0, 32
+    srli    t1, t1, 32
+    slli    t3, t3, 32
+    add     t1, t1, t3
+    divu    a6, t1, t4
+    mul     t3, a6, t4
+    sub     t3, t1, t3
+    slli    t2, t2, 32
+    add     a4, a6, t2
+    ld      t0, 8(a0)
+    srli    t1, t0, 32
+    slli    t3, t3, 32
+    add     t1, t1, t3
+    divu    t2, t1, t4
+    mul     t3, t2, t4
+    sub     t3, t1, t3
+    slli    t1, t0, 32
+    srli    t1, t1, 32
+    slli    t3, t3, 32
+    add     t1, t1, t3
+    divu    a6, t1, t4
+    mul     t3, a6, t4
+    sub     t3, t1, t3
+    slli    t2, t2, 32
+    add     a3, a6, t2
+    ld      t0, 0(a0)
+    srli    t1, t0, 32
+    slli    t3, t3, 32
+    add     t1, t1, t3
+    divu    t2, t1, t4
+    mul     t3, t2, t4
+    sub     t3, t1, t3
+    slli    t1, t0, 32
+    srli    t1, t1, 32
+    slli    t3, t3, 32
+    add     t1, t1, t3
+    divu    a6, t1, t4
+    mul     t3, a6, t4
+    sub     t3, t1, t3
+    slli    t2, t2, 32
+    add     a2, a6, t2
+    ld      a6, 64(a0)
+    mul     t0, a2, a6
+    mulhu   t5, a2, a6
+    mul     t1, a3, a6
+    mulhu   t6, a3, a6
     add     t1, t1, t5
     sltu    t5, t1, t5
-    add     t6, t6, t5
-    mul     t2, a3, a5
-    mulhu   t5, a3, a5
-    add     t2, t2, t6
-    sltu    t6, t2, t6
-    add     t5, t5, t6
-    mul     t3, a4, a5
-    mulhu   t6, a4, a5
+    add     t5, t6, t5
+    mul     t2, a4, a6
+    mulhu   t6, a4, a6
+    add     t2, t2, t5
+    sltu    t5, t2, t5
+    add     t5, t6, t5
+    mul     t3, a5, a6
+    mulhu   t6, a5, a6
     add     t3, t3, t5
     sltu    t5, t3, t5
-    add     t6, t6, t5
-    beqz    t6, 1f
-    li      t0, -1                          # saturating
-    li      t1, -1
-    li      t2, -1
-    li      t3, -1
-1:  li      a1, 0                           # the engine's value: block_value at byte 4 of its result
-    li      a2, 0
-    li      a3, 0
-    li      a4, 0
-.if FORK >= FORK_CAPELLA
-    ld      a6, 16(s3)
-    beqz    a6, 2f
-    ld      a7, 8(a6)
-    add     a6, a6, a7
-    addi    a6, a6, 4
-    LDB     a1, a6, 0, t4, t5
-    LDB     a2, a6, 8, t4, t5
-    LDB     a3, a6, 16, t4, t5
-    LDB     a4, a6, 24, t4, t5
-2:
-.endif
-    bgtu    a4, t3, 8f                      # the local block when its value is at least the product
-    bltu    a4, t3, 9f
-    bgtu    a3, t2, 8f
-    bltu    a3, t2, 9f
-    bgtu    a2, t1, 8f
-    bltu    a2, t1, 9f
-    bgeu    a1, t0, 8f
-9:  li      a0, 1
+    add     t5, t6, t5
+    sltu    t5, zero, t5
+    sub     t5, zero, t5
+    or      t0, t0, t5
+    ld      a2, 32(a0)
+    sltu    a3, a2, t0
+    mv      a4, a3
+    or      t1, t1, t5
+    ld      a2, 40(a0)
+    sltu    a3, a2, t1
+    sub     a2, a2, t1
+    sltu    a2, a2, a4
+    or      a4, a3, a2
+    or      t2, t2, t5
+    ld      a2, 48(a0)
+    sltu    a3, a2, t2
+    sub     a2, a2, t2
+    sltu    a2, a2, a4
+    or      a4, a3, a2
+    or      t3, t3, t5
+    ld      a2, 56(a0)
+    sltu    a3, a2, t3
+    sub     a2, a2, t3
+    sltu    a2, a2, a4
+    or      a4, a3, a2
+    sd      a4, 0(a1)
+    li      a0, 0
     ret
-8:  li      a0, 0
-    ret
+    .option pop
 END_FUNCTION lantern_produce_choice
 
 /*
@@ -6595,8 +6628,44 @@ SPEC_FUNCTION node_produce_block
 .if FORK >= FORK_BELLATRIX
     ld      t0, 40(s3)                      # a bid: the choice, then the stand-in payload of the winner
     beqz    t0, 51f
+    ld      t1, 8(t0)
+    add     t0, t0, t1
+    LWB     t1, t0, 0, t2
+    add     t0, t0, t1
+    addi    t0, t0, BID_VALUE
+    .irp off, 0, 8, 16, 24
+    LDB     a1, t0, \off, t4, t5
+    sd      a1, (L + 120 + \off)(sp)
+    .endr
+    li      a1, 0
+    li      a2, 0
+    li      a3, 0
+    li      a4, 0
+.if FORK >= FORK_CAPELLA
+    ld      a6, 16(s3)
+    beqz    a6, 50f
+    ld      a7, 8(a6)
+    add     a6, a6, a7
+    addi    a6, a6, 4
+    LDB     a1, a6, 0, t4, t5
+    LDB     a2, a6, 8, t4, t5
+    LDB     a3, a6, 16, t4, t5
+    LDB     a4, a6, 24, t4, t5
+50:
+.endif
+    sd      a1, (L + 152)(sp)
+    sd      a2, (L + 160)(sp)
+    sd      a3, (L + 168)(sp)
+    sd      a4, (L + 176)(sp)
+    ld      a5, 0(s3)
+    ld      a5, PRODUCE_BOOST(a5)
+    sd      a5, (L + 184)(sp)
+    addi    a0, sp, (L + 120)
+    addi    a1, sp, (L + 192)
     call    lantern_produce_choice
-    beqz    a0, 51f
+    bnez    a0, 51f
+    ld      t0, (L + 192)(sp)
+    beqz    t0, 51f
     ld      t0, 40(s3)
     sd      t0, (L + PBL_BID)(sp)
     /* Expand the checked SSZ offsets at L+184 and save the byte base at L+224. */

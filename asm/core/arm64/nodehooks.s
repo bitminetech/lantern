@@ -5778,87 +5778,109 @@ SPEC_END node_produce_bid
 .endif
 
 .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
-/* The 64-bit limb at off of the u256 at x10, divided by 100 with the remainder x13 (x14 = 100), to limb. Uses x9, x11, x12. */
-.macro PB_DIV100 limb, off
-    ldr     w9, [x10, #(\off + 4)]
-    orr     x9, x9, x13, lsl #32
-    udiv    x11, x9, x14
-    msub    x13, x11, x14, x9
-    ldr     w9, [x10, #\off]
-    orr     x9, x9, x13, lsl #32
-    udiv    x12, x9, x14
-    msub    x13, x12, x14, x9
-    orr     \limb, x12, x11, lsl #32
-.endm
-
-/*
- * x0 = 1 when the bid [x21 + 40] wins the choice (beacon-api.md, produceBlockV3): the engine's
- * block_value (0 in bellatrix or with no result) below builder_boost_factor * (the bid's value //
- * 100), the product saturating at 2^256 - 1; else 0. x21 params. Uses x1-x17.
- */
+/* Compare the full bid against the engine value in an aligned snapshot.
+ * Keep both the remainder across limbs and the carry above bit 255. */
 LOCAL_FUNCTION lantern_produce_choice
     UNWIND_END_PROLOGUE
-    ldr     x9, [x21, #40]                  /* the bid's value: in its message, from the offset at byte 0 */
-    ldr     x10, [x9, #8]
-    add     x10, x9, x10
-    ldr     w11, [x10]
-    add     x10, x10, x11
-    add     x10, x10, #BID_VALUE
     mov     x13, #0
     mov     x14, #100
-    PB_DIV100 x4, 24
-    PB_DIV100 x3, 16
-    PB_DIV100 x2, 8
-    PB_DIV100 x1, 0
-    ldr     x15, [x21]                      /* times builder_boost_factor */
-    ldr     x15, [x15, #PRODUCE_BOOST]
-    mul     x5, x1, x15
-    umulh   x6, x1, x15
-    mul     x7, x2, x15
-    umulh   x8, x2, x15
-    adds    x7, x7, x6
-    adc     x8, x8, xzr
-    mul     x9, x3, x15
+    ldr     x10, [x0, #24]
+    lsr     x9, x10, #32
+    lsl     x13, x13, #32
+    add     x9, x9, x13
+    udiv    x11, x9, x14
+    mul     x13, x11, x14
+    sub     x13, x9, x13
+    lsl     x9, x10, #32
+    lsr     x9, x9, #32
+    lsl     x13, x13, #32
+    add     x9, x9, x13
+    udiv    x12, x9, x14
+    mul     x13, x12, x14
+    sub     x13, x9, x13
+    lsl     x11, x11, #32
+    add     x5, x12, x11
+    ldr     x10, [x0, #16]
+    lsr     x9, x10, #32
+    lsl     x13, x13, #32
+    add     x9, x9, x13
+    udiv    x11, x9, x14
+    mul     x13, x11, x14
+    sub     x13, x9, x13
+    lsl     x9, x10, #32
+    lsr     x9, x9, #32
+    lsl     x13, x13, #32
+    add     x9, x9, x13
+    udiv    x12, x9, x14
+    mul     x13, x12, x14
+    sub     x13, x9, x13
+    lsl     x11, x11, #32
+    add     x4, x12, x11
+    ldr     x10, [x0, #8]
+    lsr     x9, x10, #32
+    lsl     x13, x13, #32
+    add     x9, x9, x13
+    udiv    x11, x9, x14
+    mul     x13, x11, x14
+    sub     x13, x9, x13
+    lsl     x9, x10, #32
+    lsr     x9, x9, #32
+    lsl     x13, x13, #32
+    add     x9, x9, x13
+    udiv    x12, x9, x14
+    mul     x13, x12, x14
+    sub     x13, x9, x13
+    lsl     x11, x11, #32
+    add     x3, x12, x11
+    ldr     x10, [x0, #0]
+    lsr     x9, x10, #32
+    lsl     x13, x13, #32
+    add     x9, x9, x13
+    udiv    x11, x9, x14
+    mul     x13, x11, x14
+    sub     x13, x9, x13
+    lsl     x9, x10, #32
+    lsr     x9, x9, #32
+    lsl     x13, x13, #32
+    add     x9, x9, x13
+    udiv    x12, x9, x14
+    mul     x13, x12, x14
+    sub     x13, x9, x13
+    lsl     x11, x11, #32
+    add     x2, x12, x11
+    ldr     x15, [x0, #64]
+    mul     x6, x2, x15
+    umulh   x10, x2, x15
+    mul     x7, x3, x15
     umulh   x11, x3, x15
-    adds    x9, x9, x8
-    adc     x11, x11, xzr
-    mul     x12, x4, x15
-    umulh   x16, x4, x15
-    adds    x12, x12, x11
-    adc     x16, x16, xzr
-    cbz     x16, 1f
-    mov     x5, #-1                         /* saturating */
-    mov     x7, #-1
-    mov     x9, #-1
-    mov     x12, #-1
-1:  mov     x1, xzr                         /* the engine's value: block_value at byte 4 of its result */
-    mov     x2, xzr
-    mov     x3, xzr
-    mov     x4, xzr
-.if FORK >= FORK_CAPELLA
-    ldr     x10, [x21, #16]
-    cbz     x10, 2f
-    ldr     x11, [x10, #8]
-    add     x10, x10, x11
-    add     x10, x10, #4
-    ldp     x1, x2, [x10]
-    ldp     x3, x4, [x10, #16]
-2:
-.endif
-    cmp     x4, x12                         /* the local block when its value is at least the product */
-    b.hi    8f
-    b.lo    9f
-    cmp     x3, x9
-    b.hi    8f
-    b.lo    9f
-    cmp     x2, x7
-    b.hi    8f
-    b.lo    9f
-    cmp     x1, x5
-    b.hs    8f
-9:  mov     x0, #1
-    ret
-8:  mov     x0, #0
+    adds    x7, x7, x10
+    adc     x10, x11, xzr
+    mul     x8, x4, x15
+    umulh   x11, x4, x15
+    adds    x8, x8, x10
+    adc     x10, x11, xzr
+    mul     x9, x5, x15
+    umulh   x11, x5, x15
+    adds    x9, x9, x10
+    adc     x10, x11, xzr
+    mov     x11, #-1
+    cmp     x10, #0
+    csel    x6, x6, x11, eq
+    csel    x7, x7, x11, eq
+    csel    x8, x8, x11, eq
+    csel    x9, x9, x11, eq
+    ldr     x12, [x0, #32]
+    subs    xzr, x12, x6
+    ldr     x12, [x0, #40]
+    sbcs    xzr, x12, x7
+    ldr     x12, [x0, #48]
+    sbcs    xzr, x12, x8
+    ldr     x12, [x0, #56]
+    sbcs    xzr, x12, x9
+    mov     x10, #1
+    csel    x9, x10, xzr, lo
+    str     x9, [x1]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_produce_choice
 
@@ -6243,8 +6265,40 @@ SPEC_FUNCTION node_produce_block
 .if FORK >= FORK_BELLATRIX
     ldr     x9, [x21, #40]                  /* a bid: the choice, then the stand-in payload of the winner */
     cbz     x9, 51f
+    ldr     x10, [x9, #8]
+    add     x10, x9, x10
+    ldr     w11, [x10]
+    add     x10, x10, x11
+    add     x10, x10, #BID_VALUE
+    ldp     x1, x2, [x10]
+    ldp     x3, x4, [x10, #16]
+    stp     x1, x2, [sp, #(L + 120)]
+    stp     x3, x4, [sp, #(L + 136)]
+    mov     x1, xzr
+    mov     x2, xzr
+    mov     x3, xzr
+    mov     x4, xzr
+.if FORK >= FORK_CAPELLA
+    ldr     x10, [x21, #16]
+    cbz     x10, 50f
+    ldr     x11, [x10, #8]
+    add     x10, x10, x11
+    add     x10, x10, #4
+    ldp     x1, x2, [x10]
+    ldp     x3, x4, [x10, #16]
+50:
+.endif
+    stp     x1, x2, [sp, #(L + 152)]
+    stp     x3, x4, [sp, #(L + 168)]
+    ldr     x15, [x21]
+    ldr     x15, [x15, #PRODUCE_BOOST]
+    str     x15, [sp, #(L + 184)]
+    add     x0, sp, #(L + 120)
+    add     x1, sp, #(L + 192)
     bl      lantern_produce_choice
-    cbz     x0, 51f
+    cbnz    x0, 51f
+    ldr     x9, [sp, #(L + 192)]
+    cbz     x9, 51f
     ldr     x9, [x21, #40]
     str     x9, [sp, #(L + PBL_BID)]
     /* Expand the checked SSZ offsets at L+184 and save the byte base at L+224. */

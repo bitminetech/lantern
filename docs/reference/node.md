@@ -13844,35 +13844,58 @@ lantern_produce_blind_root() -> status
 
 ## Function `lantern_produce_choice`
 
-Whether the builder's bid wins.
+Compare a builder bid with the local block value from Bellatrix through Fulu.
 
 ### Signature
 
 ```
-lantern_produce_choice() -> flag
+lantern_produce_choice(view, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `view` | input | 72 bytes containing the little-endian uint256 builder value at 0, the little-endian uint256 local value at 32 and the u64 boost percentage at 64 |
+| `out` | output | One little-endian u64 choice flag |
+
+### Returns
+
+- Returns `OK` (0) on every input.
+
+### Caller must
+
+- Supply a readable view and an exclusive writable output, both public, 8-byte aligned, disjoint and valid until return.
+- Use the signed bid message’s value in Wei. Use the engine block value in Wei, or zero at Bellatrix and when the engine result is absent. Take the boost from the same production request.
 
 ### Function does
 
-- Returns 1 when the engine's block_value (0 in bellatrix or with no result) is below builder_boost_factor * (the bid's value // 100), the product saturating at 2^256 - 1; else 0 (beacon-api.md, produceBlockV3).
+- Divide the bid by 100, rounding down, then multiply by the boost and saturate at 2^256 − 1.
+- Write 1 if the local value is strictly lower than this threshold. Write 0 otherwise, including ties.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads the old flag, changes the view, calls another function or makes an OS call.
+
+### Effects
+
+- Publishes only the flag on return. No state, actions, resources or external effects.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Reads nine u64 words and writes one. Stack use is 8 bytes on x86-64 including the return address, zero on ARM64 and RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_produce_choice`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the registers of lantern_node_produce_block: its params table in x21, r12, s3; the bid at 40 of it.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0 to x17; rax, rcx, rdx, rsi, rdi, r8 to r11; a0 to a7, t0 to t6.
+- L0, local to the fork object. Section 6 pointers in order `view`, `out`. The caller unpacks potentially unaligned SSZ fields into its aligned frame.
+
+### Reference
+
+- `Lantern.Reference.ProduceChoice.ref` uses ETHLIB’s `BeaconApi.preferLocalV3`. Lantern’s saturated threshold also gives the local block a tie at the maximum uint256 when the mathematical product exceeds that maximum. The theorem `saturated` characterizes this boundary.
+
+### Proofs
+
+- The `equal` claims cover the comparison on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_produce_choice/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_produce_choice/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_produce_choice/Statement.lean). The linked checks bind the five fork-specific input adapters and status guards.
 
 ## Function `lantern_produce_contents`
 
