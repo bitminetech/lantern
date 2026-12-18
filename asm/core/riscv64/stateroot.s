@@ -512,6 +512,59 @@ SPEC_LEAF get_domain
     .option pop
 SPEC_END get_domain
 
+/* Climb from the leaf, consuming one low index bit per sibling.
+ * The local ByteList holds a 24-byte header and the ordered pair.
+ * Its length at L+88 and the digest at L+96 are separate buffers.
+ */
+SPEC_FUNCTION is_valid_merkle_branch
+    .option push
+    .option norvc
+    ENTER 128
+    mv      s1, a1
+    ld      s2, 0(a2)
+    ld      s3, 0(a3)
+    mv      s4, a4
+    mv      s5, a5
+    mv      s6, a0
+1:  beqz    s2, 3f
+    mv      t0, s6
+    mv      t1, s1
+    andi    t2, s3, 1
+    beqz    t2, 2f
+    mv      t0, s1
+    mv      t1, s6
+2:  .irp off, 0, 8, 16, 24
+    ld      t2, \off(t0)
+    sd      t2, (L + 24 + \off)(sp)
+    ld      t2, \off(t1)
+    sd      t2, (L + 56 + \off)(sp)
+    .endr
+    li      t2, 64
+    sd      t2, (L + 88)(sp)
+    addi    a0, sp, (L + 24)
+    addi    a1, sp, (L + 88)
+    addi    a2, sp, L
+    addi    a3, sp, (L + 96)
+    call    lantern_sr_hash
+    addi    s6, sp, (L + 96)
+    addi    s1, s1, 32
+    srli    s3, s3, 1
+    addi    s2, s2, -1
+    j       1b
+3:  li      t0, 0
+    .irp off, 0, 8, 16, 24
+    ld      t1, \off(s6)
+    ld      t2, \off(s4)
+    xor     t1, t1, t2
+    or      t0, t0, t1
+    .endr
+    seqz    t0, t0
+    sd      t0, 0(s5)
+    li      a0, LANTERN_OK
+    LEAVE 128
+    .option pop
+SPEC_END is_valid_merkle_branch
+
 .if FORK > FORK_PHASE0
 
 /* Copy the 41 zero roots from the first pointer to the work area at the second. */

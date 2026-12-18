@@ -510,6 +510,58 @@ SPEC_LEAF get_domain
     jmp     lantern_compute_domain
 SPEC_END get_domain
 
+/* Climb from the leaf, consuming one low index bit per sibling.
+ * The local ByteList holds a 24-byte header and the ordered pair.
+ * Its length at L+88 and the digest at L+96 are separate buffers.
+ */
+SPEC_FUNCTION is_valid_merkle_branch
+    ENTER 128
+    mov     %rsi, %rbx
+    mov     (%rdx), %rbp
+    mov     (%rcx), %r12
+    mov     %r8, %r13
+    mov     %r9, %r14
+    mov     %rdi, %r15
+1:  test    %rbp, %rbp
+    jz      3f
+    mov     %r15, %rdi
+    mov     %rbx, %rsi
+    test    $1, %r12
+    jz      2f
+    mov     %rbx, %rdi
+    mov     %r15, %rsi
+2:  .irp off, 0, 8, 16, 24
+    mov     \off(%rdi), %rax
+    mov     %rax, (L + 24 + \off)(%rsp)
+    mov     \off(%rsi), %rax
+    mov     %rax, (L + 56 + \off)(%rsp)
+    .endr
+    movq    $64, (L + 88)(%rsp)
+    lea     (L + 24)(%rsp), %rdi
+    lea     (L + 88)(%rsp), %rsi
+    lea     L(%rsp), %rdx
+    lea     (L + 96)(%rsp), %rcx
+    call    lantern_sr_hash
+    lea     (L + 96)(%rsp), %r15
+    add     $32, %rbx
+    shr     $1, %r12
+    dec     %rbp
+    jmp     1b
+3:  xor     %eax, %eax
+    .irp off, 0, 8, 16, 24
+    mov     \off(%r15), %rdx
+    mov     \off(%r13), %rcx
+    xor     %rcx, %rdx
+    or      %rdx, %rax
+    .endr
+    mov     $0, %ecx
+    mov     $1, %edx
+    cmovz   %rdx, %rcx
+    mov     %rcx, (%r14)
+    xor     %eax, %eax
+    LEAVE 128
+SPEC_END is_valid_merkle_branch
+
 .if FORK > FORK_PHASE0
 
 /* Copy the 41 zero roots from the first pointer to the work area at the second. */

@@ -16,6 +16,11 @@
  * docs/reference/state.md#function-lantern_zero
  */
 
+/* lantern_is_valid_merkle_branch(leaf, branch, depth, index, root, out)
+ * docs/reference/helpers.md#function-lantern_is_valid_merkle_branch
+ * Six pointers. Read *depth siblings and write one Boolean word to out.
+ */
+
 /* lantern_get_domain(state, domain_type, epoch, scratch, out)
  * docs/reference/helpers.md#function-lantern_get_domain
  * Five pointers. Select the version at *epoch and tail-call lantern_compute_domain.

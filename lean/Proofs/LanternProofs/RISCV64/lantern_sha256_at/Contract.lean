@@ -248,15 +248,14 @@ theorem equal : spec.Equal .riscv64 stepBound machine := by
   · exact ⟨by unfold Returned; rw [hCPU]; exact run.returned,
       by rw [hCPU]; exact run.ra, walk'.platform⟩
 
-theorem pairedEvents {e e' : Env} {m m' : Reference.Memory} {a : Args} {f f' : Final}
+/-- Repeated calls can differ in unused caller-saved registers. -/
+theorem eventsAtSameAddresses {e e' : Env} {m m' : Reference.Memory} {a : Args} {f f' : Final}
     {trace trace' : List Event} (h : RunEnv e m a) (h' : RunEnv e' m' a)
-    (pub : SamePublic e e')
+    (base : e.base = e'.base) (sz : e.textBytes = e'.textBytes)
+    (sp : e.cpu.reg 2#5 = e'.cpu.reg 2#5)
     (w : SailWalk e.base (shaAddress e) e.textBytes e.sail e.cpu f.sail f.cpu trace)
     (w' : SailWalk e'.base (shaAddress e') e'.textBytes e'.sail e'.cpu f'.sail f'.cpu trace') :
     trace = trace' := by
-  have base := pub.1
-  have sz := pub.2.1
-  have sp : e.cpu.reg 2#5 = e'.cpu.reg 2#5 := pub.2.2.2.2.2.2.1
   have slot : stackSlot e = stackSlot e' := by unfold stackSlot; rw [sp]
   have sha : shaAddress e = shaAddress e' := by unfold shaAddress; rw [base, sz]
   have guards : guardEvents e a = guardEvents e' a := by
@@ -278,6 +277,14 @@ theorem pairedEvents {e e' : Env} {m m' : Reference.Memory} {a : Args} {f f' : F
     obtain ⟨fu', run'⟩ := runFailure h' ck' good
     have traces : overflowEvents e a = overflowEvents e' a := by unfold overflowEvents; rw [guards, ep, base, slot]
     exact (SailWalk.unique w run.sail).2.2.trans (traces.trans (SailWalk.unique w' run'.sail).2.2.symm)
+
+theorem pairedEvents {e e' : Env} {m m' : Reference.Memory} {a : Args} {f f' : Final}
+    {trace trace' : List Event} (h : RunEnv e m a) (h' : RunEnv e' m' a)
+    (pub : SamePublic e e')
+    (w : SailWalk e.base (shaAddress e) e.textBytes e.sail e.cpu f.sail f.cpu trace)
+    (w' : SailWalk e'.base (shaAddress e') e'.textBytes e'.sail e'.cpu f'.sail f'.cpu trace') :
+    trace = trace' := by
+  exact eventsAtSameAddresses (f := f) (f' := f') h h' pub.1 pub.2.1 pub.2.2.2.2.2.2.1 w w'
 
 theorem publicTrace : spec.PublicTrace machine := by
   intro e e' m m' a f f' r r' entry entry' adm adm' pub _ run run'

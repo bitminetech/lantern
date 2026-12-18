@@ -2462,11 +2462,12 @@ theorem equal : spec.Equal .x86_64 stepBound machine := by
 set_option maxRecDepth 16384 in
 /-- Deterministic complete PC order, data-access order (including stack and text),
 and resolved direct callees for two modeled executions with public agreement. -/
-theorem publicObservations (e₁ e₂ : Env) (m₁ m₂ : Reference.Memory) (a : Args)
+theorem observationsAtSameAddresses (e₁ e₂ : Env) (m₁ m₂ : Reference.Memory) (a : Args)
     (f₁ f₂ : Cpu) (tr₁ tr₂ : List (Val × Instr))
     (entry₁ : spec.entry m₁ a) (entry₂ : spec.entry m₂ a)
     (adm₁ : machine.admissible e₁ m₁ a) (adm₂ : machine.admissible e₂ m₂ a)
-    (pub : machine.samePublic e₁ e₂)
+    (base : e₁.base = e₂.base) (text : e₁.textSize = e₂.textSize)
+    (rsp : e₁.cpu.regs.get .rsp = e₂.cpu.regs.get .rsp)
     (run₁ : Run e₁.fetch e₁.cpu tr₁ f₁) (close₁ : closes 0 tr₁ = true)
     (run₂ : Run e₂.fetch e₂.cpu tr₂ f₂) (close₂ : closes 0 tr₂ = true) :
     tr₁.map Prod.fst = tr₂.map Prod.fst ∧
@@ -2474,7 +2475,6 @@ theorem publicObservations (e₁ e₂ : Env) (m₁ m₂ : Reference.Memory) (a :
     calls e₁ (observe e₁.cpu (tr₁.map Prod.snd)) = calls e₂ (observe e₂.cpu (tr₂.map Prod.snd)) := by
   rcases adm₁ with ⟨fix₁, admissible₁, bound₁⟩
   rcases adm₂ with ⟨fix₂, admissible₂, bound₂⟩
-  rcases pub with ⟨base, text, _, _, _, rsp, _, _⟩
   have sha : shaAddress e₁ = shaAddress e₂ :=
     congrArg₂ (fun b t => b + BitVec.ofNat 64 (t - 1200)) base text
   have call : publicShaEvents e₁ a = publicShaEvents e₂ a :=
@@ -2498,6 +2498,19 @@ theorem publicObservations (e₁ e₂ : Env) (m₁ m₂ : Reference.Memory) (a :
     refine ⟨?_, ?_, calls₁.trans calls₂.symm⟩
     · simp only [checkedTrace, preTrace, failureTail, base]
     · rw [acc₁, acc₂, rsp]
+
+theorem publicObservations (e₁ e₂ : Env) (m₁ m₂ : Reference.Memory) (a : Args)
+    (f₁ f₂ : Cpu) (tr₁ tr₂ : List (Val × Instr))
+    (entry₁ : spec.entry m₁ a) (entry₂ : spec.entry m₂ a)
+    (adm₁ : machine.admissible e₁ m₁ a) (adm₂ : machine.admissible e₂ m₂ a)
+    (pub : machine.samePublic e₁ e₂)
+    (run₁ : Run e₁.fetch e₁.cpu tr₁ f₁) (close₁ : closes 0 tr₁ = true)
+    (run₂ : Run e₂.fetch e₂.cpu tr₂ f₂) (close₂ : closes 0 tr₂ = true) :
+    tr₁.map Prod.fst = tr₂.map Prod.fst ∧
+    accessList (observe e₁.cpu (tr₁.map Prod.snd)) = accessList (observe e₂.cpu (tr₂.map Prod.snd)) ∧
+    calls e₁ (observe e₁.cpu (tr₁.map Prod.snd)) = calls e₂ (observe e₂.cpu (tr₂.map Prod.snd)) := by
+  exact observationsAtSameAddresses e₁ e₂ m₁ m₂ a f₁ f₂ tr₁ tr₂ entry₁ entry₂ adm₁ adm₂
+    pub.1 pub.2.1 pub.2.2.2.2.2.1 run₁ close₁ run₂ close₂
 
 theorem publicTrace : spec.PublicTrace machine := by
   intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ entry₁ entry₂ adm₁ adm₂ pub _ hex₁ hex₂

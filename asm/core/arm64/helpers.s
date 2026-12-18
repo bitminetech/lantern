@@ -158,51 +158,6 @@ SPEC_LEAF compute_activation_exit_epoch
     ret
 SPEC_END compute_activation_exit_epoch
 
-/*
- * x19 branch, x20 depth, x21 index, x22 root, x23 out, x24 i.
- * Locals: L value (32), L+32 the two halves (64).
- */
-SPEC_FUNCTION is_valid_merkle_branch
-    ENTER 96
-    mov     x19, x1
-    ldr     x20, [x2]
-    ldr     x21, [x3]
-    mov     x22, x4
-    mov     x23, x5
-    add     x9, sp, #L                      /* value = leaf */
-    COPY32  x9, x0
-    mov     x24, #0
-1:  cmp     x24, x20
-    b.hs    3f
-    add     x9, x19, x24, lsl #5            /* branch[i] */
-    lsr     x10, x21, x24                   /* index // (2**i) % 2; 0 once i reaches 64 */
-    cmp     x24, #64
-    csel    x10, x10, xzr, lo
-    add     x11, sp, #(L + 32)
-    add     x12, sp, #L
-    tbz     x10, #0, 2f
-    COPY32  x11, x9                         /* hash(branch[i] + value) */
-    add     x11, x11, #32
-    COPY32  x11, x12
-    b       21f
-2:  COPY32  x11, x12                        /* hash(value + branch[i]) */
-    add     x11, x11, #32
-    COPY32  x11, x9
-21: add     x0, sp, #(L + 32)
-    ADDRESS x1, .Lsha256_length_64
-    add     x2, sp, #L
-    bl      lantern_sha256_short
-    add     x24, x24, #1
-    b       1b
-3:  add     x14, sp, #L                     /* value == root */
-    mov     x9, #0
-    NE32    x14, x22, 4f
-    mov     x9, #1
-4:  str     x9, [x23]
-    mov     x0, #LANTERN_OK
-    LEAVE 96
-SPEC_END is_valid_merkle_branch
-
 /* ---------------------------------------------------------------- Accessors */
 
 SPEC_FUNCTION get_current_epoch

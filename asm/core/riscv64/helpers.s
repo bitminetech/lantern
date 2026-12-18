@@ -157,53 +157,6 @@ SPEC_LEAF compute_activation_exit_epoch
     ret
 SPEC_END compute_activation_exit_epoch
 
-/*
- * s1 branch, s2 depth, s3 index, s4 root, s5 out, s6 i.
- * Locals: L value (32), L+32 the two halves (64).
- */
-SPEC_FUNCTION is_valid_merkle_branch
-    ENTER 96
-    mv      s1, a1
-    ld      s2, 0(a2)
-    ld      s3, 0(a3)
-    mv      s4, a4
-    mv      s5, a5
-    addi    t0, sp, L                       # value = leaf
-    COPY32  t0, a0
-    li      s6, 0
-1:  bgeu    s6, s2, 3f
-    slli    t0, s6, 5                       # branch[i]
-    add     t0, s1, t0
-    srl     t1, s3, s6                      # index // (2**i) % 2; 0 once i reaches 64
-    li      t2, 64
-    bltu    s6, t2, 11f
-    li      t1, 0
-11: addi    t2, sp, (L + 32)
-    addi    t3, sp, L
-    andi    t1, t1, 1
-    beqz    t1, 2f
-    COPY32  t2, t0                          # hash(branch[i] + value)
-    addi    t2, t2, 32
-    COPY32  t2, t3
-    j       21f
-2:  COPY32  t2, t3                          # hash(value + branch[i])
-    addi    t2, t2, 32
-    COPY32  t2, t0
-21: addi    a0, sp, (L + 32)
-    ADDRESS a1, .Lsha256_length_64
-    addi    a2, sp, L
-    call    lantern_sha256_short
-    addi    s6, s6, 1
-    j       1b
-3:  addi    t0, sp, L                       # value == root
-    li      t1, 0
-    NE32    t0, s4, 4f
-    li      t1, 1
-4:  sd      t1, 0(s5)
-    li      a0, LANTERN_OK
-    LEAVE 96
-SPEC_END is_valid_merkle_branch
-
 /* ---------------------------------------------------------------- Accessors */
 
 SPEC_FUNCTION get_current_epoch

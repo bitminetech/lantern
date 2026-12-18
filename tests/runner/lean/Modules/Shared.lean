@@ -216,6 +216,7 @@ import LanternReference.MaxMessageSize
 import LanternReference.MergeTransitionBlock
 import LanternReference.MerkleAdd
 import LanternReference.MerkleAddEthLib
+import LanternReference.MerkleBranch
 import LanternReference.MerkleZeros
 import LanternReference.MetricsObserve
 import LanternReference.NextForkEpoch
@@ -472,6 +473,8 @@ import LanternProofs.IsValidSwitchToCompoundingRequest
 import LanternProofs.MatchingHeadArithmetic
 import LanternProofs.MatchingTargetArithmetic
 import LanternProofs.MergeTransitionBlock
+import LanternProofs.MerkleBranch
+import LanternProofs.MerkleBranchStage
 import LanternProofs.MerkleZeros
 import LanternProofs.MetricsObserve.Linked
 import LanternProofs.MetricsObserve.WitnessBytes

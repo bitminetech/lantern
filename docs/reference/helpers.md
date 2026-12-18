@@ -776,6 +776,16 @@ lantern_is_valid_merkle_branch(leaf, branch, depth, index, root, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Supply eight-byte-aligned pointers and an independently accessible branch of at least 32 times the depth in bytes.
+- Keep the output word separate from every input.
+
+### Function does
+
+- Hash one pair per sibling using `lantern_sr_hash`. The low index bit selects the child order, then the index shifts right by one bit. Levels above 63 use a zero bit.
+- Compare all 32 bytes with the supplied root. At depth zero the comparison uses the leaf directly.
+
 ### Function never
 
 - Makes an OS call.
@@ -783,7 +793,9 @@ lantern_is_valid_merkle_branch(leaf, branch, depth, index, root, out) -> status
 
 ### Limits
 
-- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Stack of its own: 224 bytes on x86-64 (return address included), 224 bytes on ARM64, 224 bytes on RISC-V.
+- With all callees, stack use is bounded by 752 bytes on x86-64, 656 bytes on ARM64 and 720 bytes on RISC-V.
+- Depth and index are public. The trace is independent of all other input bytes.
 
 ### ABI
 

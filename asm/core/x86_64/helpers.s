@@ -160,62 +160,11 @@ SPEC_LEAF compute_activation_exit_epoch
     ret
 SPEC_END compute_activation_exit_epoch
 
-/*
- * rbx branch, rbp depth, r12 index, r13 root, r14 out, r15 i.
- * Locals: L value (32), L+32 the two halves (64).
- */
-SPEC_FUNCTION is_valid_merkle_branch
-    ENTER 96
-    mov     %rsi, %rbx
-    mov     (%rdx), %rbp
-    mov     (%rcx), %r12
-    mov     %r8, %r13
-    mov     %r9, %r14
-    lea     L(%rsp), %rax                   # value = leaf
-    COPY32  %rax, %rdi
-    xor     %r15d, %r15d
-1:  cmp     %rbp, %r15
-    jae     3f
-    mov     %r15, %rax                      # branch[i]
-    shl     $5, %rax
-    add     %rbx, %rax
-    mov     %r12, %rdx                      # index // (2**i) % 2; 0 once i reaches 64
-    mov     %r15, %rcx
-    shr     %cl, %rdx
-    cmp     $64, %r15
-    jb      11f
-    xor     %edx, %edx
-11: lea     (L + 32)(%rsp), %rsi
-    lea     L(%rsp), %rdi
-    test    $1, %dl
-    jz      2f
-    COPY32  %rsi, %rax                      # hash(branch[i] + value)
-    add     $32, %rsi
-    COPY32  %rsi, %rdi
-    jmp     21f
-2:  COPY32  %rsi, %rdi                      # hash(value + branch[i])
-    add     $32, %rsi
-    COPY32  %rsi, %rax
-21: lea     (L + 32)(%rsp), %rdi
-    ADDRESS %rsi, .Lsha256_length_64
-    lea     L(%rsp), %rdx
-    call    lantern_sha256_short
-    inc     %r15
-    jmp     1b
-3:  lea     L(%rsp), %rax                   # value == root
-    xor     %ecx, %ecx
-    NE32    %rax, %r13, 4f
-    mov     $1, %ecx
-4:  mov     %rcx, (%r14)
-    xor     %eax, %eax
-    LEAVE 96
-SPEC_END is_valid_merkle_branch
-
 /* ---------------------------------------------------------------- Accessors */
 
 SPEC_LEAF get_current_epoch
     add     $BeaconState_slot, %rdi
-    jmp     lantern_compute_epoch_at_slot
+    {disp32} jmp lantern_compute_epoch_at_slot   # keep the verified near jump at any distance
 SPEC_END get_current_epoch
 
 /* Locals: rsp+0 out, rsp+8 current epoch, rsp+16 the constant 1. */

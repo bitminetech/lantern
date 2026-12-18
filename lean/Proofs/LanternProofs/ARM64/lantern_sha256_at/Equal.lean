@@ -2529,17 +2529,18 @@ private theorem sameShaAddress (e₁ e₂ : Contract.Env) (base : e₁.base = e�
 
 set_option maxRecDepth 16384 in
 set_option maxHeartbeats 2200000 in
-theorem publicEvents (e₁ e₂ : Contract.Env) (m₁ m₂ : Reference.Memory) (a : Args)
+/-- Repeated calls can differ in unused caller-saved registers. -/
+theorem eventsAtSameAddresses (e₁ e₂ : Contract.Env) (m₁ m₂ : Reference.Memory) (a : Args)
     (entry₁ : spec.entry m₁ a) (entry₂ : spec.entry m₂ a)
     (admissible₁ : machine.admissible e₁ m₁ a) (admissible₂ : machine.admissible e₂ m₂ a)
-    (statePub : machine.samePublic e₁ e₂)
+    (hbase : e₁.base = e₂.base) (htext : e₁.textBytes = e₂.textBytes)
+    (hsp : e₁.state.sp = e₂.state.sp)
     {f₁ f₂ : Arm64.State} {evs₁ evs₂ : List Event}
     (walk₁ : DWalk e₁.prog e₁.mkEvent 0 e₁.state f₁ evs₁)
     (walk₂ : DWalk e₂.prog e₂.mkEvent 0 e₂.state f₂ evs₂) :
     evs₁ = evs₂ ∧ calls e₁ evs₁ = calls e₂ evs₂ := by
   have ⟨fix₁, adm₁⟩ := admissible₁
   have ⟨fix₂, adm₂⟩ := admissible₂
-  rcases statePub with ⟨hbase, htext, _, _, _, hsp, _⟩
   have hsha := sameShaAddress e₁ e₂ hbase htext
   by_cases good : validSize a
   · obtain ⟨es₁, f₁', w₁, _, _, _, sha₁, obs₁, s₁, out₁, he₁, hos₁, ci₁,
@@ -2584,6 +2585,17 @@ theorem publicEvents (e₁ e₂ : Contract.Env) (m₁ m₂ : Reference.Memory) (
     obtain ⟨rfl, rfl⟩ := DWalk.unique w₂ walk₂
     exact ⟨by simp only [overflowEvents, guardEvents, overflowTail, preEvents, hbase, hsp],
       (overflowCalls e₁ a).trans (overflowCalls e₂ a).symm⟩
+
+theorem publicEvents (e₁ e₂ : Contract.Env) (m₁ m₂ : Reference.Memory) (a : Args)
+    (entry₁ : spec.entry m₁ a) (entry₂ : spec.entry m₂ a)
+    (admissible₁ : machine.admissible e₁ m₁ a) (admissible₂ : machine.admissible e₂ m₂ a)
+    (statePub : machine.samePublic e₁ e₂)
+    {f₁ f₂ : Arm64.State} {evs₁ evs₂ : List Event}
+    (walk₁ : DWalk e₁.prog e₁.mkEvent 0 e₁.state f₁ evs₁)
+    (walk₂ : DWalk e₂.prog e₂.mkEvent 0 e₂.state f₂ evs₂) :
+    evs₁ = evs₂ ∧ calls e₁ evs₁ = calls e₂ evs₂ := by
+  exact eventsAtSameAddresses e₁ e₂ m₁ m₂ a entry₁ entry₂ admissible₁ admissible₂
+    statePub.1 statePub.2.1 statePub.2.2.2.2.2.1 walk₁ walk₂
 
 theorem publicTrace : spec.PublicTrace machine := by
   intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ ent₁ ent₂ adm₁ adm₂ statePub _ exec₁ exec₂
