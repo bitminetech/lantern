@@ -105,6 +105,8 @@ structure Ready (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   read : ∀ p, Readable a p → s.mem.canRead p 1 = true
   write : ∀ p, Writable a p → s.mem.canWrite p 1 = true
   outside : ∀ q, ¬Writable a q → s.mem.read8 q = m q
+  perms : ∀ q, s.mem.perm q = e.state.mem.perm q
+  lazy : ∀ q, e.state.mem.isLazyFree q = false → s.mem.isLazyFree q = false
   cells : ∀ q, ¬Writable a q → s.mem.cells q = e.state.mem.cells q
 
 theorem one (ha : admitted e m a) (h : Ready e m a i s) (hi : i < 60)
@@ -135,7 +137,7 @@ theorem register (ha : admitted e m a) (h : Ready e m a i s) (hi : i < 60)
       omega
     rw [getNext,getPutOther _ _ _ _ ne]
   refine ⟨_,⟨advancePcAt (s := put s j v) h.pc,h.running,h.sp,h.fp,?_,h.loaded,
-    h.read,h.write,h.outside,h.cells⟩,one ha h hi code nr nc cpu kind obs,?_,same,rfl⟩
+    h.read,h.write,h.outside,h.perms,h.lazy,h.cells⟩,one ha h hi code nr nc cpu kind obs,?_,same,rfl⟩
   · intro r l u
     exact (same r (by omega) (by omega)).trans (h.saved r l u)
   · rw [getNext,getPutSame _ _ _ (by intro hh;have := congrArg BitVec.toNat hh;simp only [BitVec.toNat_ofNat] at this;omega)]
@@ -172,7 +174,7 @@ theorem writeAt (ha : admitted e m a) (h : Ready e m a i s) (hi : i < 60)
     rw [storeStep _ _ _ _ _ perm,loc,val]
   have same := read8_write64_outside s.mem p g.fits (addr v)
   refine ⟨t,⟨advancePcAt (s := s.setMem post) h.pc,h.running,h.sp,h.fp,h.saved,
-    codeAfterStore ha.1 g.fits _ (fun q hq => ha.2.dataApart q (g.inside q hq)) h.loaded,?_,?_,?_,?_⟩,
+    codeAfterStore ha.1 g.fits _ (fun q hq => ha.2.dataApart q (g.inside q hq)) h.loaded,?_,?_,?_,?_,?_,?_⟩,
     one ha h hi code rfl rfl cpu _ (Event.mk.injEq .. |>.mpr ⟨h.pc,h.sp,
       congrArg (fun q => [DataAccess.mk true q 8]) loc,rfl⟩),
     fun _ => rfl,⟨g,⟨hv,(readLE_write64 s.mem _ (addr v) g.fits).trans (Nat.mod_eq_of_lt hv)⟩,fun q _ => same q⟩⟩
@@ -190,6 +192,8 @@ theorem writeAt (ha : admitted e m a) (h : Ready e m a i s) (hi : i < 60)
   · intro q hw
     exact (same q (fun hq => hw (g.inside q hq))).trans (h.outside q hw)
 
+  · exact fun q => (perm_write64 s.mem (addr p) q (addr v)).trans (h.perms q)
+  · exact fun q g => isLazyFree_write64_false s.mem (addr p) q (addr v) (h.lazy q g)
   · intro q hw
     refine (cells_write64_outside _ (addr p) q (addr v) ?_).trans (h.cells q hw)
     intro j hj eq

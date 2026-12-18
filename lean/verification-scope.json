@@ -10515,6 +10515,42 @@
           ]
         }
       },
+      "lantern_state_cache_init": {
+        "contract": "Lantern.Reference.StateCacheInit",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_state_cache_init.equal",
+          "step_bound": "Lantern.X86_64.lantern_state_cache_init.stepBound",
+          "machine": "Lantern.X86_64.lantern_state_cache_init.machine",
+          "public_trace": "Lantern.X86_64.lantern_state_cache_init.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_state_cache_init.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_state_cache_init.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_state_cache_init.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_state_cache_init.equal",
+          "step_bound": "Lantern.ARM64.lantern_state_cache_init.stepBound",
+          "machine": "Lantern.ARM64.lantern_state_cache_init.machine",
+          "public_trace": "Lantern.ARM64.lantern_state_cache_init.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_state_cache_init.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_state_cache_init.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_state_cache_init.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_state_cache_init.equal",
+          "step_bound": "Lantern.RISCV64.lantern_state_cache_init.stepBound",
+          "machine": "Lantern.RISCV64.lantern_state_cache_init.machine",
+          "public_trace": "Lantern.RISCV64.lantern_state_cache_init.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_state_cache_init.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_state_cache_init.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_state_cache_init.Equal"
+          ]
+        }
+      },
       "lantern_state_cache_size": {
         "contract": "Lantern.Reference.StateCacheSize",
         "x86_64": {

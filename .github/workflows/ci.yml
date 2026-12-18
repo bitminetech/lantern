@@ -1079,6 +1079,7 @@ jobs:
             sh tests/runner/sort_by_eligibility.sh bind "$1" > "$dir/sort-by-eligibility-bindings.jsonl"
             sh tests/runner/store_justified_checkpoint_state.sh bind "$1" > "$dir/store-justified-checkpoint-state-bindings.jsonl"
             sh tests/runner/produce_slashed.sh bind "$1" > "$dir/produce-slashed-bindings.jsonl"
+            sh tests/runner/state_cache_init.sh bind "$1" > "$dir/state-cache-init-bindings.jsonl"
             sh tests/runner/state_cache_size.sh bind "$1" > "$dir/state-cache-size-bindings.jsonl"
             sh tests/runner/sr_layout.sh bind "$1" > "$dir/sr-layout-bindings.jsonl"
             sh tests/runner/seen_init.sh bind "$1" > "$dir/seen-init-bindings.jsonl"
@@ -1334,6 +1335,7 @@ jobs:
             sh tests/runner/sort_by_eligibility.sh build "$1"
             sh tests/runner/store_justified_checkpoint_state.sh build "$1"
             sh tests/runner/produce_slashed.sh build "$1"
+            sh tests/runner/state_cache_init.sh build "$1"
             sh tests/runner/state_cache_size.sh build "$1"
             sh tests/runner/sr_layout.sh build "$1"
             sh tests/runner/seen_init.sh build "$1"
@@ -1658,6 +1660,7 @@ jobs:
             build/linux-${{ matrix.isa }}/sort-by-eligibility
             build/linux-${{ matrix.isa }}/store-justified-checkpoint-state
             build/linux-${{ matrix.isa }}/produce-slashed
+            build/linux-${{ matrix.isa }}/state-cache-init
             build/linux-${{ matrix.isa }}/state-cache-size
             build/linux-${{ matrix.isa }}/sr-layout
             build/linux-${{ matrix.isa }}/seen-init
@@ -1928,6 +1931,7 @@ jobs:
             build/linux-${{ matrix.isa }}/sort-by-eligibility-*.bin
             build/linux-${{ matrix.isa }}/store-justified-checkpoint-state-*.bin
             build/linux-${{ matrix.isa }}/produce-slashed-*.bin
+            build/linux-${{ matrix.isa }}/state-cache-init-*.bin
             build/linux-${{ matrix.isa }}/state-cache-size-*.bin
             build/linux-${{ matrix.isa }}/sr-layout-*.bin
             build/linux-${{ matrix.isa }}/seen-init-*.bin
@@ -2184,6 +2188,7 @@ jobs:
             build/linux-${{ matrix.isa }}/sort-by-eligibility-bindings.jsonl
             build/linux-${{ matrix.isa }}/store-justified-checkpoint-state-bindings.jsonl
             build/linux-${{ matrix.isa }}/produce-slashed-bindings.jsonl
+            build/linux-${{ matrix.isa }}/state-cache-init-bindings.jsonl
             build/linux-${{ matrix.isa }}/state-cache-size-bindings.jsonl
             build/linux-${{ matrix.isa }}/sr-layout-bindings.jsonl
             build/linux-${{ matrix.isa }}/seen-init-bindings.jsonl
@@ -2499,6 +2504,7 @@ jobs:
             build/windows-${{ matrix.isa }}/sort-by-eligibility.exe
             build/windows-${{ matrix.isa }}/store-justified-checkpoint-state.exe
             build/windows-${{ matrix.isa }}/produce-slashed.exe
+            build/windows-${{ matrix.isa }}/state-cache-init.exe
             build/windows-${{ matrix.isa }}/state-cache-size.exe
             build/windows-${{ matrix.isa }}/sr-layout.exe
             build/windows-${{ matrix.isa }}/seen-init.exe
@@ -2769,6 +2775,7 @@ jobs:
             build/windows-${{ matrix.isa }}/sort-by-eligibility-*.bin
             build/windows-${{ matrix.isa }}/store-justified-checkpoint-state-*.bin
             build/windows-${{ matrix.isa }}/produce-slashed-*.bin
+            build/windows-${{ matrix.isa }}/state-cache-init-*.bin
             build/windows-${{ matrix.isa }}/state-cache-size-*.bin
             build/windows-${{ matrix.isa }}/sr-layout-*.bin
             build/windows-${{ matrix.isa }}/seen-init-*.bin
@@ -3025,6 +3032,7 @@ jobs:
             build/windows-${{ matrix.isa }}/sort-by-eligibility-bindings.jsonl
             build/windows-${{ matrix.isa }}/store-justified-checkpoint-state-bindings.jsonl
             build/windows-${{ matrix.isa }}/produce-slashed-bindings.jsonl
+            build/windows-${{ matrix.isa }}/state-cache-init-bindings.jsonl
             build/windows-${{ matrix.isa }}/state-cache-size-bindings.jsonl
             build/windows-${{ matrix.isa }}/sr-layout-bindings.jsonl
             build/windows-${{ matrix.isa }}/seen-init-bindings.jsonl
@@ -3483,6 +3491,7 @@ jobs:
           sh tests/runner/sort_by_eligibility.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/sort-by-eligibility.csv"
           sh tests/runner/store_justified_checkpoint_state.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/store-justified-checkpoint-state.csv"
           sh tests/runner/produce_slashed.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/produce-slashed.csv"
+          sh tests/runner/state_cache_init.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/sr-layout.csv"
           sh tests/runner/state_cache_size.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/sr-layout.csv"
           sh tests/runner/sr_layout.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/sr-layout.csv"
           sh tests/runner/seen_init.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-init.csv"
@@ -4126,6 +4135,7 @@ jobs:
           sh tests/runner/sort_by_eligibility.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/sort-by-eligibility.csv"
           sh tests/runner/store_justified_checkpoint_state.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/store-justified-checkpoint-state.csv"
           sh tests/runner/produce_slashed.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/produce-slashed.csv"
+          sh tests/runner/state_cache_init.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/sr-layout.csv"
           sh tests/runner/state_cache_size.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/sr-layout.csv"
           sh tests/runner/sr_layout.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/sr-layout.csv"
           sh tests/runner/seen_init.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-init.csv"
@@ -4643,6 +4653,7 @@ jobs:
           sh tests/runner/sort_by_eligibility.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/sort-by-eligibility-bindings.jsonl"
           sh tests/runner/store_justified_checkpoint_state.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/store-justified-checkpoint-state-bindings.jsonl"
           sh tests/runner/produce_slashed.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/produce-slashed-bindings.jsonl"
+          sh tests/runner/state_cache_init.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/state-cache-init-bindings.jsonl"
           sh tests/runner/state_cache_size.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/state-cache-size-bindings.jsonl"
           sh tests/runner/sr_layout.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/sr-layout-bindings.jsonl"
           sh tests/runner/seen_init.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/seen-init-bindings.jsonl"
@@ -4898,6 +4909,7 @@ jobs:
           sh tests/runner/sort_by_eligibility.sh build "$target"
           sh tests/runner/store_justified_checkpoint_state.sh build "$target"
           sh tests/runner/produce_slashed.sh build "$target"
+          sh tests/runner/state_cache_init.sh build "$target"
           sh tests/runner/state_cache_size.sh build "$target"
           sh tests/runner/sr_layout.sh build "$target"
           sh tests/runner/seen_init.sh build "$target"
@@ -5162,6 +5174,7 @@ jobs:
           sh tests/runner/sort_by_eligibility.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/sort-by-eligibility.csv"
           sh tests/runner/store_justified_checkpoint_state.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/store-justified-checkpoint-state.csv"
           sh tests/runner/produce_slashed.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/produce-slashed.csv"
+          sh tests/runner/state_cache_init.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/sr-layout.csv"
           sh tests/runner/state_cache_size.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/sr-layout.csv"
           sh tests/runner/sr_layout.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/sr-layout.csv"
           sh tests/runner/seen_init.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-init.csv"
@@ -5433,6 +5446,7 @@ jobs:
             build/macos-${{ matrix.isa }}/sort-by-eligibility-bindings.jsonl
             build/macos-${{ matrix.isa }}/store-justified-checkpoint-state-bindings.jsonl
             build/macos-${{ matrix.isa }}/produce-slashed-bindings.jsonl
+            build/macos-${{ matrix.isa }}/state-cache-init-bindings.jsonl
             build/macos-${{ matrix.isa }}/state-cache-size-bindings.jsonl
             build/macos-${{ matrix.isa }}/sr-layout-bindings.jsonl
             build/macos-${{ matrix.isa }}/seen-init-bindings.jsonl

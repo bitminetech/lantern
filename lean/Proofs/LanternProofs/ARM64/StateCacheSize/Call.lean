@@ -93,7 +93,7 @@ theorem invoke (ha : admitted e m a) (he : Entry m a) (h : At e s 6)
     · exact fun q hr => canReadOne h.memory.permissions (ha.2.readPerm q hr)
     · exact fun q hw => ⟨canReadOne h.memory.permissions (ha.2.writePerm q (writable.mp hw)).1,
         canWriteOne h.memory.permissions (ha.2.writePerm q (writable.mp hw)).2⟩
-  obtain ⟨t,walk,retOk,res,frame,cells⟩ := SrLayout.execution valid ent
+  obtain ⟨t,walk,retOk,res,frame,_,_,cells⟩ := SrLayout.execution valid ent
   have eq : SrLayout.footprint b a.plan = nestedLog e a := by
     apply List.map_congr_left
     intro tick _

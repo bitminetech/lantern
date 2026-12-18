@@ -362,6 +362,7 @@ import LanternModels.ARM64.lantern_sort_u64Image
 import LanternModels.ARM64.lantern_sr_cleanImage
 import LanternModels.ARM64.lantern_sr_layoutImage
 import LanternModels.ARM64.lantern_sr_levels_usedImage
+import LanternModels.ARM64.lantern_state_cache_initImage
 import LanternModels.ARM64.lantern_state_cache_sizeImage
 import LanternModels.ARM64.lantern_store_justified_checkpoint_stateImage
 import LanternModels.ARM64.lantern_store_payload_statusImage
@@ -850,6 +851,16 @@ import LanternProofs.ARM64.SrLayout.Start
 import LanternProofs.ARM64.SrLayout.Steps
 import LanternProofs.ARM64.SrLayout.Tail
 import LanternProofs.ARM64.SszCall
+import LanternProofs.ARM64.StateCacheInit
+import LanternProofs.ARM64.StateCacheInit.Call
+import LanternProofs.ARM64.StateCacheInit.Check
+import LanternProofs.ARM64.StateCacheInit.Equal
+import LanternProofs.ARM64.StateCacheInit.Fill
+import LanternProofs.ARM64.StateCacheInit.Frame
+import LanternProofs.ARM64.StateCacheInit.Ops
+import LanternProofs.ARM64.StateCacheInit.Program
+import LanternProofs.ARM64.StateCacheInit.Start
+import LanternProofs.ARM64.StateCacheInit.Walk
 import LanternProofs.ARM64.StateCacheSize
 import LanternProofs.ARM64.StateCacheSize.Call
 import LanternProofs.ARM64.StateCacheSize.Equal
@@ -1583,6 +1594,7 @@ import LanternProofs.ARM64.lantern_sort_u64.Equal
 import LanternProofs.ARM64.lantern_sr_clean.Equal
 import LanternProofs.ARM64.lantern_sr_layout.Equal
 import LanternProofs.ARM64.lantern_sr_levels_used.Equal
+import LanternProofs.ARM64.lantern_state_cache_init.Equal
 import LanternProofs.ARM64.lantern_state_cache_size.Equal
 import LanternProofs.ARM64.lantern_store_justified_checkpoint_state.Equal
 import LanternProofs.ARM64.lantern_store_payload_status.Equal

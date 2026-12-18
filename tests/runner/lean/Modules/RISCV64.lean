@@ -362,6 +362,7 @@ import LanternModels.RISCV64.lantern_sort_u64Image
 import LanternModels.RISCV64.lantern_sr_cleanImage
 import LanternModels.RISCV64.lantern_sr_layoutImage
 import LanternModels.RISCV64.lantern_sr_levels_usedImage
+import LanternModels.RISCV64.lantern_state_cache_initImage
 import LanternModels.RISCV64.lantern_state_cache_sizeImage
 import LanternModels.RISCV64.lantern_store_justified_checkpoint_stateImage
 import LanternModels.RISCV64.lantern_store_payload_statusImage
@@ -1191,6 +1192,20 @@ import LanternProofs.RISCV64.SrLayout.Steps
 import LanternProofs.RISCV64.SrLayout.Store
 import LanternProofs.RISCV64.SrLayout.Tail
 import LanternProofs.RISCV64.SszCall
+import LanternProofs.RISCV64.StateCacheInit
+import LanternProofs.RISCV64.StateCacheInit.Check
+import LanternProofs.RISCV64.StateCacheInit.Equal
+import LanternProofs.RISCV64.StateCacheInit.Fields
+import LanternProofs.RISCV64.StateCacheInit.Fill
+import LanternProofs.RISCV64.StateCacheInit.Frame
+import LanternProofs.RISCV64.StateCacheInit.Invoke
+import LanternProofs.RISCV64.StateCacheInit.Ops
+import LanternProofs.RISCV64.StateCacheInit.Program
+import LanternProofs.RISCV64.StateCacheInit.Short
+import LanternProofs.RISCV64.StateCacheInit.Start
+import LanternProofs.RISCV64.StateCacheInit.Steps
+import LanternProofs.RISCV64.StateCacheInit.Walk
+import LanternProofs.RISCV64.StateCacheInit.Wide
 import LanternProofs.RISCV64.StateCacheSize
 import LanternProofs.RISCV64.StateCacheSize.Equal
 import LanternProofs.RISCV64.StateCacheSize.Frame
@@ -2292,6 +2307,7 @@ import LanternProofs.RISCV64.lantern_sr_layout.Equal
 import LanternProofs.RISCV64.lantern_sr_levels_used.Equal
 import LanternProofs.RISCV64.lantern_sr_levels_used.Program
 import LanternProofs.RISCV64.lantern_sr_levels_used.Replay
+import LanternProofs.RISCV64.lantern_state_cache_init.Equal
 import LanternProofs.RISCV64.lantern_state_cache_size.Equal
 import LanternProofs.RISCV64.lantern_store_justified_checkpoint_state.Equal
 import LanternProofs.RISCV64.lantern_store_payload_status.Equal

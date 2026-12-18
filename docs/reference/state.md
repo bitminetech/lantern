@@ -267,7 +267,7 @@ lantern_state_cache_init(validators, cache) -> status
 
 ### Caller must
 
-- Supply a validator count at most ETHLIB's `VALIDATOR_REGISTRY_LIMIT` and disjoint 8-byte-aligned buffers.
+- Supply a validator count at most ETHLIB's `VALIDATOR_REGISTRY_LIMIT` and disjoint 8-byte-aligned buffers. The cache must contain at least the 8-byte capacity word. Set that word to the number of bytes available, including the word itself.
 
 ### Returns
 
@@ -276,6 +276,8 @@ lantern_state_cache_init(validators, cache) -> status
 
 ### Function does
 
+- Leaves the entire cache unchanged when the capacity is too small.
+- On success, preserves `size`, clears `pool` and leaves node storage, data storage and surplus capacity untouched.
 - Writes `validators` and each `CacheTree` with the capacity of the table, `count` 0, the offsets of lantern_state_cache_size's order, and every dirty bit 0.
 
 ### Function never
@@ -292,6 +294,17 @@ lantern_state_cache_init(validators, cache) -> status
 - Symbol: `lantern_<fork>_state_cache_init` in the object of every fork, with `_` before it on macOS; `lantern_state_cache_init` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `validators`, `cache`.
+
+### Reference
+
+The [initializer reference](../../lean/Reference/LanternReference/StateCacheInit.lean) uses the same ETHLIB validator bound and fork-specific [size calculation](../../lean/Reference/LanternReference/StateCacheSize.lean) as `lantern_state_cache_size`. The linked image supplies the preset and descriptor table.
+
+### Proofs
+
+- The [shared proof](../../lean/Proofs/LanternProofs/StateCacheInit.lean) covers both calls to [`lantern_sr_layout`](#function-lantern_sr_layout). The first computes the required size on the stack. The second fills the tree descriptors and clears the dirty words only if the cache fits.
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_state_cache_init/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_state_cache_init/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_state_cache_init/Statement.lean) cover both return paths, register preservation, memory accesses and control flow. Including the helper, the stack bounds are 144 bytes on x86-64 and 48 bytes on ARM64 and RISC-V.
+- The caller supplies valid public inputs, execution authority and a separate stack. The loader supplies checked code and a read-only table. The x86-64 and ARM64 models omit the x87 control word and FPCR respectively. Scalar RISC-V Sail requires a readable 92-byte fetch window for the 90-byte function.
+- The [linked checker](../../tests/runner/check_state_cache_init_linked.py) resolves both calls and the table in each binary. The [guarded vectors](../../tests/runner/state_cache_init.c) exercise the capacity boundary using the [layout cases](../../tests/generator/sr_layout.py).
 
 ## Function `lantern_state_root`
 
