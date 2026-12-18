@@ -332,6 +332,7 @@ import LanternReference.NodeVoteCounts
 import LanternReference.NodeVoteDue
 import LanternReference.NodeVotes
 import LanternReference.NodeWindow
+import LanternReference.OnTick
 import LanternReference.OnTickPerSlot
 import LanternReference.ParentRoom
 import LanternReference.ParticipationFlagUpdates
@@ -510,6 +511,8 @@ import LanternProofs.NodeP2pAppend
 import LanternProofs.NodeProtocolStores
 import LanternProofs.NodeSize.Arithmetic
 import LanternProofs.NodeSyncValues
+import LanternProofs.OnTick
+import LanternProofs.OnTickCalc
 import LanternProofs.ParentRoomMath
 import LanternProofs.ParticipationFlagUpdates
 import LanternProofs.ParticipationRecordUpdates

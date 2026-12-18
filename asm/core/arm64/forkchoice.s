@@ -2037,35 +2037,66 @@ LOCAL_FUNCTION lantern_on_tick_per_slot
 9:  ret
 END_FUNCTION lantern_on_tick_per_slot
 
-/* x19 store, x20 time_ms, x21 result, x22 tick slot, x23 genesis_time_ms, x24 SLOT_DURATION_MS. */
+/* Catch-up ticks only reset the boost and raise checkpoints. Repeating
+ * either effect is idempotent. Compare slot and epoch numbers directly. */
 SPEC_FUNCTION on_tick
-    ENTER 0
-    mov     x19, x0
-    ldr     x20, [x1]
-    mov     x21, x2
-    str     xzr, [x21]
-    ldr     x23, [x19, #Store_genesis_time_ms]
-    LDQ     x24, x19, Store_config + CONFIG_SLOT_DURATION_MS
-    subs    x22, x20, x23                   /* tick_slot = compute_slot_at_time_ms(genesis_time_ms, time_ms) */
-    b.lo    6f
-    udiv    x22, x22, x24
-1:  STORE_SLOT x9, x19, 6f                  /* catch up slot by slot */
-    cmp     x9, x22
-    b.hs    2f
-    add     x9, x9, #1
-    madd    x1, x9, x24, x23                /* compute_time_at_slot_ms(genesis_time_ms, next_slot) */
-    mov     x0, x19
-    bl      lantern_on_tick_per_slot
-    b       1b
-2:  mov     x0, x19
-    mov     x1, x20
-    bl      lantern_on_tick_per_slot
-    mov     x0, #LANTERN_OK
-    LEAVE 0
-6:  mov     x9, #LANTERN_INVALID_OVERFLOW
-    str     x9, [x21]
-    mov     x0, #LANTERN_OK
-    LEAVE 0
+    UNWIND_END_PROLOGUE
+    ldr     x3, [x1]
+    ldr     x4, [x0, #Store_genesis_time_ms]
+    ldr     x5, [x0, #Store_time_ms]
+    ldr     x6, [x0, #(Store_config + CONFIG_SLOT_DURATION_MS)]
+    cmp     x3, x4
+    b.lo    8f
+    cmp     x5, x4
+    b.lo    8f
+    sub     x7, x3, x4
+    sub     x5, x5, x4
+    udiv    x7, x7, x6
+    udiv    x5, x5, x6
+    str     xzr, [x2]
+    str     x3, [x0, #Store_time_ms]
+    cmp     x5, x7
+    b.hs    9f
+    str     xzr, [x0, #Store_proposer_boost_root]
+    str     xzr, [x0, #(Store_proposer_boost_root + 8)]
+    str     xzr, [x0, #(Store_proposer_boost_root + 16)]
+    str     xzr, [x0, #(Store_proposer_boost_root + 24)]
+    lsr     x5, x5, #LOG2_SLOTS_PER_EPOCH
+    lsr     x7, x7, #LOG2_SLOTS_PER_EPOCH
+    cmp     x5, x7
+    b.hs    9f
+    ldr     x3, [x0, #Store_justified_checkpoint]
+    ldr     x4, [x0, #Store_unrealized_justified_checkpoint]
+    cmp     x3, x4
+    b.hs    1f
+    str     x4, [x0, #Store_justified_checkpoint]
+    ldr     x4, [x0, #(Store_unrealized_justified_checkpoint + 8)]
+    str     x4, [x0, #(Store_justified_checkpoint + 8)]
+    ldr     x4, [x0, #(Store_unrealized_justified_checkpoint + 16)]
+    str     x4, [x0, #(Store_justified_checkpoint + 16)]
+    ldr     x4, [x0, #(Store_unrealized_justified_checkpoint + 24)]
+    str     x4, [x0, #(Store_justified_checkpoint + 24)]
+    ldr     x4, [x0, #(Store_unrealized_justified_checkpoint + 32)]
+    str     x4, [x0, #(Store_justified_checkpoint + 32)]
+1:  ldr     x3, [x0, #Store_finalized_checkpoint]
+    ldr     x4, [x0, #Store_unrealized_finalized_checkpoint]
+    cmp     x3, x4
+    b.hs    9f
+    str     x4, [x0, #Store_finalized_checkpoint]
+    ldr     x4, [x0, #(Store_unrealized_finalized_checkpoint + 8)]
+    str     x4, [x0, #(Store_finalized_checkpoint + 8)]
+    ldr     x4, [x0, #(Store_unrealized_finalized_checkpoint + 16)]
+    str     x4, [x0, #(Store_finalized_checkpoint + 16)]
+    ldr     x4, [x0, #(Store_unrealized_finalized_checkpoint + 24)]
+    str     x4, [x0, #(Store_finalized_checkpoint + 24)]
+    ldr     x4, [x0, #(Store_unrealized_finalized_checkpoint + 32)]
+    str     x4, [x0, #(Store_finalized_checkpoint + 32)]
+9:  mov     x0, #0
+    ret
+8:  mov     x3, #LANTERN_INVALID_OVERFLOW
+    str     x3, [x2]
+    mov     x0, #0
+    ret
 SPEC_END on_tick
 
 /* ---------------------------------------------------------------- The store */

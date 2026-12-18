@@ -2178,35 +2178,62 @@ LOCAL_FUNCTION lantern_on_tick_per_slot
 9:  ret
 END_FUNCTION lantern_on_tick_per_slot
 
-/* s1 store, s2 time_ms, s3 result, s4 tick slot, s5 genesis_time_ms, s6 SLOT_DURATION_MS. */
+/* Catch-up ticks only reset the boost and raise checkpoints. Repeating
+ * either effect is idempotent. Compare slot and epoch numbers directly. */
 SPEC_FUNCTION on_tick
-    ENTER 0
-    mv      s1, a0
-    ld      s2, 0(a1)
-    mv      s3, a2
-    sd      zero, 0(s3)
-    ld      s5, Store_genesis_time_ms(s1)
-    ld      s6, (Store_config + CONFIG_SLOT_DURATION_MS)(s1)
-    bltu    s2, s5, 6f                      # tick_slot = compute_slot_at_time_ms(genesis_time_ms, time_ms)
-    sub     s4, s2, s5
-    divu    s4, s4, s6
-1:  STORE_SLOT t0, s1, 6f                   # catch up slot by slot
-    bgeu    t0, s4, 2f
-    addi    t0, t0, 1
-    mul     a1, t0, s6                      # compute_time_at_slot_ms(genesis_time_ms, next_slot)
-    add     a1, a1, s5
-    mv      a0, s1
-    call    lantern_on_tick_per_slot
-    j       1b
-2:  mv      a0, s1
-    mv      a1, s2
-    call    lantern_on_tick_per_slot
-    li      a0, LANTERN_OK
-    LEAVE 0
-6:  li      t0, LANTERN_INVALID_OVERFLOW
-    sd      t0, 0(s3)
-    li      a0, LANTERN_OK
-    LEAVE 0
+    .option push
+    .option norvc
+    ld      a3, 0(a1)
+    ld      a4, Store_genesis_time_ms(a0)
+    ld      a5, Store_time_ms(a0)
+    ld      a6, (Store_config + CONFIG_SLOT_DURATION_MS)(a0)
+    bltu    a3, a4, 8f
+    bltu    a5, a4, 8f
+    sub     a7, a3, a4
+    sub     a5, a5, a4
+    divu    a7, a7, a6
+    divu    a5, a5, a6
+    sd      zero, 0(a2)
+    sd      a3, Store_time_ms(a0)
+    bgeu    a5, a7, 9f
+    sd      zero, Store_proposer_boost_root(a0)
+    sd      zero, (Store_proposer_boost_root + 8)(a0)
+    sd      zero, (Store_proposer_boost_root + 16)(a0)
+    sd      zero, (Store_proposer_boost_root + 24)(a0)
+    srli    a5, a5, LOG2_SLOTS_PER_EPOCH
+    srli    a7, a7, LOG2_SLOTS_PER_EPOCH
+    bgeu    a5, a7, 9f
+    ld      a3, Store_justified_checkpoint(a0)
+    ld      a4, Store_unrealized_justified_checkpoint(a0)
+    bgeu    a3, a4, 1f
+    sd      a4, Store_justified_checkpoint(a0)
+    ld      a4, (Store_unrealized_justified_checkpoint + 8)(a0)
+    sd      a4, (Store_justified_checkpoint + 8)(a0)
+    ld      a4, (Store_unrealized_justified_checkpoint + 16)(a0)
+    sd      a4, (Store_justified_checkpoint + 16)(a0)
+    ld      a4, (Store_unrealized_justified_checkpoint + 24)(a0)
+    sd      a4, (Store_justified_checkpoint + 24)(a0)
+    ld      a4, (Store_unrealized_justified_checkpoint + 32)(a0)
+    sd      a4, (Store_justified_checkpoint + 32)(a0)
+1:  ld      a3, Store_finalized_checkpoint(a0)
+    ld      a4, Store_unrealized_finalized_checkpoint(a0)
+    bgeu    a3, a4, 9f
+    sd      a4, Store_finalized_checkpoint(a0)
+    ld      a4, (Store_unrealized_finalized_checkpoint + 8)(a0)
+    sd      a4, (Store_finalized_checkpoint + 8)(a0)
+    ld      a4, (Store_unrealized_finalized_checkpoint + 16)(a0)
+    sd      a4, (Store_finalized_checkpoint + 16)(a0)
+    ld      a4, (Store_unrealized_finalized_checkpoint + 24)(a0)
+    sd      a4, (Store_finalized_checkpoint + 24)(a0)
+    ld      a4, (Store_unrealized_finalized_checkpoint + 32)(a0)
+    sd      a4, (Store_finalized_checkpoint + 32)(a0)
+9:  li      a0, 0
+    ret
+8:  li      a3, LANTERN_INVALID_OVERFLOW
+    sd      a3, 0(a2)
+    li      a0, 0
+    ret
+    .option pop
 SPEC_END on_tick
 
 /* ---------------------------------------------------------------- The store */

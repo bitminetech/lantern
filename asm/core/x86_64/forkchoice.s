@@ -2023,38 +2023,69 @@ LOCAL_FUNCTION lantern_on_tick_per_slot
 9:  ret
 END_FUNCTION lantern_on_tick_per_slot
 
-/* rbx store, rbp time_ms, r12 result, r13 tick slot, r14 genesis_time_ms, r15 SLOT_DURATION_MS. */
+/* Catch-up ticks only reset the boost and raise checkpoints. Repeating
+ * either effect is idempotent. Compare slot and epoch numbers directly. */
 SPEC_FUNCTION on_tick
-    ENTER 0
-    mov     %rdi, %rbx
-    mov     (%rsi), %rbp
-    mov     %rdx, %r12
-    movq    $0, (%r12)
-    mov     Store_genesis_time_ms(%rbx), %r14
-    mov     (Store_config + CONFIG_SLOT_DURATION_MS)(%rbx), %r15
-    mov     %rbp, %rax                      # tick_slot = compute_slot_at_time_ms(genesis_time_ms, time_ms)
-    sub     %r14, %rax
-    jb      6f
+    UNWIND_END_PROLOGUE
+    mov     (%rsi), %r8
+    mov     Store_genesis_time_ms(%rdi), %rcx
+    mov     Store_time_ms(%rdi), %rax
+    mov     (Store_config + CONFIG_SLOT_DURATION_MS)(%rdi), %r10
+    cmp     %rcx, %r8
+    jb      8f
+    cmp     %rcx, %rax
+    jb      8f
+    movq    $0, (%rdx)
+    mov     %r8, Store_time_ms(%rdi)
+    sub     %rcx, %rax
     xor     %edx, %edx
-    div     %r15
-    mov     %rax, %r13
-1:  STORE_SLOT %rbx, 6f                     # catch up slot by slot
-    cmp     %r13, %rax
-    jae     2f
-    inc     %rax
-    imul    %r15, %rax                      # compute_time_at_slot_ms(genesis_time_ms, next_slot)
-    lea     (%rax,%r14), %rsi
-    mov     %rbx, %rdi
-    call    lantern_on_tick_per_slot
-    jmp     1b
-2:  mov     %rbx, %rdi
-    mov     %rbp, %rsi
-    call    lantern_on_tick_per_slot
+    div     %r10
+    mov     %rax, %r9
+    mov     %r8, %rax
+    sub     %rcx, %rax
+    xor     %edx, %edx
+    div     %r10
+    cmp     %rax, %r9
+    jae     9f
+    movq    $0, Store_proposer_boost_root(%rdi)
+    movq    $0, (Store_proposer_boost_root + 8)(%rdi)
+    movq    $0, (Store_proposer_boost_root + 16)(%rdi)
+    movq    $0, (Store_proposer_boost_root + 24)(%rdi)
+    shr     $LOG2_SLOTS_PER_EPOCH, %r9
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax
+    cmp     %rax, %r9
+    jae     9f
+    mov     Store_justified_checkpoint(%rdi), %rcx
+    mov     Store_unrealized_justified_checkpoint(%rdi), %rax
+    cmp     %rax, %rcx
+    jae     1f
+    mov     %rax, Store_justified_checkpoint(%rdi)
+    mov     (Store_unrealized_justified_checkpoint + 8)(%rdi), %rax
+    mov     %rax, (Store_justified_checkpoint + 8)(%rdi)
+    mov     (Store_unrealized_justified_checkpoint + 16)(%rdi), %rax
+    mov     %rax, (Store_justified_checkpoint + 16)(%rdi)
+    mov     (Store_unrealized_justified_checkpoint + 24)(%rdi), %rax
+    mov     %rax, (Store_justified_checkpoint + 24)(%rdi)
+    mov     (Store_unrealized_justified_checkpoint + 32)(%rdi), %rax
+    mov     %rax, (Store_justified_checkpoint + 32)(%rdi)
+1:  mov     Store_finalized_checkpoint(%rdi), %rcx
+    mov     Store_unrealized_finalized_checkpoint(%rdi), %rax
+    cmp     %rax, %rcx
+    jae     9f
+    mov     %rax, Store_finalized_checkpoint(%rdi)
+    mov     (Store_unrealized_finalized_checkpoint + 8)(%rdi), %rax
+    mov     %rax, (Store_finalized_checkpoint + 8)(%rdi)
+    mov     (Store_unrealized_finalized_checkpoint + 16)(%rdi), %rax
+    mov     %rax, (Store_finalized_checkpoint + 16)(%rdi)
+    mov     (Store_unrealized_finalized_checkpoint + 24)(%rdi), %rax
+    mov     %rax, (Store_finalized_checkpoint + 24)(%rdi)
+    mov     (Store_unrealized_finalized_checkpoint + 32)(%rdi), %rax
+    mov     %rax, (Store_finalized_checkpoint + 32)(%rdi)
+9:  xor     %eax, %eax
+    ret
+8:  movq    $LANTERN_INVALID_OVERFLOW, (%rdx)
     xor     %eax, %eax
-    LEAVE 0
-6:  movq    $LANTERN_INVALID_OVERFLOW, (%r12)
-    xor     %eax, %eax
-    LEAVE 0
+    ret
 SPEC_END on_tick
 
 /* ---------------------------------------------------------------- The store */

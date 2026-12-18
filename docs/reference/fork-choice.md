@@ -726,12 +726,18 @@ lantern_on_tick(store, time_ms, result) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `result` is `LANTERN_VALID`, or `LANTERN_INVALID_OVERFLOW` when time_ms is before `genesis_time_ms`; then the store is unchanged.
+- Returns `LANTERN_OK`. If either the requested time or the stored time precedes genesis, the function writes `LANTERN_INVALID_OVERFLOW` to `result` and leaves the whole store unchanged. Otherwise it writes `LANTERN_VALID`.
+
+### Caller must
+
+- Supply three separate, eight-byte-aligned buffers. The store's leading u64 gives its accessible byte count, at least 2,224 bytes. The slot duration at offset 416 must be positive. The time and result buffers hold one u64 each.
 
 ### Function does
 
-- on_tick_per_slot: sets `time_ms`; at a new slot clears `proposer_boost_root`; at a new epoch runs update_checkpoints with the unrealized checkpoints.
-- Makes every check before it changes `store`, so a call that fails a spec check leaves `store` unchanged ("Invalid calls to handlers must not modify store").
+- Set the clock to the requested time, including a backward move that stays at or after genesis.
+- Clear the proposer boost root exactly when the target slot exceeds the stored slot.
+- On crossing a forward epoch boundary, compare each unrealized checkpoint to its realized counterpart. Copy the epoch and root together only for a strictly newer epoch.
+- Preserve every other byte. These updates have the same effect as visiting all skipped slots and then the requested time. The first boundary already applies every promotion that later boundaries could make.
 
 ### Function never
 
@@ -740,7 +746,14 @@ lantern_on_tick(store, time_ms, result) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- The leaf uses at most 64 modeled instructions including return. Its stack bound is eight bytes for the x86-64 return address and zero on ARM64 and RISC-V.
+- The store and requested time are public. Control flow and division latency may depend on them. Callers must account for public inputs, invocation timing and use of results.
+
+### Verification
+
+`Lantern.Reference.OnTick` relates the layout to ETHLIB's `Store.onTick`. The proof of the skipped-slot rule uses induction on `Store.catchUp` for arbitrary stores. The same result holds for both presets and every fork from Phase 0 through Gloas.
+
+Each `LanternProofs.<ISA>.lantern_on_tick.Equal` module supplies `equal`, `publicTrace`, `controlTrace` and `nonVacuity`. The linker check covers the fork selector, argument setup, call targets, return paths and body bytes. See the [clock benchmark](../../bench/README.md#fork-choice-clock).
 
 ### ABI
 

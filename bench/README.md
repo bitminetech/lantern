@@ -31,3 +31,19 @@ The table reports minimum / median / maximum nanoseconds per call across 15 pair
 | RISC-V QEMU | 80,000 | 284307.1 / 284568.0 / 285046.1 | 142025.1 / 142252.4 / 142593.8 |
 
 The slowest candidate beat the fastest baseline in all six comparisons. Native x86-64 median time fell by about half at both sizes.
+
+## Fork-choice clock
+
+On the dedicated AMD EPYC 4345P Linux host, the Phase 0 mainnet scalar benchmark compared the slot loop at `822cd86d` with the direct clock update. The Linux x86-64 run used CPU 10. QEMU user mode ran ARM64 on CPU 11 and RISC-V on CPU 12. Emulated times describe this host and workload only.
+
+Each sample measures 16,384 calls with `CLOCK_MONOTONIC_RAW`. Reset the clock to genesis at 100 ms, the realized epochs to zero and the boost to a nonzero value before each call. Set the two unrealized epochs to 7 and 9. Cycle through gaps of 0, 1, 8 and 64 slots of 12,000 ms each, plus 101 ms. Check status, result, time, boost and both checkpoint epochs after each call. Discard one warmup pair, then alternate order over nine measured pairs.
+
+| Linux execution | Loop, ns/call (min / median / max) | Direct, ns/call (min / median / max) | Loop / direct text bytes |
+|---|---:|---:|---:|
+| x86-64 native | 99.72 / 100.65 / 103.71 | 3.79 / 4.06 / 4.31 | 160 / 267 |
+| ARM64 QEMU | 576.74 / 592.50 / 610.52 | 57.23 / 58.04 / 59.04 | 208 / 224 |
+| RISC-V QEMU | 607.13 / 648.40 / 694.73 | 34.04 / 34.94 / 40.08 | 192 / 200 |
+
+The maximum direct time was below the minimum loop time in each comparison. The loop sizes include alignment to the next symbol and exclude callees. The direct sizes count the linked leaf bytes. The function's own stack fell from 96 bytes on all three ISAs to eight on x86-64 and zero on ARM64 and RISC-V.
+
+Build `bench/on_tick.c` with Clang at `-O2 -static -fuse-ld=lld` for each Linux target. Pass the baseline code file, its decimal entry offset and the candidate `on-tick-mainnet-scalar.bin` from the binding check. Extract the baseline from the nearest preceding `lantern_update_checkpoints` through the byte before `lantern_phase0_store_justified_checkpoint_state`, retaining the relative calls. The offset of `lantern_phase0_on_tick` was 256 on x86-64, 288 on ARM64 and 352 on RISC-V.
