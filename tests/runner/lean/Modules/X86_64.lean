@@ -75,6 +75,7 @@ import LanternModels.X86_64.lantern_compressed_lenImage
 import LanternModels.X86_64.lantern_compute_activation_exit_epochImage
 import LanternModels.X86_64.lantern_compute_attestation_subnet_prefix_bitsImage
 import LanternModels.X86_64.lantern_compute_columns_for_custody_groupImage
+import LanternModels.X86_64.lantern_compute_domainImage
 import LanternModels.X86_64.lantern_compute_epoch_at_slotImage
 import LanternModels.X86_64.lantern_compute_fork_data_rootImage
 import LanternModels.X86_64.lantern_compute_fork_versionImage
@@ -554,6 +555,20 @@ import LanternProofs.X86_64.CheckpointBlock.Steps
 import LanternProofs.X86_64.CheckpointBlock.Witness
 import LanternProofs.X86_64.CommitteeFind
 import LanternProofs.X86_64.CommitteeFraction
+import LanternProofs.X86_64.ComputeDomain.Admissible
+import LanternProofs.X86_64.ComputeDomain.After
+import LanternProofs.X86_64.ComputeDomain.Call
+import LanternProofs.X86_64.ComputeDomain.Copy
+import LanternProofs.X86_64.ComputeDomain.Equal
+import LanternProofs.X86_64.ComputeDomain.Exit
+import LanternProofs.X86_64.ComputeDomain.Opening
+import LanternProofs.X86_64.ComputeDomain.Pre
+import LanternProofs.X86_64.ComputeDomain.Program
+import LanternProofs.X86_64.ComputeDomain.Resume
+import LanternProofs.X86_64.ComputeDomain.Safety
+import LanternProofs.X86_64.ComputeDomain.Scalar
+import LanternProofs.X86_64.ComputeDomain.Steps
+import LanternProofs.X86_64.ComputeDomain.Witness
 import LanternProofs.X86_64.ConcatWithdrawals
 import LanternProofs.X86_64.ConcatWithdrawals.Program
 import LanternProofs.X86_64.Contract
@@ -1144,6 +1159,7 @@ import LanternProofs.X86_64.lantern_compressed_len.Equal
 import LanternProofs.X86_64.lantern_compute_activation_exit_epoch.Equal
 import LanternProofs.X86_64.lantern_compute_attestation_subnet_prefix_bits.Equal
 import LanternProofs.X86_64.lantern_compute_columns_for_custody_group.Equal
+import LanternProofs.X86_64.lantern_compute_domain.Equal
 import LanternProofs.X86_64.lantern_compute_epoch_at_slot.Equal
 import LanternProofs.X86_64.lantern_compute_fork_data_root.Equal
 import LanternProofs.X86_64.lantern_compute_fork_version.Equal

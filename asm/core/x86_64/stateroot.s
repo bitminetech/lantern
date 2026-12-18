@@ -469,6 +469,34 @@ SPEC_LEAF compute_fork_data_root
     ret
 SPEC_END compute_fork_data_root
 
+/* Locals: rsp+0 domain type pointer, rsp+8 out, rsp+16 the fork data root. */
+SPEC_FUNCTION compute_domain
+    FRAME 48
+    mov     %rdi, 0(%rsp)
+    mov     %r8, 8(%rsp)
+    mov     %rsi, %rdi
+    mov     %rdx, %rsi
+    mov     %rcx, %rdx
+    lea     16(%rsp), %rcx
+    call    lantern_compute_fork_data_root
+    test    %rax, %rax
+    jnz     1f
+    mov     0(%rsp), %rax
+    mov     8(%rsp), %rcx
+    mov     (%rax), %eax
+    mov     %eax, (%rcx)                    # domain_type + fork_data_root[:28]
+    mov     16(%rsp), %rax
+    mov     %rax, 4(%rcx)
+    mov     24(%rsp), %rax
+    mov     %rax, 12(%rcx)
+    mov     32(%rsp), %rax
+    mov     %rax, 20(%rcx)
+    mov     40(%rsp), %eax
+    mov     %eax, 28(%rcx)
+    xor     %eax, %eax
+1:  UNFRAME 48
+SPEC_END compute_domain
+
 .if FORK > FORK_PHASE0
 
 /* Copy the 41 zero roots from the first pointer to the work area at the second. */

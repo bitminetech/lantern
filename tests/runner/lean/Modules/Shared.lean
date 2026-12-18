@@ -86,6 +86,7 @@ import LanternReference.CompressedLen
 import LanternReference.ComputeActivationExitEpoch
 import LanternReference.ComputeAttestationSubnetPrefixBits
 import LanternReference.ComputeColumnsForCustodyGroup
+import LanternReference.ComputeDomain
 import LanternReference.ComputeEpochAtSlot
 import LanternReference.ComputeForkVersion
 import LanternReference.ComputeMaxDataColumnSidecarSize
@@ -446,6 +447,7 @@ import LanternProofs.BlockScratchStores
 import LanternProofs.CheckpointIs
 import LanternProofs.CommitteeCacheInitWrites
 import LanternProofs.CommitteeKey
+import LanternProofs.ComputeDomain
 import LanternProofs.DbInit
 import LanternProofs.DbLayout.Memory
 import LanternProofs.DbSize.Arithmetic

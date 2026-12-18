@@ -471,6 +471,32 @@ SPEC_LEAF compute_fork_data_root
     .option pop
 SPEC_END compute_fork_data_root
 
+/* Locals: sp+0 domain type pointer, sp+8 out, sp+16 the fork data root. */
+SPEC_FUNCTION compute_domain
+    .option push
+    .option norvc
+    FRAME 48
+    sd      a0, 0(sp)
+    sd      a4, 8(sp)
+    mv      a0, a1
+    mv      a1, a2
+    mv      a2, a3
+    addi    a3, sp, 16
+    call    lantern_compute_fork_data_root
+    bnez    a0, 1f
+    ld      t0, 0(sp)
+    ld      t1, 8(sp)
+    lwu     t2, 0(t0)
+    sw      t2, 0(t1)                       # domain_type + fork_data_root[:28]
+    .irp k, 0, 4, 8, 12, 16, 20, 24
+    lwu     t2, (16 + \k)(sp)
+    sw      t2, (4 + \k)(t1)
+    .endr
+    li      a0, LANTERN_OK
+1:  UNFRAME 48
+    .option pop
+SPEC_END compute_domain
+
 .if FORK > FORK_PHASE0
 
 /* Copy the 41 zero roots from the first pointer to the work area at the second. */

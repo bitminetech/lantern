@@ -75,6 +75,7 @@ import LanternModels.ARM64.lantern_compressed_lenImage
 import LanternModels.ARM64.lantern_compute_activation_exit_epochImage
 import LanternModels.ARM64.lantern_compute_attestation_subnet_prefix_bitsImage
 import LanternModels.ARM64.lantern_compute_columns_for_custody_groupImage
+import LanternModels.ARM64.lantern_compute_domainImage
 import LanternModels.ARM64.lantern_compute_epoch_at_slotImage
 import LanternModels.ARM64.lantern_compute_fork_data_rootImage
 import LanternModels.ARM64.lantern_compute_fork_versionImage
@@ -527,6 +528,18 @@ import LanternProofs.ARM64.CheckpointBlock.Steps
 import LanternProofs.ARM64.CheckpointBlock.Witness
 import LanternProofs.ARM64.CommitteeFind
 import LanternProofs.ARM64.CommitteeFraction
+import LanternProofs.ARM64.ComputeDomain.Admissible
+import LanternProofs.ARM64.ComputeDomain.After
+import LanternProofs.ARM64.ComputeDomain.Copy
+import LanternProofs.ARM64.ComputeDomain.Enter
+import LanternProofs.ARM64.ComputeDomain.Equal
+import LanternProofs.ARM64.ComputeDomain.Exit
+import LanternProofs.ARM64.ComputeDomain.Pre
+import LanternProofs.ARM64.ComputeDomain.Program
+import LanternProofs.ARM64.ComputeDomain.Resume
+import LanternProofs.ARM64.ComputeDomain.Safety
+import LanternProofs.ARM64.ComputeDomain.Steps
+import LanternProofs.ARM64.ComputeDomain.Witness
 import LanternProofs.ARM64.ConcatWithdrawals
 import LanternProofs.ARM64.Contract
 import LanternProofs.ARM64.CryptoCall
@@ -1062,6 +1075,7 @@ import LanternProofs.ARM64.lantern_compressed_len.Equal
 import LanternProofs.ARM64.lantern_compute_activation_exit_epoch.Equal
 import LanternProofs.ARM64.lantern_compute_attestation_subnet_prefix_bits.Equal
 import LanternProofs.ARM64.lantern_compute_columns_for_custody_group.Equal
+import LanternProofs.ARM64.lantern_compute_domain.Equal
 import LanternProofs.ARM64.lantern_compute_epoch_at_slot.Equal
 import LanternProofs.ARM64.lantern_compute_fork_data_root.Equal
 import LanternProofs.ARM64.lantern_compute_fork_version.Equal

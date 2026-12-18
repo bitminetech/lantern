@@ -21,6 +21,7 @@ import struct
 
 LEAF = "lantern_sr_hash"
 FORKS = ac.FORKS
+DOMAIN = "lantern_compute_domain"
 FORK_DATA = "lantern_compute_fork_data_root"
 
 
@@ -62,7 +63,67 @@ ADAPTER = {
 SERIAL = "crypto_sr_sha256"
 
 
-def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=False, fork_data=False):
+def domain_callers(fork):
+    names = ["get_domain", "is_valid_deposit_signature", "node_backfill"]
+    if FORKS.index(fork) >= FORKS.index("bellatrix") and fork != "gloas":
+        names.append("node_produce_bid")
+    if FORKS.index(fork) >= FORKS.index("capella"):
+        names.extend(["process_bls_to_execution_change", "validate_bls_to_execution_change_gossip"])
+    if FORKS.index(fork) >= FORKS.index("deneb"):
+        names.extend(["process_voluntary_exit", "validate_voluntary_exit_gossip"])
+    if fork == "gloas":
+        names.extend(["is_valid_builder_deposit_signature", "validate_proposer_preferences_gossip"])
+    return names
+
+
+def check_domain(target, preset, fork, leaf, fd, sha, stem, named, syms, obj, origin, read):
+    isa = target.split("-")[1]
+    entry = named(stem + "compute_domain")
+    ac.require(entry - leaf == (192 if isa == "riscv64" else 176), "wrong domain entry")
+    expected, relocs = function_image(target, preset, fork, DOMAIN)
+    direct = [(at, kind) for at, name, kind in relocs if name == FORK_DATA]
+    ac.require(len(direct) == 1, "missing call to fork data")
+    patched = linked_image(expected, [(at, SHA if name == FORK_DATA else name, kind)
+                                      for at, name, kind in relocs], isa, entry, fd)
+    ac.require(entry + len(patched) <= sha and read(entry, len(patched)) == patched,
+               f"{stem}: wrong domain body")
+    dest, delta, _ = signed_call(isa, read, entry, direct[0][0])
+    ac.require(dest == fd and (isa != "riscv64" or entry+32+delta == fd), "wrong fork data call")
+    calls = []
+    for name in domain_callers(fork):
+        label = "lantern_" + name
+        fn = obj.functions[label]
+        if stem + name in syms:
+            start = named(stem + name)
+        elif isa == "riscv64":
+            start = min((a for a in syms.get(label, ()) if a > named(stem + "get_domain")), default=0)
+            ac.require(start, f"{stem}: missing {name}")
+        else:
+            start = origin + fn.offset
+        code = read(start, fn.size)
+        tail = isa == "x86_64" and name == "get_domain"
+        if tail:
+            sites = [i for i in range(len(code) - 4) if code[i] == 0xe9 and
+                     start+i+5+struct.unpack_from("<i", code, i+1)[0] == entry]
+        else:
+            sites = slot.decoded_calls(isa, code, start, entry)
+        ac.require(len(sites) == 1, f"{stem}{name}: expected one transfer, got {sites}")
+        site = start + sites[0]
+        if tail:
+            operand = read(site+1, 4)
+            disp, = struct.unpack("<i", operand)
+            dest = site+5+disp
+        else:
+            dest, disp, operand = signed_call(isa, read, site, int(isa == "x86_64"))
+        ac.require(dest == entry and (isa != "riscv64" or site+disp == entry), "wrong domain call")
+        calls.append(dict(caller=stem+name, entry=start, site=site, target=dest,
+                          resume=None if tail else site+slot.CALL_BYTES[isa], displacement=disp,
+                          operand=operand.hex(), caller_sha256=hashlib.sha256(code).hexdigest()))
+    return entry, patched, calls
+
+
+def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=False, fork_data=False, domain=False):
+    fork_data = fork_data or domain
     os_name, isa = target.split("-")
     reports = []
     callee = expected_sha(directory.parent, target, os_name, isa, False)
@@ -168,6 +229,21 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                         inbound.append(dict(caller=stem + name, entry=start, site=site, target=dest,
                                             resume=site+slot.CALL_BYTES[isa], displacement=disp,
                                             operand=operand.hex(), caller_sha256=hashlib.sha256(caller).hexdigest()))
+                    if domain:
+                        address, domain_bytes, sites = check_domain(
+                            target, preset, fork, leaf, fd, sha, stem, named, syms, obj, origin, read)
+                        entries.append(dict(name=DOMAIN, fork=fork, profile=profile, address=address, bias=bias,
+                                            fork_data=fd, tail=leaf, sha=sha,
+                                            sha_bytes_sha256=hashlib.sha256(callee).hexdigest(),
+                                            fork_data_sha256=hashlib.sha256(wrapper).hexdigest(),
+                                            tail_sha256=hashlib.sha256(code).hexdigest(), calls=sites,
+                                            code_bytes=len(domain_bytes),
+                                            body_sha256=hashlib.sha256(domain_bytes).hexdigest()))
+                        if bodies and app:
+                            combined = read(leaf, address-leaf) + domain_bytes
+                            blob += struct.pack("<QQQQ", leaf % 4096, len(combined), sha-leaf, len(callee))
+                            blob += combined + callee
+                        continue
                     entries.append(dict(name=FORK_DATA, fork=fork, profile=profile, address=fd, bias=bias,
                                         tail=leaf, sha=sha, sha_bytes_sha256=hashlib.sha256(callee).hexdigest(),
                                         tail_sha256=hashlib.sha256(code).hexdigest(), calls=inbound,
@@ -184,9 +260,9 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 if bodies and app:
                     blob += struct.pack("<QQQQ", leaf % 4096, len(code), sha-leaf, len(callee)) + code + callee
             if bodies and app:
-                label = "fork-data-root" if fork_data else "sr-hash"
+                label = "compute-domain" if domain else "fork-data-root" if fork_data else "sr-hash"
                 (directory / f"{label}-{preset}-{profile}.bin").write_bytes(blob)
-        for name in (FORK_DATA if fork_data else LEAF,):
+        for name in (DOMAIN if domain else FORK_DATA if fork_data else LEAF,):
             if name in syms:
                 ac.require({x["address"] for x in entries if x["name"] == name} == syms[name],
                            f"{path}: unbound {name}")
@@ -204,9 +280,10 @@ if __name__ == "__main__":
     parser.add_argument("--all-binaries", action="store_true")
     parser.add_argument("--write-bodies", action="store_true")
     parser.add_argument("--fork-data", action="store_true")
+    parser.add_argument("--domain", action="store_true")
     args = parser.parse_args()
-    records = check_target(args.directory, args.target, args.nm, args.write_bodies, args.all_binaries, args.fork_data)
-    if args.write_bodies and not args.fork_data:
+    records = check_target(args.directory, args.target, args.nm, args.write_bodies, args.all_binaries, args.fork_data, args.domain)
+    if args.write_bodies and not args.fork_data and not args.domain:
         write_certificates(args.directory / "SrHashLinked.lean", args.target.split("-")[1], records)
     for report in records:
         print(json.dumps(report, sort_keys=True))

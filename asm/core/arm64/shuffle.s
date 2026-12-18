@@ -561,32 +561,6 @@ SPEC_END get_beacon_proposer_indices
 
 /* ---------------------------------------------------------------- Domains and signing roots */
 
-/* Locals: sp+16 domain type pointer, sp+24 out, sp+32 the fork data root. */
-SPEC_FUNCTION compute_domain
-    FRAME 48
-    stp     x0, x4, [sp, #16]
-    mov     x0, x1
-    mov     x1, x2
-    mov     x2, x3
-    add     x3, sp, #32
-    bl      lantern_compute_fork_data_root
-    cbnz    x0, 1f
-    ldp     x9, x10, [sp, #16]
-    ldr     w11, [x9]
-    str     w11, [x10]                      /* domain_type + fork_data_root[:28] */
-    add     x11, sp, #32
-    ldr     x12, [x11]
-    str     x12, [x10, #4]
-    ldr     x12, [x11, #8]
-    str     x12, [x10, #12]
-    ldr     x12, [x11, #16]
-    str     x12, [x10, #20]
-    ldr     w12, [x11, #24]
-    str     w12, [x10, #28]
-    mov     x0, #LANTERN_OK
-1:  UNFRAME 48
-SPEC_END compute_domain
-
 SPEC_FUNCTION get_domain
     FRAME 0
     ldr     x9, [x2]

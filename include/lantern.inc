@@ -16,6 +16,11 @@
  * docs/reference/state.md#function-lantern_zero
  */
 
+/* lantern_compute_domain(domain_type, fork_version, genesis_validators_root, scratch, out)
+ * docs/reference/helpers.md#function-lantern_compute_domain
+ * Five pointers. Calls lantern_compute_fork_data_root with a stack-local digest.
+ */
+
 /* lantern_compute_fork_data_root(version, genesis_root, scratch, out)
  * docs/reference/helpers.md#function-lantern_compute_fork_data_root
  * Four pointers. Tail-calls lantern_sr_hash with the two SSZ chunks on success.

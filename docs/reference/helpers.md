@@ -2325,12 +2325,19 @@ lantern_compute_domain(domain_type, fork_version, genesis_validators_root, scrat
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the domain.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` has fewer than `LANTERN_SCRATCH_FIXED` bytes.
+- `LANTERN_OK`: `out` holds the four domain type bytes followed by the first 28 bytes of the ETHLIB ForkData root.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` has fewer than `LANTERN_SCRATCH_FIXED` bytes. Output and scratch remain unchanged.
 
 ### Caller must
 
-- Pass the spec's default values itself: GENESIS_FORK_VERSION of the config and a zero root.
+- Supply the fork version and genesis root explicitly. For ETHLIB's defaults, pass the configured `GENESIS_FORK_VERSION` and a zero root.
+- Align the domain type, version, root and output to four bytes. Align scratch to eight bytes and store its capacity in its first eight bytes.
+- Keep scratch and output disjoint from each other and from all three inputs.
+
+### Function does
+
+- Compute the ForkData root in a separate stack buffer. Propagate a scratch capacity failure before writing the output.
+- Copy the four domain type bytes followed by the first 28 bytes of the root to the output.
 
 ### Function never
 
@@ -2340,6 +2347,7 @@ lantern_compute_domain(domain_type, fork_version, genesis_validators_root, scrat
 ### Limits
 
 - Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
+- Including the call to `lantern_compute_fork_data_root` and its hash implementation, peak stack use is bounded by 592 bytes on x86-64, 496 bytes on ARM64 and 560 bytes on RISC-V.
 
 ### ABI
 
