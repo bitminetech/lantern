@@ -517,7 +517,7 @@ lantern_sr_hash(pair, length, header, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_sr_hash`, local to each fork object from Altair through Gloas.
+- Symbol: `lantern_sr_hash`, local to each fork object from Phase 0 through Gloas.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `pair`, `length`, `header`, `out`.
 

@@ -76,6 +76,7 @@ import LanternModels.X86_64.lantern_compute_activation_exit_epochImage
 import LanternModels.X86_64.lantern_compute_attestation_subnet_prefix_bitsImage
 import LanternModels.X86_64.lantern_compute_columns_for_custody_groupImage
 import LanternModels.X86_64.lantern_compute_epoch_at_slotImage
+import LanternModels.X86_64.lantern_compute_fork_data_rootImage
 import LanternModels.X86_64.lantern_compute_fork_versionImage
 import LanternModels.X86_64.lantern_compute_max_data_column_sidecar_sizeImage
 import LanternModels.X86_64.lantern_compute_max_request_blob_sidecarsImage
@@ -612,6 +613,16 @@ import LanternProofs.X86_64.EarlierConsolidation.Resume
 import LanternProofs.X86_64.EarlierConsolidation.Return
 import LanternProofs.X86_64.EarlierConsolidation.Store
 import LanternProofs.X86_64.FindNode
+import LanternProofs.X86_64.ForkDataRoot.Equal
+import LanternProofs.X86_64.ForkDataRoot.Guard
+import LanternProofs.X86_64.ForkDataRoot.Prepare
+import LanternProofs.X86_64.ForkDataRoot.Program
+import LanternProofs.X86_64.ForkDataRoot.Safety
+import LanternProofs.X86_64.ForkDataRoot.Scalar
+import LanternProofs.X86_64.ForkDataRoot.Short
+import LanternProofs.X86_64.ForkDataRoot.Steps
+import LanternProofs.X86_64.ForkDataRoot.Tail
+import LanternProofs.X86_64.ForkDataRoot.Witness
 import LanternProofs.X86_64.GetAncestor.Before
 import LanternProofs.X86_64.GetAncestor.Branch
 import LanternProofs.X86_64.GetAncestor.Chunk
@@ -1134,6 +1145,7 @@ import LanternProofs.X86_64.lantern_compute_activation_exit_epoch.Equal
 import LanternProofs.X86_64.lantern_compute_attestation_subnet_prefix_bits.Equal
 import LanternProofs.X86_64.lantern_compute_columns_for_custody_group.Equal
 import LanternProofs.X86_64.lantern_compute_epoch_at_slot.Equal
+import LanternProofs.X86_64.lantern_compute_fork_data_root.Equal
 import LanternProofs.X86_64.lantern_compute_fork_version.Equal
 import LanternProofs.X86_64.lantern_compute_max_data_column_sidecar_size.Equal
 import LanternProofs.X86_64.lantern_compute_max_request_blob_sidecars.Equal

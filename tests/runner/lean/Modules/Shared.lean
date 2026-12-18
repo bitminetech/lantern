@@ -128,6 +128,7 @@ import LanternReference.FinalizedIsAncestor
 import LanternReference.FinalizedSlot
 import LanternReference.FindNode
 import LanternReference.FindPubkey
+import LanternReference.ForkDataRoot
 import LanternReference.GenesisSize
 import LanternReference.GetActivationChurnLimit
 import LanternReference.GetActivationExitChurnLimit
@@ -452,6 +453,7 @@ import LanternProofs.E1AbiCheckStores
 import LanternProofs.E1HexStores
 import LanternProofs.E1QtyStores
 import LanternProofs.ExecutionEnabled
+import LanternProofs.ForkDataRoot
 import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public
 import LanternProofs.GetCheckpointBlock

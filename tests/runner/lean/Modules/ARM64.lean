@@ -76,6 +76,7 @@ import LanternModels.ARM64.lantern_compute_activation_exit_epochImage
 import LanternModels.ARM64.lantern_compute_attestation_subnet_prefix_bitsImage
 import LanternModels.ARM64.lantern_compute_columns_for_custody_groupImage
 import LanternModels.ARM64.lantern_compute_epoch_at_slotImage
+import LanternModels.ARM64.lantern_compute_fork_data_rootImage
 import LanternModels.ARM64.lantern_compute_fork_versionImage
 import LanternModels.ARM64.lantern_compute_max_data_column_sidecar_sizeImage
 import LanternModels.ARM64.lantern_compute_max_request_blob_sidecarsImage
@@ -577,6 +578,14 @@ import LanternProofs.ARM64.EarlierConsolidation.Return
 import LanternProofs.ARM64.EarlierConsolidation.Setup
 import LanternProofs.ARM64.EarlierConsolidation.Trace
 import LanternProofs.ARM64.FindNode
+import LanternProofs.ARM64.ForkDataRoot.Equal
+import LanternProofs.ARM64.ForkDataRoot.Guard
+import LanternProofs.ARM64.ForkDataRoot.Prepare
+import LanternProofs.ARM64.ForkDataRoot.Program
+import LanternProofs.ARM64.ForkDataRoot.Safety
+import LanternProofs.ARM64.ForkDataRoot.Steps
+import LanternProofs.ARM64.ForkDataRoot.Tail
+import LanternProofs.ARM64.ForkDataRoot.Witness
 import LanternProofs.ARM64.GetAncestor.Cases
 import LanternProofs.ARM64.GetAncestor.Enter
 import LanternProofs.ARM64.GetAncestor.Equal
@@ -1054,6 +1063,7 @@ import LanternProofs.ARM64.lantern_compute_activation_exit_epoch.Equal
 import LanternProofs.ARM64.lantern_compute_attestation_subnet_prefix_bits.Equal
 import LanternProofs.ARM64.lantern_compute_columns_for_custody_group.Equal
 import LanternProofs.ARM64.lantern_compute_epoch_at_slot.Equal
+import LanternProofs.ARM64.lantern_compute_fork_data_root.Equal
 import LanternProofs.ARM64.lantern_compute_fork_version.Equal
 import LanternProofs.ARM64.lantern_compute_max_data_column_sidecar_size.Equal
 import LanternProofs.ARM64.lantern_compute_max_request_blob_sidecars.Equal

@@ -34,6 +34,7 @@ structure Variant where
   deriving DecidableEq, Repr
 
 def variants : List Variant := [
+  ⟨none, .mainnet, some .phase0, 0⟩,
   ⟨none, .mainnet, some .altair, 0⟩,
   ⟨none, .mainnet, some .bellatrix, 0⟩,
   ⟨none, .mainnet, some .capella, 0⟩,
@@ -41,6 +42,7 @@ def variants : List Variant := [
   ⟨none, .mainnet, some .electra, 0⟩,
   ⟨none, .mainnet, some .fulu, 0⟩,
   ⟨none, .mainnet, some .gloas, 0⟩,
+  ⟨none, .minimal, some .phase0, 0⟩,
   ⟨none, .minimal, some .altair, 0⟩,
   ⟨none, .minimal, some .bellatrix, 0⟩,
   ⟨none, .minimal, some .capella, 0⟩,

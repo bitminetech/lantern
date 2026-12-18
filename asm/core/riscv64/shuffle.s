@@ -616,25 +616,6 @@ SPEC_END get_beacon_proposer_indices
 
 /* ---------------------------------------------------------------- Domains and signing roots */
 
-.if ForkData_current_version != 0 || ForkData_genesis_validators_root != 4
-.error "lantern_compute_fork_data_root writes ForkData a word at a time"
-.endif
-
-/* Locals: sp+0 the ForkData value: current_version (4), genesis_validators_root (32). Both inputs are 4-aligned. */
-SPEC_FUNCTION compute_fork_data_root
-    FRAME 48
-    lw      t0, 0(a0)
-    sw      t0, 0(sp)
-    .irp k, 0, 4, 8, 12, 16, 20, 24, 28
-    lw      t0, \k(a1)
-    sw      t0, (4 + \k)(sp)
-    .endr
-    mv      a1, sp                          # hash_tree_root(ForkData(...)): scratch a2, out a3
-    ADDRESS a0, lantern_type_ForkData
-    CALL_GLOBAL ssz_hash_tree_root
-    UNFRAME 48
-SPEC_END compute_fork_data_root
-
 /* Locals: sp+0 domain type pointer, sp+8 out, sp+16 the fork data root. */
 SPEC_FUNCTION compute_domain
     FRAME 48

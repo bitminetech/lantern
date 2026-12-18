@@ -2275,6 +2275,18 @@ lantern_compute_fork_data_root(current_version, genesis_validators_root, scratch
 - `LANTERN_OK`: `out` holds the root.
 - `LANTERN_BUFFER_TOO_SMALL`: `scratch` has fewer than `LANTERN_SCRATCH_FIXED` bytes.
 
+### Caller must
+
+- Align the version and genesis root to four bytes. Align scratch and output to eight bytes.
+- Supply at least the eight-byte size word at the start of scratch. Its value is the accessible size in bytes including that word.
+- Keep scratch and output disjoint from one another and from both inputs.
+
+### Function does
+
+- Checks scratch capacity before writing anything. A short buffer leaves memory unchanged.
+- Encodes the version with 28 zero bytes and copies the genesis root into the second 32-byte SSZ chunk. Scratch bytes 8 through 103 hold the 24-byte header, the two chunks and the length word.
+- Transfers control to [`lantern_sr_hash`](state.md#function-lantern_sr_hash), which returns directly to the caller. The [reference proof](../../lean/Reference/LanternReference/ForkDataRoot.lean) identifies the ordered hash with ETHLIB's `computeForkDataRoot`.
+
 ### Function never
 
 - Makes an OS call.
@@ -2282,7 +2294,7 @@ lantern_compute_fork_data_root(current_version, genesis_validators_root, scratch
 
 ### Limits
 
-- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
+- The tail transfer adds no stack frame. Including SHA-256 and return addresses, stack use is at most 528 bytes on x86-64, 432 on ARM64 and 496 on RISC-V.
 
 ### ABI
 

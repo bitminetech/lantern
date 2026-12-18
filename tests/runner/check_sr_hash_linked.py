@@ -20,7 +20,32 @@ from functools import cache
 import struct
 
 LEAF = "lantern_sr_hash"
-FORKS = tuple(f for f in ac.FORKS if f != "phase0")
+FORKS = ac.FORKS
+FORK_DATA = "lantern_compute_fork_data_root"
+
+
+def fork_body(target, preset, fork, entry, leaf):
+    from check_node_pending_linked import link_local_branches
+    isa = target.split("-")[1]
+    ac.require(entry - leaf == (64 if isa == "riscv64" else 80), "unexpected tail layout")
+    image, relocs = function_image(target, preset, fork, FORK_DATA)
+    body = bytearray(image)
+    if isa == "x86_64":
+        ac.require(relocs == [(81, LEAF, "rel32")] and body[80] == 0xe9, "missing tail jmp")
+        struct.pack_into("<i", body, 81, leaf - entry - 85)
+    elif isa == "arm64":
+        ac.require(relocs == [(84, LEAF, "call")] and body[84:88] == bytes.fromhex("00000014"),
+                   "missing tail b")
+        struct.pack_into("<I", body, 84, 0x14000000 | (((leaf - entry - 84) // 4) & 0x3ffffff))
+    else:
+        ac.require(relocs == [(8, ".local+0x78", "R_RISCV_BRANCH"), (116, LEAF, "R_RISCV_JAL")]
+                   and body[116:120] == bytes.fromhex("6f000000"), "missing tail jal")
+        body = bytearray(link_local_branches(body, relocs[:1]))
+        d = leaf - entry - 116
+        word = ((d & 0x100000) << 11) | ((d & 0x7fe) << 20) | ((d & 0x800) << 9) | (d & 0xff000)
+        struct.pack_into("<I", body, 116, word | 0x6f)
+        ac.check_riscv_instruction_boundaries(body)
+    return bytes(body)
 
 
 # Each adapter saves the output address, stages the two inputs at area+3384,
@@ -37,7 +62,7 @@ ADAPTER = {
 SERIAL = "crypto_sr_sha256"
 
 
-def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=False):
+def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=False, fork_data=False):
     os_name, isa = target.split("-")
     reports = []
     callee = expected_sha(directory.parent, target, os_name, isa, False)
@@ -94,10 +119,12 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 bias = 0x80000000 if isa == "riscv64" and leaf < 0x80000000 else 0
                 if isa == "riscv64":
                     ac.require(0x80000000 <= leaf+bias < sha+bias <= 0x100000000-len(callee)
-                               and call+delta == sha, f"{path}: Sail RAM or JALR")
+                               and leaf % 8 == sha % 8 == 0 and call+delta == sha, f"{path}: Sail RAM or JALR")
                     ac.check_riscv_instruction_boundaries(code)
                 counts = {"sr_levels": 1, "sr_post": 2, "state_branch": 1}
-                if fork == "gloas":
+                if fork == "phase0":
+                    counts.clear()
+                elif fork == "gloas":
                     counts.update(sr_spine=2, sr_level=1, sr_top=2)
                 else:
                     counts.update(sr_root=1)
@@ -123,6 +150,33 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                         calls.append(dict(caller=stem + name, entry=start, site=site, target=dest,
                                           resume=site+slot.CALL_BYTES[isa], displacement=disp,
                                           operand=operand.hex(), caller_sha256=hashlib.sha256(caller).hexdigest()))
+                if fork_data:
+                    fd = named(stem + "compute_fork_data_root")
+                    wrapper = fork_body(target, preset, fork, fd, leaf)
+                    ac.require(fd+len(wrapper) <= sha and read(fd, len(wrapper)) == wrapper,
+                               f"{path}: wrong fork data body at {fd:#x}")
+                    inbound = []
+                    for name in ("compute_domain", "compute_fork_digest"):
+                        start = named(stem + name)
+                        caller = read(start, obj.functions["lantern_" + name].size)
+                        sites = slot.decoded_calls(isa, caller, start, fd)
+                        ac.require(len(sites) == 1, f"{path}: {stem}{name} calls at {sites}")
+                        site = start + sites[0]
+                        dest, disp, operand = signed_call(isa, read, site, int(isa == "x86_64"))
+                        ac.require(dest == fd and (isa != "riscv64" or site+disp == fd),
+                                   f"{path}: wrong fork data target")
+                        inbound.append(dict(caller=stem + name, entry=start, site=site, target=dest,
+                                            resume=site+slot.CALL_BYTES[isa], displacement=disp,
+                                            operand=operand.hex(), caller_sha256=hashlib.sha256(caller).hexdigest()))
+                    entries.append(dict(name=FORK_DATA, fork=fork, profile=profile, address=fd, bias=bias,
+                                        tail=leaf, sha=sha, sha_bytes_sha256=hashlib.sha256(callee).hexdigest(),
+                                        tail_sha256=hashlib.sha256(code).hexdigest(), calls=inbound,
+                                        code_bytes=len(wrapper), body_sha256=hashlib.sha256(wrapper).hexdigest()))
+                    if bodies and app:
+                        combined = read(leaf, fd-leaf) + wrapper
+                        blob += struct.pack("<QQQQ", leaf % 4096, len(combined), sha-leaf, len(callee))
+                        blob += combined + callee
+                    continue
                 entries.append(dict(name=LEAF, fork=fork, profile=profile, address=leaf, bias=bias,
                                     sha=sha, sha_delta=sha-leaf, sha_bytes_sha256=hashlib.sha256(callee).hexdigest(),
                                     sha_call_bytes=read(call, slot.CALL_BYTES[isa]).hex(), wrapper_bytes=code.hex(),
@@ -130,8 +184,9 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 if bodies and app:
                     blob += struct.pack("<QQQQ", leaf % 4096, len(code), sha-leaf, len(callee)) + code + callee
             if bodies and app:
-                (directory / f"sr-hash-{preset}-{profile}.bin").write_bytes(blob)
-        for name in (LEAF,):
+                label = "fork-data-root" if fork_data else "sr-hash"
+                (directory / f"{label}-{preset}-{profile}.bin").write_bytes(blob)
+        for name in (FORK_DATA if fork_data else LEAF,):
             if name in syms:
                 ac.require({x["address"] for x in entries if x["name"] == name} == syms[name],
                            f"{path}: unbound {name}")
@@ -148,9 +203,10 @@ if __name__ == "__main__":
     parser.add_argument("--nm", default="llvm-nm")
     parser.add_argument("--all-binaries", action="store_true")
     parser.add_argument("--write-bodies", action="store_true")
+    parser.add_argument("--fork-data", action="store_true")
     args = parser.parse_args()
-    records = check_target(args.directory, args.target, args.nm, args.write_bodies, args.all_binaries)
-    if args.write_bodies:
+    records = check_target(args.directory, args.target, args.nm, args.write_bodies, args.all_binaries, args.fork_data)
+    if args.write_bodies and not args.fork_data:
         write_certificates(args.directory / "SrHashLinked.lean", args.target.split("-")[1], records)
     for report in records:
         print(json.dumps(report, sort_keys=True))

@@ -16,7 +16,12 @@
  * docs/reference/state.md#function-lantern_zero
  */
 
-/* lantern_sr_hash(pair, length, header, out) from Altair onward.
+/* lantern_compute_fork_data_root(version, genesis_root, scratch, out)
+ * docs/reference/helpers.md#function-lantern_compute_fork_data_root
+ * Four pointers. Tail-calls lantern_sr_hash with the two SSZ chunks on success.
+ */
+
+/* lantern_sr_hash(pair, length, header, out) in every fork.
  * docs/reference/state.md#function-lantern_sr_hash
  * Its only call is the pinned serial crypto_sha256 under the alias crypto_sr_sha256.
  */

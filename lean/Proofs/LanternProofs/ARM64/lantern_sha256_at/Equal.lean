@@ -2529,7 +2529,7 @@ private theorem sameShaAddress (e₁ e₂ : Contract.Env) (base : e₁.base = e�
 
 set_option maxRecDepth 16384 in
 set_option maxHeartbeats 2200000 in
-private theorem publicEvents (e₁ e₂ : Contract.Env) (m₁ m₂ : Reference.Memory) (a : Args)
+theorem publicEvents (e₁ e₂ : Contract.Env) (m₁ m₂ : Reference.Memory) (a : Args)
     (entry₁ : spec.entry m₁ a) (entry₂ : spec.entry m₂ a)
     (admissible₁ : machine.admissible e₁ m₁ a) (admissible₂ : machine.admissible e₂ m₂ a)
     (statePub : machine.samePublic e₁ e₂)

@@ -76,6 +76,7 @@ import LanternModels.RISCV64.lantern_compute_activation_exit_epochImage
 import LanternModels.RISCV64.lantern_compute_attestation_subnet_prefix_bitsImage
 import LanternModels.RISCV64.lantern_compute_columns_for_custody_groupImage
 import LanternModels.RISCV64.lantern_compute_epoch_at_slotImage
+import LanternModels.RISCV64.lantern_compute_fork_data_rootImage
 import LanternModels.RISCV64.lantern_compute_fork_versionImage
 import LanternModels.RISCV64.lantern_compute_max_data_column_sidecar_sizeImage
 import LanternModels.RISCV64.lantern_compute_max_request_blob_sidecarsImage
@@ -702,6 +703,20 @@ import LanternProofs.RISCV64.EarlierConsolidation.Transfers
 import LanternProofs.RISCV64.FindNode
 import LanternProofs.RISCV64.FindNode.Program
 import LanternProofs.RISCV64.FindNode.Replay
+import LanternProofs.RISCV64.ForkDataRoot.Decode0
+import LanternProofs.RISCV64.ForkDataRoot.Decode1
+import LanternProofs.RISCV64.ForkDataRoot.Decode2
+import LanternProofs.RISCV64.ForkDataRoot.Decode3
+import LanternProofs.RISCV64.ForkDataRoot.Equal
+import LanternProofs.RISCV64.ForkDataRoot.Guard
+import LanternProofs.RISCV64.ForkDataRoot.Prepare
+import LanternProofs.RISCV64.ForkDataRoot.Program
+import LanternProofs.RISCV64.ForkDataRoot.Safety
+import LanternProofs.RISCV64.ForkDataRoot.Scalar
+import LanternProofs.RISCV64.ForkDataRoot.Store
+import LanternProofs.RISCV64.ForkDataRoot.Tail
+import LanternProofs.RISCV64.ForkDataRoot.Walk
+import LanternProofs.RISCV64.ForkDataRoot.Witness
 import LanternProofs.RISCV64.GetAncestor.Access
 import LanternProofs.RISCV64.GetAncestor.Arithmetic
 import LanternProofs.RISCV64.GetAncestor.Before
@@ -1525,6 +1540,7 @@ import LanternProofs.RISCV64.lantern_compute_activation_exit_epoch.Equal
 import LanternProofs.RISCV64.lantern_compute_attestation_subnet_prefix_bits.Equal
 import LanternProofs.RISCV64.lantern_compute_columns_for_custody_group.Equal
 import LanternProofs.RISCV64.lantern_compute_epoch_at_slot.Equal
+import LanternProofs.RISCV64.lantern_compute_fork_data_root.Equal
 import LanternProofs.RISCV64.lantern_compute_fork_version.Equal
 import LanternProofs.RISCV64.lantern_compute_max_data_column_sidecar_size.Equal
 import LanternProofs.RISCV64.lantern_compute_max_request_blob_sidecars.Equal

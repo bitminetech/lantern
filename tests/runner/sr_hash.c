@@ -138,7 +138,7 @@ int main(int argc, char **argv) {
     FILE *vectors = fopen(argv[1], "rb"), *code = fopen(argv[2], "rb");
     if (!vectors || !code || !load_cases(vectors, cases)) return 2;
     const size_t page = page_size();
-    for (unsigned fork = 0; fork < 7; fork++) {
+    for (unsigned fork = 0; fork < 8; fork++) {
         uint64_t info[4];
         if (fread(info, sizeof *info, 4, code) != 4) return 2;
         size_t off = info[0], n = info[1], delta = info[2], m = info[3];
@@ -155,6 +155,6 @@ int main(int argc, char **argv) {
     if (fgetc(code) != EOF || ferror(code)) return 2;
     fclose(code);
     fclose(vectors);
-    printf("%u guarded state hash calls passed\n", 7 * CASES);
+    printf("%u guarded state hash calls passed\n", 8 * CASES);
     return 0;
 }

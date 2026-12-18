@@ -426,7 +426,6 @@ SPEC_FUNCTION state_cache_init
     UNFRAME 32
 SPEC_END state_cache_init
 
-.if FORK > FORK_PHASE0
 /* Stage the pair before writing its root, even if the tree reuses a child slot. */
 .macro SR_HASH_PAIR
     mov     %rdx, %rcx
@@ -444,6 +443,33 @@ SPEC_END state_cache_init
 LOCAL_FUNCTION lantern_sr_hash
     SHA256_AT_BODY crypto_sr_sha256
 END_FUNCTION lantern_sr_hash
+
+/* The two SSZ chunks of ForkData. Leave the capacity word unchanged.
+ * Bytes 8..31 hold the ByteList header and 96..103 hold its count.
+ * The tail transfer shares the caller's return address. */
+SPEC_LEAF compute_fork_data_root
+    cmpq    $LANTERN_SCRATCH_FIXED, (%rdx)
+    jb      1f
+    mov     (%rdi), %eax
+    mov     %rax, 32(%rdx)
+    xor     %eax, %eax
+    mov     %rax, 40(%rdx)
+    mov     %rax, 48(%rdx)
+    mov     %rax, 56(%rdx)
+    .irp n, 0, 8, 16, 24
+    mov     \n(%rsi), %rax
+    mov     %rax, (64 + \n)(%rdx)
+    .endr
+    movq    $64, 96(%rdx)
+    lea     32(%rdx), %rdi
+    lea     96(%rdx), %rsi
+    add     $8, %rdx
+    jmp     lantern_sr_hash
+1:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    ret
+SPEC_END compute_fork_data_root
+
+.if FORK > FORK_PHASE0
 
 /* Copy the 41 zero roots from the first pointer to the work area at the second. */
 LOCAL_FUNCTION lantern_sr_zeros

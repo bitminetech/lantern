@@ -630,6 +630,8 @@ import Registered.ARM64.lantern_beacon_state_copy_size.Statement
 import Registered.ARM64.lantern_beacon_state_copy_size.Axioms
 import Registered.ARM64.lantern_sr_hash.Statement
 import Registered.ARM64.lantern_sr_hash.Axioms
+import Registered.ARM64.lantern_compute_fork_data_root.Statement
+import Registered.ARM64.lantern_compute_fork_data_root.Axioms
 import Registered.ARM64.lantern_sr_zeros.Statement
 import Registered.ARM64.lantern_sr_zeros.Axioms
 import Registered.ARM64.lantern_merkle_zeros.Statement

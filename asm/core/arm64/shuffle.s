@@ -561,19 +561,6 @@ SPEC_END get_beacon_proposer_indices
 
 /* ---------------------------------------------------------------- Domains and signing roots */
 
-/* Locals: sp+16 the ForkData value: current_version (4), genesis_validators_root (32). */
-SPEC_FUNCTION compute_fork_data_root
-    FRAME 48
-    ldr     w9, [x0]
-    str     w9, [sp, #(16 + ForkData_current_version)]
-    add     x9, sp, #(16 + ForkData_genesis_validators_root)
-    COPY32  x9, x1
-    add     x1, sp, #16                     /* hash_tree_root(ForkData(...)): scratch x2, out x3 */
-    ADDRESS x0, lantern_type_ForkData
-    CALL_GLOBAL ssz_hash_tree_root
-    UNFRAME 48
-SPEC_END compute_fork_data_root
-
 /* Locals: sp+16 domain type pointer, sp+24 out, sp+32 the fork data root. */
 SPEC_FUNCTION compute_domain
     FRAME 48
