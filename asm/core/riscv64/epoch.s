@@ -1229,6 +1229,74 @@ SPEC_FUNCTION get_activation_churn_limit
     li      a0, LANTERN_OK
 1:  UNFRAME 32
 SPEC_END get_activation_churn_limit
+.endif
+
+.if FORK >= FORK_ELECTRA
+/* As for exits, publish only a fully checked epoch and remaining balance.
+ * Place this routine next to its limit helper in every fork.
+ */
+SPEC_FUNCTION compute_consolidation_epoch_and_update_churn
+    .option push
+    .option norvc
+    FRAME 48
+    sd      a0, 0(sp)
+    sd      a1, 8(sp)
+    sd      a4, 16(sp)
+    sd      a5, 24(sp)
+    mv      a1, a2
+    mv      a2, a3
+    addi    a3, sp, 32
+    call    lantern_get_consolidation_churn_limit
+    li      t0, LANTERN_BUFFER_TOO_SMALL
+    beq     a0, t0, 9f
+    ld      a5, 24(sp)
+    bnez    a0, 6f
+    ld      a0, 0(sp)
+    ld      a1, 8(sp)
+    ld      a1, 0(a1)
+    ld      a2, 32(sp)
+    ld      a3, BeaconState_slot(a0)
+    srli    a3, a3, LOG2_SLOTS_PER_EPOCH
+    addi    a3, a3, (1 + MAX_SEED_LOOKAHEAD)
+    li      t0, BeaconState_consolidation_balance_to_consume
+    add     t0, a0, t0
+    ld      a6, 0(t0)
+    ld      a7, 8(t0)
+    bgeu    a7, a3, 1f
+    mv      a6, a2
+    beq     zero, zero, 2f
+1:  mv      a3, a7
+2:  bleu    a1, a6, 3f
+    beqz    a2, 6f
+    sub     t1, a1, a6
+    addi    t1, t1, -1
+    divu    t1, t1, a2
+    addi    t1, t1, 1
+    add     t2, a3, t1
+    bltu    t2, a3, 6f
+    mv      a3, t2
+    mul     t2, t1, a2
+    mulhu   t3, t1, a2
+    bnez    t3, 6f
+    add     t3, a6, t2
+    bltu    t3, a6, 6f
+    mv      a6, t3
+3:  sub     a6, a6, a1
+    ld      a4, 16(sp)
+    sd      a6, 0(t0)
+    sd      a3, 8(t0)
+    sd      a3, 0(a4)
+    sd      zero, 0(a5)
+    beq     zero, zero, 8f
+6:  li      t1, LANTERN_INVALID_OVERFLOW
+    sd      t1, 0(a5)
+8:  li      a0, LANTERN_OK
+9:  UNFRAME 48
+    .option pop
+SPEC_END compute_consolidation_epoch_and_update_churn
+.endif
+
+.if FORK >= FORK_GLOAS
 
 /* Locals as get_exit_churn_limit's. */
 SPEC_FUNCTION get_consolidation_churn_limit

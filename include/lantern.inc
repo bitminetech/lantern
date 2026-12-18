@@ -16,6 +16,12 @@
  * docs/reference/state.md#function-lantern_zero
  */
 
+/* lantern_compute_consolidation_epoch_and_update_churn(state, consolidation_balance, config, scratch, out, result)
+ * docs/reference/block-processing.md#function-lantern_compute_consolidation_epoch_and_update_churn
+ * Six pointers. Scratch needs 32 + 8 bytes per validator.
+ * A short buffer preserves state and both output slots. Check result on OK.
+ */
+
 /* lantern_compute_exit_epoch_and_update_churn(state, exit_balance, config, scratch, out, result)
  * docs/reference/epoch-processing.md#function-lantern_compute_exit_epoch_and_update_churn
  * Six pointers. Scratch needs 32 + 8 bytes per validator.

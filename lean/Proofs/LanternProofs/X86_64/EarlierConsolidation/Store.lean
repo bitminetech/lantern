@@ -14,7 +14,7 @@ open Lantern.Proofs.X86_64.Helpers
 open Lantern.Proofs.X86_64.Helpers.Mem
 
 
-variable {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {e d viewer : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : Cpu}
 
 
@@ -26,10 +26,11 @@ def storeTrace (e : Contract.Env) : Trace :=
 def Stable (e : Contract.Env) (m : Memory) (a : Args) (f : Cpu) :=
   ∀ p, ¬Within a.out 8 p → ¬stack e p → f.mem.read p = m p
 
-theorem write (h : Layout e a l) (v : Valid e m a) (ent : Entry m a)
+theorem write (h : Layout e a l) (v : Valid e m a)
+    (inc : ∀ p, stack e p → stack viewer p) (ent : Entry m a)
     (r : Resume e m a t) (s54 : Cpu) (start : Ready e s54 54)
     (mem : s54.mem = t.mem) (value : (s54.regs.get .rax).toNat = difference m a) :
-    ∃ u, Chunk e s54 u (storeTrace e) [] (visible e (addr a.out)) [] ∧ Ready e u 64 ∧
+    ∃ u, Chunk e viewer s54 u (storeTrace e) [] (visible viewer (addr a.out)) [] ∧ Ready e u 64 ∧
       (u.regs.get .rax).toNat = Status.OK ∧ Stable e m a u ∧
       u.mem.readSize .q (rsp e) = e.cpu.mem.readSize .q (rsp e) ∧
       HoldsU64 u.mem.read a.out (difference m a) := by
@@ -51,11 +52,11 @@ theorem write (h : Layout e a l) (v : Valid e m a) (ent : Entry m a)
   have save59 := keep (r := .rcx) (by simp [sysvCalleeSaved]) save54 reg59
   have addr54 : s54.regs.get .rsp + 8#64 = rsp e - 32#64 := by rw [sp54]; bv_omega
   rw [addr54] at val59
-  have c54 := single (off := 54) (i := i54) h v cl54 pc54 rfl (by change 54 + 5 ≤ 69; decide)
+  have c54 := single (viewer:=viewer) (off := 54) (i := i54) h v cl54 pc54 rfl (by change 54 + 5 ≤ 69; decide)
     live54 eq54 (depth40 sp54) [] [] [] (by
       rw [visibleOne (b := s54.regs.get .rsp + 8#64)
         (by simp [accessOf,dataAccesses,operandAccess,Ea.addr,Ea.offset])]
-      rw [addr54]; exact masked h v 32 (by decide)) rfl rfl
+      rw [addr54]; exact masked h v inc 32 (by decide)) rfl rfl
 
   rw [mem,r.out] at val59
   have fit : Fits a.out 8 := ent.balance.2.2.2.2.2.2.2.1
@@ -69,8 +70,8 @@ theorem write (h : Layout e a l) (v : Valid e m a) (ent : Entry m a)
   have pc62 : s62.rip = e.base + 62#64 := by rw [ip62,pc59,BitVec.add_assoc] <;> rfl
   have sp62 : s62.regs.get .rsp = rsp e - 40#64 := by rw [regs62,sp59]
   have save62 : Saved e s62 := by intro g hg; rw [regs62]; exact save59 g hg
-  have c59 := single (off := 59) (i := i59) h v cl59 pc59 rfl (by change 59 + 3 ≤ 69; decide)
-    live59 eq59 (depth40 sp59) [] (visible e (addr a.out)) [] rfl (by
+  have c59 := single (viewer:=viewer) (off := 59) (i := i59) h v cl59 pc59 rfl (by change 59 + 3 ≤ 69; decide)
+    live59 eq59 (depth40 sp59) [] (visible viewer (addr a.out)) [] rfl (by
       apply visibleOne
       simp [accessOf,dataAccesses,operandAccess,Ea.addr,Ea.offset,val59]) rfl
 
@@ -91,7 +92,7 @@ theorem write (h : Layout e a l) (v : Valid e m a) (ent : Entry m a)
   have sp64 : s64.regs.get .rsp = rsp e - 40#64 := by rw [reg64 _ (by decide),sp62]
   have cl64 : Clean e s64.mem := mem64.symm ▸ cl62
   have save64 := keep (r := .rax) (by simp [sysvCalleeSaved]) save62 reg64
-  have c62 := single (off := 62) (i := i62) h v cl62 pc62 rfl (by change 62 + 2 ≤ 69; decide)
+  have c62 := single (viewer:=viewer) (off := 62) (i := i62) h v cl62 pc62 rfl (by change 62 + 2 ≤ 69; decide)
     live62 eq62 (depth40 sp62) [] [] [] rfl rfl rfl
 
   refine ⟨s64,?_,⟨live64,pc64,sp64,by rw [df64,df62,df59,start.df],save64,cl64⟩,?_,?_,?_,?_⟩

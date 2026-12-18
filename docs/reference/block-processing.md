@@ -3772,27 +3772,30 @@ lantern_compute_consolidation_epoch_and_update_churn(state, consolidation_balanc
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the epoch; `result` is `LANTERN_VALID` or `LANTERN_INVALID_OVERFLOW`.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+- `LANTERN_OK` when the function has written a result.
+- `LANTERN_BUFFER_TOO_SMALL` when scratch is short. In that case state, out and result are unchanged.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Pass six eight-byte-aligned pointers. Supply a valid BeaconState, a u64 consolidation balance, a Config with a positive churn quotient for this fork, a Scratch buffer with its byte capacity in the first u64 and separate u64 output and result slots.
+- Keep state, scratch, out and result separate from one another and from both inputs.
 
 ### Function does
 
-- Checks the scratch and the room of `state` before any change to `state`.
+- Use the consolidation churn limit. In Electra and Fulu it is the balance churn limit minus the activation exit churn limit. Gloas uses its own consolidation quotient.
+- Start at the later of the recorded earliest consolidation epoch and the activation exit epoch for the current slot. Reset the available balance to the limit when moving to a new starting epoch.
+- Advance by the fewest additional epochs needed to cover the consolidation balance. On success, update the two consolidation queue fields, write the epoch to out and write `LANTERN_VALID` to result.
+- On arithmetic failure, including a zero rate when additional churn is needed, write `LANTERN_INVALID_OVERFLOW` to result and leave state and out unchanged.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Modifies scratch or either input, makes an OS call or keeps a pointer after returning.
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
-- Scratch: S(1).
+- Each ISA uses 64 bytes of its own stack, including the x86-64 return address. Conservative bounds including callees are 408 bytes on x86-64, 352 on ARM64 and 416 on RISC-V.
+- Scratch needs 32 + 8n bytes for n validators.
+- The state, consolidation balance, configuration and scratch capacity are public.
 
 ### ABI
 

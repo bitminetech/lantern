@@ -88,6 +88,7 @@ import LanternReference.ComputeActivationExitEpoch
 import LanternReference.ComputeAttestationSubnetPrefixBits
 import LanternReference.ComputeColumnsForCustodyGroup
 import LanternReference.ComputeCommittee
+import LanternReference.ComputeConsolidationEpochAndUpdateChurn
 import LanternReference.ComputeDomain
 import LanternReference.ComputeEpochAtSlot
 import LanternReference.ComputeExitEpochAndUpdateChurn
@@ -466,6 +467,7 @@ import LanternProofs.ComputeCommitteeChild
 import LanternProofs.ComputeCommitteeMemory
 import LanternProofs.ComputeCommitteePublic
 import LanternProofs.ComputeDomain
+import LanternProofs.ConsolidationCall
 import LanternProofs.DbInit
 import LanternProofs.DbLayout.Memory
 import LanternProofs.DbSize.Arithmetic

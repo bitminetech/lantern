@@ -14,16 +14,16 @@ open Lantern.Proofs.X86_64.Helpers
 open Lantern.Proofs.X86_64.Helpers.Mem
 
 
-variable {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {e d viewer : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : Cpu}
 
 
-theorem inputEq (v : Valid e m a) (ent : Entry m a) (pre : Pre e a l s) :
+theorem inputEq (v : Valid e m a) (ent : Entry m a) (pre : Pre e viewer a l s) :
     Lantern.Reference.ActivationCall.Inputs .balance m s.mem.read a :=
   Lantern.Reference.ActivationCall.inputs ent.toEntry fun p hp =>
     ((pre.outside p (fun u => (v.stackApart p u).2.1 (.inl hp))).trans (v.memory p)).symm
 
-theorem transport (h : Layout e a l) (v : Valid e m a) (pre : Pre e a l s) :
+theorem transport (h : Layout e a l) (v : Valid e m a) (pre : Pre e viewer a l s) :
     (child e l s).loaded s.mem := by
   have hl := v.loaded
   rw [h.loaded] at hl
@@ -52,7 +52,7 @@ theorem transport (h : Layout e a l) (v : Valid e m a) (pre : Pre e a l s) :
     apply (p3 _ ?_).2.2 (v.stackPerm _ st).2
     exact offset_lt (by rw [lantern_get_total_active_balance.c3Bytes_size]; decide) hi
 
-theorem noTmp (h : Layout e a l) (v : Valid e m a) (pre : Pre e a l s)
+theorem noTmp (h : Layout e a l) (v : Valid e m a) (pre : Pre e viewer a l s)
     (p : Val) (hp : stack (child e l s) p) : ¬Within (tmp e) 8 p := by
   have ht := (childStack h v pre.sp p hp).2
   unfold Within tmp
@@ -60,7 +60,7 @@ theorem noTmp (h : Layout e a l) (v : Valid e m a) (pre : Pre e a l s)
   omega
 
 theorem enter (h : Layout e a l) (v : Valid e m a) (ent : Entry m a)
-    (pre : Pre e a l s) :
+    (pre : Pre e viewer a l s) :
     Admissible (Lantern.Reference.BalanceChurn.argsList (args e a)) (Lantern.Reference.BalanceChurn.readable .balance s.mem.read (args e a))
       (Within (tmp e) 8) (child e l s) s.mem.read := by
   have inp := inputEq v ent pre
@@ -117,7 +117,7 @@ theorem enter (h : Layout e a l) (v : Valid e m a) (ent : Entry m a)
       (by rw [linkedBytes_size]; decide)
 
 
-theorem nestedLayout (h : Layout e a l) (v : Valid e m a) (pre : Pre e a l s) :
+theorem nestedLayout (h : Layout e a l) (v : Valid e m a) (pre : Pre e viewer a l s) :
     Lantern.Proofs.X86_64.BalanceChurn.Layout .balance (child e l s) (args e a) l.chain := by
   have d := h.nested
   refine ⟨d.preset,rfl,rfl,rfl,rfl,d.link,d.reach,d.name,d.canon,d.perm,d.disjoint,rfl,rfl,?_,h.state,h.scratch⟩

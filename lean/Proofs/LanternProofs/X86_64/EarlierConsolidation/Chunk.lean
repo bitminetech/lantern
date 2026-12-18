@@ -14,7 +14,7 @@ open Lantern.Proofs.X86_64.Helpers
 open Lantern.Proofs.X86_64.Helpers.Mem
 
 
-variable {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {e d viewer : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : Cpu}
 
 
@@ -24,27 +24,28 @@ def visible (e : Contract.Env) (b : Val) :=
   ((List.range 8).map fun j => b + BitVec.ofNat 64 j).filter
     fun p => !decide (stack e p) && !decide (code e p)
 
-theorem masked (h : Layout e a l) (v : Valid e m a) (j : Nat) (hj : j ≤ 208) :
-    visible e (rsp e - BitVec.ofNat 64 j) = [] := by
+theorem masked (h : Layout e a l) (v : Valid e m a)
+    (inc : ∀ p, stack e p → stack viewer p) (j : Nat) (hj : j ≤ 208) :
+    visible viewer (rsp e - BitVec.ofNat 64 j) = [] := by
   apply List.filter_eq_nil_iff.mpr
   intro p hp
   obtain ⟨i,hi,rfl⟩ := List.mem_map.mp hp
-  simp [slotIn h v j hj _ (slotByte h v j hj i (List.mem_range.mp hi))]
+  simp [inc _ (slotIn h v j hj _ (slotByte h v j hj i (List.mem_range.mp hi)))]
 
 def bounded (e : Contract.Env) (xs : List (Cpu × Instr)) :=
   ∀ x ∈ xs, (rsp e + 8 - x.1.regs.get .rsp).toNat ≤ 216
 
-structure Chunk (e : Contract.Env) (s f : Cpu) (tr : Trace)
+structure Chunk (e viewer : Contract.Env) (s f : Cpu) (tr : Trace)
     (reads writes : List Val) (names : List String) : Prop where
   run : Run e.fetch s tr f
-  readsEq : dataBytes e false (obs s tr) = reads
-  writesEq : dataBytes e true (obs s tr) = writes
+  readsEq : dataBytes viewer false (obs s tr) = reads
+  writesEq : dataBytes viewer true (obs s tr) = writes
   callsEq : calls e (obs s tr) = names
   bound : bounded e (obs s tr)
 
 theorem Chunk.join {xs ys : Trace} {r w r' w' : List Val} {c c' : List String}
-    (p : Chunk e s t xs r w c) (q : Chunk e t f ys r' w' c') :
-    Chunk e s f (xs ++ ys) (r ++ r') (w ++ w') (c ++ c') := by
+    (p : Chunk e viewer s t xs r w c) (q : Chunk e viewer t f ys r' w' c') :
+    Chunk e viewer s f (xs ++ ys) (r ++ r') (w ++ w') (c ++ c') := by
   have eq : obs s (xs ++ ys) = obs s xs ++ obs t ys := by
     unfold obs
     rw [List.map_append,observe_append,run_foldl_eq p.run]
@@ -62,10 +63,10 @@ theorem single {off : Nat} {i : Instr} (h : Layout e a l) (v : Valid e m a)
     (live : s.ms = none) (next : f = X86.step i s)
     (bound : (rsp e + 8 - s.regs.get .rsp).toNat ≤ 216)
     (r w : List Val) (c : List String)
-    (hr : dataBytes e false [(s,i)] = r)
-    (hw : dataBytes e true [(s,i)] = w)
+    (hr : dataBytes viewer false [(s,i)] = r)
+    (hw : dataBytes viewer true [(s,i)] = w)
     (hc : calls e [(s,i)] = c) :
-    Chunk e s f [(e.base + BitVec.ofNat 64 off,i)] r w c := by
+    Chunk e viewer s f [(e.base + BitVec.ofNat 64 off,i)] r w c := by
   refine ⟨?_,hr,hw,hc,?_⟩
   · rw [← pc,next]
     exact .step live (atPC h v cl off i pc ins fit) (.nil _)

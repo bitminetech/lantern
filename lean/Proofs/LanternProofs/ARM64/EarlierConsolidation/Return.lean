@@ -73,6 +73,8 @@ structure Completed (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
   ret : Returned e f
   result : EarlierConsolidation.result m a (f.readReg64 (argReg 0)).toNat f.mem.read8
   unchanged : ∀ p, ¬Within a.out 8 p → ¬stack e p → f.mem.read8 p = m p
+  perm : ∀ p, f.mem.perm p = e.state.mem.perm p
+  lazy : ∀ p, e.state.mem.isLazyFree p = false → f.mem.isLazyFree p = false
 
 set_option linter.constructorNameAsVariable false in
 theorem complete (h : Layout e a l) (v : Valid e m a) (ent : Entry m a)
@@ -99,7 +101,8 @@ theorem complete (h : Layout e a l) (v : Valid e m a) (ent : Entry m a)
     have cfg : Lantern.Reference.BalanceCall.status m a.toBalance = Status.OK := r.st.symm.trans good
     have st : (f.readReg64 (argReg 0)).toNat = Status.OK := (congrArg BitVec.toNat out).trans arith.status
     have fit : Fits a.out 8 := ent.balance.2.2.2.2.2.2.2.1
-    refine ⟨f,?_,ret,?_,?_⟩
+    have exit := written h v ent r arith
+    refine ⟨f,?_,ret,?_,?_,by rw [mem];exact exit.perm,by rw [mem];exact exit.lazy⟩
     · rw [event] at walk
       rw [suffixTrace,ite_eq_left cfg]
       exact walk
@@ -125,7 +128,7 @@ theorem complete (h : Layout e a l) (v : Valid e m a) (ent : Entry m a)
       (congrArg BitVec.toNat out).trans r.st
     have unchanged : ∀ p, ¬stack e p → f.mem.read8 p = m p :=
       fun p hp => by rw [mem]; exact r.outside p hp
-    refine ⟨f,?_,ret,?_,fun p _ => unchanged p⟩
+    refine ⟨f,?_,ret,?_,fun p _ => unchanged p,by rw [mem];exact ex.perm,by rw [mem];exact ex.lazy⟩
     · rw [event] at walk
       rw [suffixTrace,ite_eq_right cfg]
       exact walk

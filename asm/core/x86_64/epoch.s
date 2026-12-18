@@ -1271,6 +1271,70 @@ SPEC_FUNCTION get_activation_churn_limit
     xor     %eax, %eax
 1:  UNFRAME 32
 SPEC_END get_activation_churn_limit
+.endif
+
+.if FORK >= FORK_ELECTRA
+/* As for exits, publish only a fully checked epoch and remaining balance.
+ * Place this routine next to its limit helper in every fork.
+ */
+SPEC_FUNCTION compute_consolidation_epoch_and_update_churn
+    FRAME 48
+    mov     %rdi, 0(%rsp)
+    mov     %rsi, 8(%rsp)
+    mov     %r8, 16(%rsp)
+    mov     %r9, 24(%rsp)
+    mov     %rdx, %rsi
+    mov     %rcx, %rdx
+    lea     32(%rsp), %rcx
+    call    lantern_get_consolidation_churn_limit
+    cmp     $LANTERN_BUFFER_TOO_SMALL, %rax
+    je      9f
+    mov     24(%rsp), %r9
+    test    %rax, %rax
+    jnz     6f
+    mov     0(%rsp), %r8
+    mov     8(%rsp), %r11
+    mov     (%r11), %r11
+    mov     32(%rsp), %rdi
+    mov     BeaconState_slot(%r8), %rsi
+    shr     $LOG2_SLOTS_PER_EPOCH, %rsi
+    add     $(1 + MAX_SEED_LOOKAHEAD), %rsi
+    mov     BeaconState_earliest_consolidation_epoch(%r8), %rax
+    mov     BeaconState_consolidation_balance_to_consume(%r8), %rcx
+    cmp     %rsi, %rax
+    cmovae  %rax, %rsi
+    cmovb   %rdi, %rcx
+    cmp     %rcx, %r11
+    jbe     3f
+    test    %rdi, %rdi
+    jz      6f
+    mov     %r11, %rax
+    sub     %rcx, %rax
+    dec     %rax
+    xor     %edx, %edx
+    div     %rdi
+    inc     %rax
+    add     %rax, %rsi
+    jc      6f
+    mul     %rdi
+    test    %rdx, %rdx
+    jnz     6f
+    add     %rax, %rcx
+    jc      6f
+3:  sub     %r11, %rcx
+    mov     16(%rsp), %r10
+    mov     %rcx, BeaconState_consolidation_balance_to_consume(%r8)
+    mov     %rsi, BeaconState_earliest_consolidation_epoch(%r8)
+    mov     %rsi, (%r10)
+    movq    $0, (%r9)
+    jmp     8f
+6:  movq    $LANTERN_INVALID_OVERFLOW, (%r9)
+8:  xor     %eax, %eax
+9:  UNFRAME 48
+SPEC_END compute_consolidation_epoch_and_update_churn
+.endif
+
+.if FORK >= FORK_GLOAS
 
 /* Locals: rsp+0 config, rsp+8 out, rsp+16 total active balance. */
 SPEC_FUNCTION get_consolidation_churn_limit

@@ -1193,6 +1193,64 @@ SPEC_FUNCTION get_activation_churn_limit
     mov     x0, #LANTERN_OK
 1:  UNFRAME 32
 SPEC_END get_activation_churn_limit
+.endif
+
+.if FORK >= FORK_ELECTRA
+/* As for exits, publish only a fully checked epoch and remaining balance.
+ * Place this routine next to its limit helper in every fork.
+ */
+SPEC_FUNCTION compute_consolidation_epoch_and_update_churn
+    FRAME 48
+    stp     x0, x1, [sp, #16]
+    stp     x4, x5, [sp, #32]
+    mov     x1, x2
+    mov     x2, x3
+    add     x3, sp, #48
+    bl      lantern_get_consolidation_churn_limit
+    cmp     x0, #LANTERN_BUFFER_TOO_SMALL
+    b.eq    9f
+    ldp     x4, x5, [sp, #32]
+    cbnz    x0, 6f
+    ldp     x0, x1, [sp, #16]
+    ldr     x1, [x1]
+    ldr     x2, [sp, #48]
+    ldr     x3, [x0, #BeaconState_slot]
+    lsr     x3, x3, #LOG2_SLOTS_PER_EPOCH
+    add     x3, x3, #(1 + MAX_SEED_LOOKAHEAD)
+    movz    x9, #(BeaconState_consolidation_balance_to_consume & 65535)
+    movk    x9, #(BeaconState_consolidation_balance_to_consume >> 16), lsl #16
+    add     x9, x0, x9
+    ldp     x6, x7, [x9]
+    cmp     x7, x3
+    csel    x3, x7, x3, hs
+    csel    x6, x2, x6, lo
+    cmp     x1, x6
+    b.ls    3f
+    cbz     x2, 6f
+    sub     x10, x1, x6
+    sub     x10, x10, #1
+    udiv    x10, x10, x2
+    add     x10, x10, #1
+    adds    x3, x3, x10
+    b.cs    6f
+    mul     x11, x10, x2
+    umulh   x12, x10, x2
+    cbnz    x12, 6f
+    adds    x6, x6, x11
+    b.cs    6f
+3:  sub     x6, x6, x1
+    stp     x6, x3, [x9]
+    str     x3, [x4]
+    str     xzr, [x5]
+    b       8f
+6:  mov     x10, #LANTERN_INVALID_OVERFLOW
+    str     x10, [x5]
+8:  mov     x0, #LANTERN_OK
+9:  UNFRAME 48
+SPEC_END compute_consolidation_epoch_and_update_churn
+.endif
+
+.if FORK >= FORK_GLOAS
 
 SPEC_FUNCTION get_consolidation_churn_limit
     FRAME 32

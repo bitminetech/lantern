@@ -42,15 +42,15 @@ def restEv (e : Env) (m : Lantern.Reference.Memory) (a : Args) : List Event :=
 
 theorem afterCall (h : Layout e a l) (v : Valid e m a) (ent : Entry m a)
     (r : Resume e m a t) (ready : Ready e l u t (body + 8)) :
-    ∃ w s, SailDWalk e.canRead 0 u t w s (restEv e m a) ∧ Returned e ⟨w,s⟩ ∧ Post e m a s := by
+    ∃ w s, SailDWalk e.canRead 0 u t w s (restEv e m a) ∧ Returned e ⟨w,s⟩ ∧ ScalarBoard w ∧ Post e m a s := by
   obtain ⟨u1,s1,p,f,r1⟩ := testStatus h v ready r
   unfold restEv
   unfold branchPC at f
   by_cases ok : good m a
   · rw [ite_eq_left ok] at f ⊢
     obtain ⟨_,_,seg,f',post⟩ := success h v ent r1 ok f
-    obtain ⟨_,_,walk,ret,done⟩ := leaveFrame h v f' post
-    exact ⟨_,_,(p.join seg) walk,ret,done⟩
+    obtain ⟨_,_,walk,ret,board,done⟩ := leaveFrame h v f' post
+    exact ⟨_,_,(p.join seg) walk,ret,board,done⟩
   rw [ite_eq_right ok] at f ⊢
   have post : Post e m a s1 := by
     refine ⟨r1.caller,fun p _ ns => (r1.outside p ns).trans (v.memory _),?_⟩
@@ -58,7 +58,7 @@ theorem afterCall (h : Layout e a l) (v : Valid e m a) (ent : Entry m a)
     · intro _ p hp
       exact (r1.outside _ (fun st => (v.stackApart p st).2.2 hp)).trans (v.memory _)
     · exact fun eq => (ok (r1.status.symm.trans eq)).elim
-  obtain ⟨_,_,walk,ret,done⟩ := leaveFrame h v f post
-  exact ⟨_,_,p walk,ret,done⟩
+  obtain ⟨_,_,walk,ret,board,done⟩ := leaveFrame h v f post
+  exact ⟨_,_,p walk,ret,board,done⟩
 
 end Lantern.Proofs.RISCV64.EarlierConsolidation

@@ -43,7 +43,7 @@ def epiEv (e : Env) : List Event :=
   [⟨e.base + BitVec.ofNat 64 (body + 36),frame e,[⟨false,cell e 32,8⟩],none⟩,⟨e.base + BitVec.ofNat 64 (body + 38),frame e,[],none⟩,⟨e.base + BitVec.ofNat 64 (body + 40),sp e,[],none⟩]
 
 theorem leaveFrame (h : Layout e a l) (v : Valid e m a) (ready : Ready e l u0 s0 (body + 36)) (post : Post e m a s0) :
-    ∃ u s, SailDWalk e.canRead 0 u0 s0 u s (epiEv e) ∧ Returned e ⟨u,s⟩ ∧ Post e m a s := by
+    ∃ u s, SailDWalk e.canRead 0 u0 s0 u s (epiEv e) ∧ Returned e ⟨u,s⟩ ∧ ScalarBoard u ∧ Post e m a s := by
   obtain ⟨win,al,_⟩ := placed h v
   have read := imageReads h v
   obtain ⟨b0,a0,pc0,sp0,save0,ld0⟩ := ready
@@ -114,7 +114,7 @@ theorem leaveFrame (h : Layout e a l) (v : Valid e m a) (ready : Ready e l u0 s0
     rw [eq2]
     change { s2 with pc := s2.reg 1#5 &&& ~~~(1 : Addr) } = _
     rw [and_not1_of_even even,ra2]
-  refine ⟨_,_,p0 (p1 last),⟨?_,?_⟩,?_,?_,?_⟩
+  refine ⟨_,_,p0 (p1 last),⟨?_,?_⟩,b3,?_,?_,?_⟩
   · rw [done]; rfl
   · intro x hx
     rw [done]

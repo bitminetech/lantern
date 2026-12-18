@@ -14,7 +14,7 @@ open Lantern.Proofs.X86_64.Helpers
 open Lantern.Proofs.X86_64.Helpers.Mem
 
 
-variable {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {e d viewer : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : Cpu}
 
 
@@ -61,11 +61,12 @@ def calcTrace (e : Contract.Env) : Trace :=
 def extraReads (e : Contract.Env) (a : Args) :=
   visible e (addr (a.config + capOffset .balance))
 
-theorem compute (h : Layout e a l) (v : Valid e m a) (ent : Entry m a) (r : Resume e m a t)
+theorem compute (h : Layout e a l) (v : Valid e m a)
+    (_inc : ∀ p, stack e p → stack viewer p) (ent : Entry m a) (r : Resume e m a t)
     (s37 : Cpu) (start : Ready e s37 37) (mem : s37.mem = t.mem)
     (cfg : s37.regs.get .rsi = addr a.config)
     (total : (s37.regs.get .rax).toNat = Lantern.Reference.BalanceChurn.rounded .balance m a) :
-    ∃ u, Chunk e s37 u (calcTrace e) (extraReads e a) [] [] ∧ Ready e u 54 ∧
+    ∃ u, Chunk e viewer s37 u (calcTrace e) (extraReads viewer a) [] [] ∧ Ready e u 54 ∧
       u.mem = t.mem ∧ (u.regs.get .rax).toNat = difference m a := by
   have live37 := start.live
   have sp37 := start.sp
@@ -88,8 +89,8 @@ theorem compute (h : Layout e a l) (v : Valid e m a) (ent : Entry m a) (r : Resu
   have ad37 : s37.regs.get .rsi + (BitVec.ofNat 64 (capOffset .balance)) = addr (a.config + capOffset .balance) := by
     rw [cfg]
     exact (BitVec.ofNat_add _ _).symm
-  have c37 := single (off := 37) (i := (i37)) h v cl37 pc37 rfl (by change 37 + 7 ≤ 69; decide)
-    live37 eq37 (depth40 sp37) (visible e (addr (a.config + capOffset .balance))) [] [] (by
+  have c37 := single (viewer:=viewer) (off := 37) (i := (i37)) h v cl37 pc37 rfl (by change 37 + 7 ≤ 69; decide)
+    live37 eq37 (depth40 sp37) (visible viewer (addr (a.config + capOffset .balance))) [] [] (by
       apply visibleOne
       rw [← ad37]
       simp [accessOf,dataAccesses,operandAccess,Ea.addr,Ea.offset]) rfl rfl
@@ -104,7 +105,7 @@ theorem compute (h : Layout e a l) (v : Valid e m a) (ent : Entry m a) (r : Resu
   have sp47 : s47.regs.get .rsp = rsp e - 40#64 := by rw [regs47,sp44]
   have cl47 : Clean e s47.mem := mem47.symm ▸ cl44
   have save47 : Saved e s47 := by intro g hg; rw [regs47]; exact save44 g hg
-  have c44 := single (off := 44) (i := i44) h v cl44 pc44 rfl (by change 44 + 3 ≤ 69; decide)
+  have c44 := single (viewer:=viewer) (off := 44) (i := i44) h v cl44 pc44 rfl (by change 44 + 3 ≤ 69; decide)
     live44 eq44 (depth40 sp44) [] [] [] rfl rfl rfl
   obtain ⟨s51,eq47⟩ : ∃ t, t = X86.step i47 s47 := ⟨_,rfl⟩
   have facts47 := selectMin s47 .rcx .rax 4 live47
@@ -117,7 +118,7 @@ theorem compute (h : Layout e a l) (v : Valid e m a) (ent : Entry m a) (r : Resu
   have sp51 : s51.regs.get .rsp = rsp e - 40#64 := by rw [reg51 _ (by decide),sp47]
   have cl51 : Clean e s51.mem := mem51.symm ▸ cl47
   have save51 := keep (r := .rcx) (by simp [sysvCalleeSaved]) save47 reg51
-  have c47 := single (off := 47) (i := i47) h v cl47 pc47 rfl (by change 47 + 4 ≤ 69; decide)
+  have c47 := single (viewer:=viewer) (off := 47) (i := i47) h v cl47 pc47 rfl (by change 47 + 4 ≤ 69; decide)
     live47 eq47 (depth40 sp47) [] [] [] rfl rfl rfl
   have cappedValue : (s51.regs.get .rcx).toNat = capped m a := by
     rw [val51,flags47,regs47,chosen,val44,ad37,mem,readConfig v ent r _ rfl,
@@ -137,7 +138,7 @@ theorem compute (h : Layout e a l) (v : Valid e m a) (ent : Entry m a) (r : Resu
   have sp54 : s54.regs.get .rsp = rsp e - 40#64 := by rw [reg54 _ (by decide),sp51]
   have cl54 : Clean e s54.mem := mem54.symm ▸ cl51
   have save54 := keep (r := .rax) (by simp [sysvCalleeSaved]) save51 reg54
-  have c51 := single (off := 51) (i := i51) h v cl51 pc51 rfl (by change 51 + 3 ≤ 69; decide)
+  have c51 := single (viewer:=viewer) (off := 51) (i := i51) h v cl51 pc51 rfl (by change 51 + 3 ≤ 69; decide)
     live51 eq51 (depth40 sp51) [] [] [] rfl rfl rfl
   refine ⟨s54,?_,⟨live54,pc54,sp54,by rw [df54,df51,df47,df44,start.df],save54,cl54⟩,
     by rw [mem54,mem51,mem47,mem44,mem],?_⟩

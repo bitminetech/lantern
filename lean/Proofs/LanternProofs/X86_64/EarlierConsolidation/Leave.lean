@@ -14,7 +14,7 @@ open Lantern.Proofs.X86_64.Helpers
 open Lantern.Proofs.X86_64.Helpers.Mem
 
 
-variable {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {e d viewer : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : Cpu}
 
 
@@ -23,9 +23,10 @@ def lastTrace (e : Contract.Env) : Trace :=
     (e.base + 68#64, i68)]
 
 theorem leave (h : Layout e a l) (v : Valid e m a)
+    (inc : ∀ p, stack e p → stack viewer p)
     (s64 : Cpu) (start : Ready e s64 64)
     (caller : s64.mem.readSize .q (rsp e) = e.cpu.mem.readSize .q (rsp e)) :
-    ∃ f, Chunk e s64 f (lastTrace e) [] [] [] ∧ Returned e f ∧
+    ∃ f, Chunk e viewer s64 f (lastTrace e) [] [] [] ∧ Returned e f ∧ f.ms = none ∧
       f.mem = s64.mem ∧ f.regs.get .rax = s64.regs.get .rax := by
   have live64 := start.live
   have sp64 := start.sp
@@ -40,7 +41,7 @@ theorem leave (h : Layout e a l) (v : Valid e m a)
   erw [st64] at facts64
   obtain ⟨live68,mem68,ip68,df68,val68,reg68⟩ := facts64
   have pc68 : s68.rip = e.base + 68#64 := by rw [ip68,pc64,BitVec.add_assoc] <;> rfl
-  have c64 := single (off := 64) (i := i64) h v cl64 pc64 rfl (by change 64 + 4 ≤ 69; decide)
+  have c64 := single (viewer:=viewer) (off := 64) (i := i64) h v cl64 pc64 rfl (by change 64 + 4 ≤ 69; decide)
     live64 eq64 (depth40 sp64) [] [] [] rfl rfl rfl
 
   have sp68 : s68.regs.get .rsp = rsp e := by rw [val68,sp64]; bv_omega
@@ -55,12 +56,12 @@ theorem leave (h : Layout e a l) (v : Valid e m a)
   dsimp only [i68] at st68
   erw [st68] at facts68
   obtain ⟨live69,mem69,ip69,df69,val69,reg69⟩ := facts68
-  have c68 := single (off := 68) (i := i68) h v cl68 pc68 rfl (by change 68 + 1 ≤ 69; decide)
+  have c68 := single (viewer:=viewer) (off := 68) (i := i68) h v cl68 pc68 rfl (by change 68 + 1 ≤ 69; decide)
     live68 eq68 (depth0 sp68) [] [] [] (by
       rw [visibleOne (b := s68.regs.get .rsp) (by rfl),sp68]
-      simpa using masked h v 0 (by decide)) rfl rfl
+      simpa using masked h v inc 0 (by decide)) rfl rfl
 
-  refine ⟨s69,c64.join c68,⟨?_,?_,?_,?_⟩,mem69.trans mem68,?_⟩
+  refine ⟨s69,c64.join c68,⟨?_,?_,?_,?_⟩,live69,mem69.trans mem68,?_⟩
   · rw [ip69,mem68,sp68,caller] <;> rfl
   · rw [val69,sp68] <;> rfl
   · have spare : GPR.rsp ∉ sysvCalleeSaved := by simp [sysvCalleeSaved]

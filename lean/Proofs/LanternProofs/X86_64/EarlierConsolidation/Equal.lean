@@ -81,7 +81,7 @@ theorem lengthBound (e : Contract.Env) (m : Memory) (a : Args) (l : Site)
 
 structure Observed (e : Contract.Env) (m : Memory) (a : Args) (l : Site)
     (f : Cpu) (tr : Trace) : Prop where
-  part : Chunk e e.cpu f tr (reads e m a) (stores e m a)
+  part : Chunk e e e.cpu f tr (reads e m a) (stores e m a)
     [(Lantern.Reference.BalanceChurn.spec .balance).name,"lantern_get_total_active_balance","lantern_get_current_epoch"]
   closed : closes 0 tr = true
   pcs : tr.map Prod.fst = control e m a l
@@ -91,14 +91,14 @@ set_option linter.constructorNameAsVariable false in
 theorem evaluate (h : Layout e a l) (v : Valid e m a) (ent : Entry m a) :
     ∃ f tr, Observed e m a l f tr ∧ Returned e f ∧
       (spec).Guarantees .x86_64 stepBound (stack e) m a (project e f tr) := by
-  obtain ⟨s,pre⟩ := beginCall h v
-  obtain ⟨t,xs,inv⟩ := invoke h v ent pre
-  obtain ⟨f,done'⟩ := complete h v ent inv.post
+  obtain ⟨s,pre⟩ := beginCall h v (viewer:=e) (fun _ hp => hp)
+  obtain ⟨t,xs,inv⟩ := invoke h v (fun _ hp => hp) ent pre
+  obtain ⟨f,done'⟩ := complete h v (viewer:=e) (fun _ hp => hp) ent inv.post
   let tr := combined e m a l xs
   have o : Observed e m a l f tr := by
     refine ⟨?_,fullClose e l m a inv.closed,?_,
       lengthBound e m a l xs inv.len⟩
-    · simpa only [reads,tr,combined,List.nil_append,List.cons_append,List.append_nil]
+    · simpa only [reads,nestedReads,tr,combined,List.nil_append,List.cons_append,List.append_nil]
         using pre.chunk.join (inv.part.join done'.part)
     unfold tr combined control
     rw [List.map_append,List.map_append,inv.pcs]
