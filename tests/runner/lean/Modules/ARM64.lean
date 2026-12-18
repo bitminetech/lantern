@@ -13,6 +13,7 @@ import LanternModels.ARM64.lantern_app_api_roomImage
 import LanternModels.ARM64.lantern_app_api_slotImage
 import LanternModels.ARM64.lantern_app_arg_pathImage
 import LanternModels.ARM64.lantern_app_buf_findImage
+import LanternModels.ARM64.lantern_app_buf_growImage
 import LanternModels.ARM64.lantern_app_builder_failImage
 import LanternModels.ARM64.lantern_app_builder_handleImage
 import LanternModels.ARM64.lantern_app_db_fileImage
@@ -860,6 +861,7 @@ import LanternProofs.ARM64.lantern_app_api_room.Equal
 import LanternProofs.ARM64.lantern_app_api_slot.Equal
 import LanternProofs.ARM64.lantern_app_arg_path.Equal
 import LanternProofs.ARM64.lantern_app_buf_find.Equal
+import LanternProofs.ARM64.lantern_app_buf_grow.Equal
 import LanternProofs.ARM64.lantern_app_builder_fail.Equal
 import LanternProofs.ARM64.lantern_app_builder_handle.Equal
 import LanternProofs.ARM64.lantern_app_db_file.Equal

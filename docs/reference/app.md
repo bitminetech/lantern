@@ -27,7 +27,7 @@ The binary: options, startup and the loop.
 - [`lantern_app_buf_add`](#function-lantern_app_buf_add): adds a BufferId table entry.
 - [`lantern_app_buf_drop`](#function-lantern_app_buf_drop): gives the buffer of an id back to the OS.
 - [`lantern_app_buf_find`](#function-lantern_app_buf_find): the BufferId table entry of an id.
-- [`lantern_app_buf_grow`](#function-lantern_app_buf_grow): doubles the room of the BufferId table.
+- [`lantern_app_buf_grow`](#function-lantern_app_buf_grow) sizes a doubled BufferId table.
 - [`lantern_app_builder_answer`](#function-lantern_app_builder_answer): queues the NODE_EV_BUILDER of a builder slot's call.
 - [`lantern_app_builder_conf`](#function-lantern_app_builder_conf): sets up the builder of --builder.
 - [`lantern_app_builder_due`](#function-lantern_app_builder_due): moves the builder calls on after the shell's events.
@@ -1024,7 +1024,7 @@ lantern_app_buf_add(id, memory, bytes) -> status
 
 ### Function does
 
-- Doubles the table when it is full (lantern_app_buf_grow).
+- When full, reject an inconsistent, zero or non-doublable capacity. Get the live and doubled byte lengths from [lantern_app_buf_grow](#function-lantern_app_buf_grow) and check status. Map the larger table, copy the live entries, publish the new base and capacity, then release the old mapping. Allocation failure leaves the old table intact.
 
 ### Function never
 
@@ -1152,37 +1152,57 @@ lantern_app_buf_find(table, query, out) -> status
 
 ## Function `lantern_app_buf_grow`
 
-Doubles the room of the BufferId table.
+Compute the copy and mapping sizes for doubling the BufferId table.
 
 ### Signature
 
 ```
-lantern_app_buf_grow() -> status
+lantern_app_buf_grow(view, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `view` | input | Two little-endian u64 words giving capacity and live entry count |
+| `out` | output | Two little-endian u64 words giving bytes to copy and bytes to map |
 
 ### Returns
 
-- 0: the table has twice its room.
-- 1: there is no memory.
+- Returns `OK` (0) for a supported table.
+
+### Caller must
+
+- Lend two disjoint public 16-byte buffers with 8-byte alignment, the view readable and the output exclusively writable.
+- Supply live ≤ capacity and capacity ≤ floor((2^64 − 1) / 48). The insertion path checks both bounds before growth.
 
 ### Function does
 
-- Copies the entries into new memory and gives the old memory back with lantern_shell_unmap.
+- Count 24 bytes per live entry and 24 bytes per entry in the doubled capacity. The latter size is twice the extent of the old mapping.
 
 ### Function never
 
-- Makes an OS call.
+- Reads old output, modifies the view, retains pointers or calls another function.
+
+### Effects
+
+- Writes the two lengths only. The insertion path owns both mappings.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_app_buf_grow`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
+- L0, local to the app object. The core ABI takes pointers in the order `view`, `out`.
+
+### Reference
+
+- [AppBufGrow.ref](../../lean/Reference/LanternReference/AppBufGrow.lean) uses ETHLIB word decoding. Theorem `coverage` bounds the copy, identifies the old extent and proves there is room for the next entry when capacity is positive.
+
+### Proofs
+
+- See the `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_buf_grow/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_buf_grow/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_buf_grow/Statement.lean).
 
 ## Function `lantern_app_builder_answer`
 

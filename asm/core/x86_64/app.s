@@ -1633,32 +1633,23 @@ LOCAL_FUNCTION lantern_app_buf_find
     ret
 END_FUNCTION lantern_app_buf_find
 
-/*
- * The BufferId table with twice its room: new memory with its entries, the old memory back to
- * lantern_shell_unmap. rax = 0, or 1 with no memory. Locals: the old address, its bytes.
- */
+/* Copy bytes for live entries and mapping bytes for double capacity. */
 LOCAL_FUNCTION lantern_app_buf_grow
-    FRAME 16
-    imul    $(2 * APP_BUF_ENTRY), (APP_BUFS + 16)(%rbx), %rdi
-    call    lantern_app_map
-    test    %rax, %rax
-    jz      9f
-    mov     APP_BUFS(%rbx), %rsi
-    mov     %rsi, (%rsp)
-    imul    $APP_BUF_ENTRY, (APP_BUFS + 16)(%rbx), %rcx
-    mov     %rcx, 8(%rsp)
-    shlq    $1, (APP_BUFS + 16)(%rbx)
-    mov     %rax, APP_BUFS(%rbx)
-    mov     %rax, %rdi
-    imul    $APP_BUF_ENTRY, (APP_BUFS + 8)(%rbx), %rdx
-    call    lantern_copy
-    mov     %rsp, %rdi
-    lea     8(%rsp), %rsi
-    CALL_GLOBAL lantern_shell_unmap
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    mov     %rcx, %r8
+    add     %rcx, %r8
+    add     %r8, %rcx
+    mov     %rax, %r8
+    add     %rax, %r8
+    add     %r8, %rax
+    shl     $3, %rcx
+    shl     $4, %rax
+    mov     %rcx, (%rsi)
+    mov     %rax, 8(%rsi)
     xor     %eax, %eax
-    UNFRAME 16
-9:  mov     $1, %eax
-    UNFRAME 16
+    ret
 END_FUNCTION lantern_app_buf_grow
 
 /* A table entry of the id rdi for the memory rsi of rdx bytes, the table twice as large when full: rax = 0, or 1 for id 0, an id in use or no memory. */
@@ -1675,9 +1666,36 @@ LOCAL_FUNCTION lantern_app_buf_add
     mov     (APP_BUFS + 8)(%rbx), %rcx
     cmp     (APP_BUFS + 16)(%rbx), %rcx
     jb      1f
-    call    lantern_app_buf_grow                    # full: twice the room
+    /* Full table. Reuse the completed lookup's scratch for migration. */
+    jne     9f
+    test    %rcx, %rcx
+    jz      9f
+    movabs  $0x0555555555555555, %rax
+    cmp     %rax, %rcx
+    ja      9f
+    mov     %rcx, 32(%rsp)
+    mov     %rcx, 40(%rsp)
+    lea     32(%rsp), %rdi
+    lea     48(%rsp), %rsi
+    call    lantern_app_buf_grow
     test    %rax, %rax
     jnz     9f
+    mov     56(%rsp), %rdi
+    call    lantern_app_map
+    test    %rax, %rax
+    jz      9f
+    mov     %rax, 24(%rsp)
+    mov     %rax, %rdi
+    mov     APP_BUFS(%rbx), %rsi
+    mov     %rsi, 40(%rsp)
+    mov     48(%rsp), %rdx
+    call    lantern_copy
+    mov     24(%rsp), %rax
+    mov     %rax, APP_BUFS(%rbx)
+    shlq    $1, (APP_BUFS + 16)(%rbx)
+    lea     40(%rsp), %rdi
+    lea     48(%rsp), %rsi
+    CALL_GLOBAL lantern_shell_unmap
     mov     (APP_BUFS + 8)(%rbx), %rcx
 1:  imul    $APP_BUF_ENTRY, %rcx, %rax
     add     APP_BUFS(%rbx), %rax

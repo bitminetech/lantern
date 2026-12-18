@@ -1661,37 +1661,24 @@ LOCAL_FUNCTION lantern_app_buf_find
     .option pop
 END_FUNCTION lantern_app_buf_find
 
-/*
- * The BufferId table with twice its room: new memory with its entries, the old memory back to
- * lantern_shell_unmap. a0 = 0, or 1 with no memory. Locals: the old address, its bytes.
- */
+/* Copy bytes for live entries and mapping bytes for double capacity. */
 LOCAL_FUNCTION lantern_app_buf_grow
-    FRAME 16
-    LDQ     t0, s1, (APP_BUFS + 16)
-    li      t1, 2 * APP_BUF_ENTRY
-    mul     a0, t0, t1
-    call    lantern_app_map
-    beqz    a0, 9f
-    LDQ     t0, s1, APP_BUFS
-    LDQ     t1, s1, (APP_BUFS + 16)
-    li      t2, APP_BUF_ENTRY
-    mul     t3, t1, t2
-    sd      t0, 0(sp)
-    sd      t3, 8(sp)
-    slli    t1, t1, 1
-    STQ     t1, s1, (APP_BUFS + 16)
-    STQ     a0, s1, APP_BUFS
-    mv      a1, t0
-    LDQ     t1, s1, (APP_BUFS + 8)
-    mul     a2, t1, t2
-    call    lantern_copy
-    mv      a0, sp
-    addi    a1, sp, 8
-    CALL_GLOBAL lantern_shell_unmap
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    add     t2, t1, t1
+    add     t1, t2, t1
+    add     t2, t0, t0
+    add     t0, t2, t0
+    slli    t1, t1, 3
+    slli    t0, t0, 4
+    sd      t1, 0(a1)
+    sd      t0, 8(a1)
     li      a0, 0
-    UNFRAME 16
-9:  li      a0, 1
-    UNFRAME 16
+    ret
+    .option pop
 END_FUNCTION lantern_app_buf_grow
 
 /* A table entry of the id a0 for the memory a1 of a2 bytes, the table twice as large when full: a0 = 0, or 1 for id 0, an id in use or no memory. */
@@ -1707,8 +1694,33 @@ LOCAL_FUNCTION lantern_app_buf_add
     LDQ     t1, s1, (APP_BUFS + 8)
     LDQ     t2, s1, (APP_BUFS + 16)
     bltu    t1, t2, 1f
-    call    lantern_app_buf_grow                    # full: twice the room
+    /* Full table. Reuse the completed lookup's scratch for migration. */
+    bne     t1, t2, 9f
+    beqz    t2, 9f
+    li      t0, 0x0555555555555555
+    bgtu    t2, t0, 9f
+    sd      t2, 32(sp)
+    sd      t1, 40(sp)
+    addi    a0, sp, 32
+    addi    a1, sp, 48
+    call    lantern_app_buf_grow
     bnez    a0, 9f
+    ld      a0, 56(sp)
+    call    lantern_app_map
+    beqz    a0, 9f
+    sd      a0, 24(sp)
+    LDQ     a1, s1, APP_BUFS
+    sd      a1, 40(sp)
+    ld      a2, 48(sp)
+    call    lantern_copy
+    ld      t0, 24(sp)
+    ld      t1, 32(sp)
+    slli    t1, t1, 1
+    STQ     t0, s1, APP_BUFS
+    STQ     t1, s1, (APP_BUFS + 16)
+    addi    a0, sp, 40
+    addi    a1, sp, 48
+    CALL_GLOBAL lantern_shell_unmap
     LDQ     t0, s1, APP_BUFS
     LDQ     t1, s1, (APP_BUFS + 8)
 1:  li      t2, APP_BUF_ENTRY

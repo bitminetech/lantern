@@ -1566,36 +1566,21 @@ LOCAL_FUNCTION lantern_app_buf_find
     ret
 END_FUNCTION lantern_app_buf_find
 
-/*
- * The BufferId table with twice its room: new memory with its entries, the old memory back to
- * lantern_shell_unmap. x0 = 0, or 1 with no memory. Locals: the old address, its bytes.
- */
+/* Copy bytes for live entries and mapping bytes for double capacity. */
 LOCAL_FUNCTION lantern_app_buf_grow
-    FRAME 16
-    ldr     x9, [x19, #(APP_BUFS + 16)]
-    mov     x10, #(2 * APP_BUF_ENTRY)
-    mul     x0, x9, x10
-    bl      lantern_app_map
-    cbz     x0, 9f
-    add     x12, x19, #APP_BUFS
-    ldp     x9, x10, [x12]
-    ldr     x11, [x12, #16]
-    mov     x13, #APP_BUF_ENTRY
-    mul     x14, x11, x13
-    stp     x9, x14, [sp, #16]
-    lsl     x11, x11, #1
-    str     x11, [x12, #16]
-    str     x0, [x12]
-    mov     x1, x9
-    mul     x2, x10, x13
-    bl      lantern_copy
-    add     x0, sp, #16
-    add     x1, sp, #24
-    CALL_GLOBAL lantern_shell_unmap
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    add     x11, x10, x10
+    add     x11, x11, x10
+    add     x10, x9, x9
+    add     x10, x10, x9
+    lsl     x11, x11, #3
+    lsl     x10, x10, #4
+    str     x11, [x1]
+    str     x10, [x1, #8]
     mov     x0, #0
-    UNFRAME 16
-9:  mov     x0, #1
-    UNFRAME 16
+    ret
 END_FUNCTION lantern_app_buf_grow
 
 /* A table entry of the id x0 for the memory x1 of x2 bytes, the table twice as large when full: x0 = 0, or 1 for id 0, an id in use or no memory. */
@@ -1611,8 +1596,32 @@ LOCAL_FUNCTION lantern_app_buf_add
     ldr     x11, [x12, #16]
     cmp     x10, x11
     b.lo    1f
-    bl      lantern_app_buf_grow                    /* full: twice the room */
+    /* Full table. Reuse the completed lookup's scratch for migration. */
+    b.ne    9f
+    cbz     x11, 9f
+    MOVQ    x9, 0x0555555555555555
+    cmp     x11, x9
+    b.hi    9f
+    stp     x11, x10, [sp, #48]
+    add     x0, sp, #48
+    add     x1, sp, #64
+    bl      lantern_app_buf_grow
     cbnz    x0, 9f
+    ldr     x0, [sp, #72]
+    bl      lantern_app_map
+    cbz     x0, 9f
+    str     x0, [sp, #40]
+    ldr     x1, [x19, #APP_BUFS]
+    str     x1, [sp, #56]
+    ldr     x2, [sp, #64]
+    bl      lantern_copy
+    ldp     x9, x10, [sp, #40]
+    lsl     x10, x10, #1
+    str     x9, [x19, #APP_BUFS]
+    str     x10, [x19, #(APP_BUFS + 16)]
+    add     x0, sp, #56
+    add     x1, sp, #64
+    CALL_GLOBAL lantern_shell_unmap
     add     x12, x19, #APP_BUFS
     ldp     x9, x10, [x12]
 1:  mov     x11, #APP_BUF_ENTRY

@@ -560,6 +560,8 @@ import Registered.X86_64.lantern_app_db_fit.Statement
 import Registered.X86_64.lantern_app_db_fit.Axioms
 import Registered.X86_64.lantern_app_db_history.Statement
 import Registered.X86_64.lantern_app_db_history.Axioms
+import Registered.X86_64.lantern_app_buf_grow.Statement
+import Registered.X86_64.lantern_app_buf_grow.Axioms
 import Registered.X86_64.lantern_seen_init.Statement
 import Registered.X86_64.lantern_seen_init.Axioms
 import Registered.X86_64.lantern_db_init.Statement

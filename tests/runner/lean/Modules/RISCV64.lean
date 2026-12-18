@@ -13,6 +13,7 @@ import LanternModels.RISCV64.lantern_app_api_roomImage
 import LanternModels.RISCV64.lantern_app_api_slotImage
 import LanternModels.RISCV64.lantern_app_arg_pathImage
 import LanternModels.RISCV64.lantern_app_buf_findImage
+import LanternModels.RISCV64.lantern_app_buf_growImage
 import LanternModels.RISCV64.lantern_app_builder_failImage
 import LanternModels.RISCV64.lantern_app_builder_handleImage
 import LanternModels.RISCV64.lantern_app_db_fileImage
@@ -1235,6 +1236,9 @@ import LanternProofs.RISCV64.lantern_app_api_room.Replay
 import LanternProofs.RISCV64.lantern_app_api_slot.Equal
 import LanternProofs.RISCV64.lantern_app_arg_path.Equal
 import LanternProofs.RISCV64.lantern_app_buf_find.Equal
+import LanternProofs.RISCV64.lantern_app_buf_grow.Equal
+import LanternProofs.RISCV64.lantern_app_buf_grow.Program
+import LanternProofs.RISCV64.lantern_app_buf_grow.Replay
 import LanternProofs.RISCV64.lantern_app_builder_fail.Equal
 import LanternProofs.RISCV64.lantern_app_builder_fail.Program
 import LanternProofs.RISCV64.lantern_app_builder_fail.Replay

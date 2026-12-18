@@ -16,6 +16,7 @@ import LanternReference.AppApiRoom
 import LanternReference.AppApiSlot
 import LanternReference.AppArgPath
 import LanternReference.AppBufFind
+import LanternReference.AppBufGrow
 import LanternReference.AppBuilderFail
 import LanternReference.AppBuilderHandle
 import LanternReference.AppConnectionSlot
