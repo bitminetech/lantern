@@ -1,0 +1,60 @@
+import LanternProofs.StoreResizeArithmetic
+import LanternProofs.ARM64.StoreCopy.CpuLemmas
+
+namespace Lantern.Proofs.ARM64.StoreCopy
+
+open Arm64 Lantern.Contract Lantern.Models Lantern.Models.ARM64
+open Lantern.Reference
+open Lantern.Reference.StoreCopy
+open Lantern.Proofs.StoreCopy
+open Lantern.Proofs.ARM64.lantern_get_total_active_balance (mkEvent)
+open Lantern.Proofs.ARM64.Contract Lantern.Proofs.ARM64.Helpers Lantern.Proofs.ARM64.Helpers.Mem
+open Lantern.Proofs.ARM64.lantern_app_store_slot
+  (r get put load movZ regOp retInst event loadStep movZStep immOp subResult cmpStep conditionLo subC subZ addRegStep subRegStep retStep
+    getPutSame getPutOther getNext getPc pcAt advancePcAt pcForward)
+
+set_option linter.unusedSimpArgs false
+set_option maxHeartbeats 3800000
+set_option maxRecDepth 16000
+
+variable {e : Env} {m : Lantern.Reference.Memory} {a : Args} {s t : State}
+  {i p k n : Nat}
+
+open Lantern.ARM64.ForkDataRoot (Stable platform field store)
+open Lantern.Reference.ForkDataRoot (Wrote)
+open Lantern.ARM64
+
+
+
+variable {idx : Nat}
+
+
+open Lantern.Proofs.AddBuilderToRegistry (addrVal addrZero addrDiff)
+open Lantern.Reference.StoreSize (nodeStride)
+open Lantern.Reference.ForkDataRoot (Wrote)
+variable {j : Nat}
+def badLog (e : Env) (_a : Args) : List Event := [
+    ev e 103]
+
+
+theorem runBad (ha : admitted e m a)
+    (h : Ready e 103 s) :
+    ∃ t, Ready e 104 t ∧
+      Segment e s t (badLog e a) ∧
+      t.mem.read8 = s.mem.read8 ∧
+      get t 0 = addr (1) := by
+  let s103 := s
+  have h103 : Ready e 103 s103 := h
+  have b103 : s103.mem.read8 = s.mem.read8 := rfl
+  have cpu103 : e.prog.evalInst (movZ 0 0x1) s103 = (put s103 0 (addr (1))).advancePC := by
+    rw [movZStep];rfl
+  obtain ⟨s104,h104,p103,x103,r103,m103⟩ := register ha h103 (by decide)
+    (op:=movZ 0 0x1) rfl rfl rfl 0 (by decide) _ cpu103 [] (Event.mk.injEq .. |>.mpr ⟨h103.pc,h103.sp,rfl,rfl⟩)
+  have b104 : s104.mem.read8 = s.mem.read8 := by rw [m103]
+  exact ⟨_,
+    h104,
+    p103,
+    b104,
+    x103⟩
+
+end Lantern.Proofs.ARM64.StoreCopy

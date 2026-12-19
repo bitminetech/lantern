@@ -26,64 +26,124 @@ LEAF lantern_store_size
     ret
 END_FUNCTION lantern_store_size
 
-/* s1 store, s2 room, s3 out, s4 node capacity, s5 validator capacity, s6 old validator count. Locals: L size. */
-FUNCTION lantern_store_copy
-    ENTER 16
-    mv      s1, a0
-    mv      s2, a1
-    mv      s3, a2
-    ld      s4, 0(s2)
-    ld      s5, 8(s2)
-    ld      t0, (Store_blocks + 8)(s1)
-    bltu    s4, t0, 9f
-    ld      s6, (Store_validators + 8)(s1)
-    bltu    s5, s6, 9f
-    mv      a0, s2
-    addi    a1, sp, L
-    call    lantern_store_size
-    bnez    a0, 9f
-    ld      t0, L(sp)
-    ld      t1, 0(s3)
-    bltu    t1, t0, 9f
-    addi    a0, s3, 8                       # the fixed fields after size
-    addi    a1, s1, 8
-    li      a2, STORE_FIXED - 8
-    call    lantern_copy
-    li      t0, STORE_FIXED                 # the parts at their new capacities
-    sd      t0, Store_blocks(s3)
-    li      t1, BlockNode__mem
-    mul     t2, s4, t1
-    add     t2, t2, t0
-    sd      t2, Store_validators(s3)
-    sd      s5, (Store_validators + 8)(s3)
-    add     a0, s3, t0
-    PART    a1, a2, s1, Store_blocks
-    li      t1, BlockNode__mem
-    mul     a2, a2, t1
-    call    lantern_copy
-    ld      t0, Store_validators(s3)
-    add     a0, s3, t0
-    PART    a1, a2, s1, Store_validators
-    slli    a2, a2, 5
-    call    lantern_copy
-    ld      t0, Store_validators(s3)        # the new entries: no latest message, balance or flags
-    add     t0, s3, t0
-    slli    t1, s6, 5
-    add     t0, t0, t1
-    sub     t1, s5, s6
-    li      t2, -1
-1:  beqz    t1, 2f
-    sd      zero, 0(t0)
-    sd      t2, 8(t0)
-    sd      zero, 16(t0)
-    sd      zero, 24(t0)
-    addi    t0, t0, StoreValidator__mem
-    addi    t1, t1, -1
-    j       1b
-2:  li      a0, LANTERN_OK
-    LEAVE 16
+/* Check the new validator offset before subtracting it from the output
+ * size. Dividing the remainder by the validator stride avoids overflow.
+ * Preserve the caller's size word and skip unused block capacity. */
+.if StoreValidator__mem != 32 || (BlockNode__mem % 8) != 0 || (STORE_FIXED % 8) != 0
+.error "unexpected Store layout"
+.endif
+LEAF lantern_store_copy
+    .option push
+    .option norvc
+    ld      a4, StoreRoom_nodes(a1)
+    ld      a5, StoreRoom_validators(a1)
+    ld      a7, (Store_blocks + 8)(a0)
+    bltu    a4, a7, 9f
+    ld      a7, (Store_validators + 8)(a0)
+    bltu    a5, a7, 9f
+    li      t0, BlockNode__mem
+    mulhu   a7, a4, t0
+    bnez    a7, 9f
+    mul     a4, a4, t0
+    addi    a6, a4, (STORE_FIXED / 2)
+    addi    a6, a6, (STORE_FIXED - STORE_FIXED / 2)
+    bltu    a6, a4, 9f
+    ld      a3, 0(a2)
+    bltu    a3, a6, 9f
+    sub     a3, a3, a6
+    srli    a3, a3, 5
+    bltu    a3, a5, 9f
+
+    addi    a1, a0, 8
+    addi    a7, a2, 8
+    addi    a3, zero, (STORE_FIXED / 2)
+    addi    a3, a3, (STORE_FIXED - STORE_FIXED / 2 - 8)
+    li      t5, 32
+    bltu    a3, t5, 3f
+2:  ld      t1, 0(a1)
+    ld      t2, 8(a1)
+    ld      t3, 16(a1)
+    ld      t4, 24(a1)
+    sd      t1, 0(a7)
+    sd      t2, 8(a7)
+    sd      t3, 16(a7)
+    sd      t4, 24(a7)
+    addi    a1, a1, 32
+    addi    a7, a7, 32
+    addi    a3, a3, -32
+    bgeu    a3, t5, 2b
+3:  beqz    a3, 5f
+4:  ld      t1, 0(a1)
+    sd      t1, 0(a7)
+    addi    a1, a1, 8
+    addi    a7, a7, 8
+    addi    a3, a3, -8
+    bnez    a3, 4b
+5:
+    addi    a4, zero, (STORE_FIXED / 2)
+    addi    a4, a4, (STORE_FIXED - STORE_FIXED / 2)
+    sd      a4, Store_blocks(a2)
+    sd      a6, Store_validators(a2)
+    sd      a5, (Store_validators + 8)(a2)
+
+    ld      a1, Store_blocks(a0)
+    add     a1, a0, a1
+    ld      a4, (Store_blocks + 8)(a0)
+    mul     a3, a4, t0
+    bltu    a3, t5, 3f
+2:  ld      t1, 0(a1)
+    ld      t2, 8(a1)
+    ld      t3, 16(a1)
+    ld      t4, 24(a1)
+    sd      t1, 0(a7)
+    sd      t2, 8(a7)
+    sd      t3, 16(a7)
+    sd      t4, 24(a7)
+    addi    a1, a1, 32
+    addi    a7, a7, 32
+    addi    a3, a3, -32
+    bgeu    a3, t5, 2b
+3:  beqz    a3, 5f
+4:  ld      t1, 0(a1)
+    sd      t1, 0(a7)
+    addi    a1, a1, 8
+    addi    a7, a7, 8
+    addi    a3, a3, -8
+    bnez    a3, 4b
+5:
+    ld      a1, Store_validators(a0)
+    add     a1, a0, a1
+    add     a7, a2, a6
+    ld      a4, (Store_validators + 8)(a0)
+    sub     a5, a5, a4
+    slli    a3, a4, 5
+    bltu    a3, t5, 3f
+2:  ld      t1, 0(a1)
+    ld      t2, 8(a1)
+    ld      t3, 16(a1)
+    ld      t4, 24(a1)
+    sd      t1, 0(a7)
+    sd      t2, 8(a7)
+    sd      t3, 16(a7)
+    sd      t4, 24(a7)
+    addi    a1, a1, 32
+    addi    a7, a7, 32
+    addi    a3, a3, -32
+    bgeu    a3, t5, 2b
+3:
+    beqz    a5, 8f
+    li      a4, -1
+1:  sd      zero, 0(a7)
+    sd      a4, 8(a7)
+    sd      zero, 16(a7)
+    sd      zero, 24(a7)
+    addi    a7, a7, StoreValidator__mem
+    addi    a5, a5, -1
+    bnez    a5, 1b
+8:  RETURN_OK
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    ret
+    .option pop
 END_FUNCTION lantern_store_copy
 
 /*

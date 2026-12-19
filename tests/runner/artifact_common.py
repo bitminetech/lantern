@@ -4021,6 +4021,14 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
                 bindings = [item for row in linked for item in row["bindings"]]
                 record.setdefault("linked_bodies", {})[target] = len(bindings)
                 record.setdefault("linked_calls", {})[target] = sum(len(item["callers"]) for item in bindings)
+        if fn_name == "lantern_store_copy":
+            from check_store_copy_linked import check_target as check_store_copy
+
+            for target in targets:
+                linked = list(check_store_copy(build_dir / target, target, _find_llvm_nm()))
+                bindings = [item for row in linked for item in row["bindings"]]
+                record.setdefault("linked_bodies", {})[target] = len(bindings)
+                record.setdefault("linked_calls", {})[target] = sum(len(item["callers"]) for item in bindings)
         if fn_name == "lantern_seen_bits_room":
             from check_seen_bits_room_linked import check_target as check_seen_bits_room
 

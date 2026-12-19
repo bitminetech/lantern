@@ -231,3 +231,17 @@ Each sample times 8,192 calls with `CLOCK_MONOTONIC_RAW`. The slot is 256 and ev
 | RISC-V QEMU | 1574.05 / 1593.47 / 1671.31 | 1362.57 / 1388.55 / 1482.99 | 300 / 252 |
 
 Sizes exclude callees. The emulated timings apply only to this host and workload.
+
+## Store resizing
+
+Compare the Linux mainnet scalar body at `694a27528` with the checked inline copy. Compile `bench/store_copy.c` for each ISA with Clang at `-O2 -static -fuse-ld=lld`. Pass the baseline executable and hexadecimal `lantern_store_copy` address from `llvm-nm -n`, followed by the new executable and address. On an AMD EPYC 4345P, pin native x86-64 to CPU 10, QEMU ARM64 to CPU 11 and QEMU RISC-V to CPU 12.
+
+Each sample times 8,192 calls with `CLOCK_MONOTONIC_RAW`. A store with 16 blocks and 128 validators grows to hold 32 blocks and 160 validators. Each call checks the status, part offsets, new validator count, final word of both live regions and the sentinel in the last new entry. Discard one warmup pair and alternate order for nine timed pairs.
+
+| Linux execution | Baseline ns/call (min / median / max) | Inline copy ns/call (min / median / max) |
+|---|---:|---:|
+| x86-64 native | 108.33 / 111.13 / 131.42 | 105.78 / 106.81 / 123.12 |
+| ARM64 QEMU | 1086.70 / 1089.94 / 1091.80 | 992.31 / 996.08 / 1003.67 |
+| RISC-V QEMU | 818.50 / 833.91 / 842.14 | 695.09 / 701.95 / 705.29 |
+
+The emulated timings apply only to this host and workload.

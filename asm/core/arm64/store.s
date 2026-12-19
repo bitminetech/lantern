@@ -23,62 +23,122 @@ LEAF lantern_store_size
     ret
 END_FUNCTION lantern_store_size
 
-/* x19 store, x20 room, x21 out, x22 node capacity, x23 validator capacity, x24 old validator count. Locals: L size. */
-FUNCTION lantern_store_copy
-    ENTER 16
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-    ldp     x22, x23, [x20]
-    LDQ     x9, x19, Store_blocks + 8
-    cmp     x22, x9
+/* Check the new validator offset before subtracting it from the output
+ * size. Dividing the remainder by the validator stride avoids overflow.
+ * Preserve the caller's size word and skip unused block capacity. */
+.if StoreValidator__mem != 32 || (BlockNode__mem % 8) != 0 || (STORE_FIXED % 8) != 0
+.error "unexpected Store layout"
+.endif
+LEAF lantern_store_copy
+    ldr     x4, [x1, #StoreRoom_nodes]
+    ldr     x5, [x1, #StoreRoom_validators]
+    ldr     x7, [x0, #(Store_blocks + 8)]
+    cmp     x4, x7
     b.lo    9f
-    LDQ     x24, x19, Store_validators + 8
-    cmp     x23, x24
+    ldr     x7, [x0, #(Store_validators + 8)]
+    cmp     x5, x7
     b.lo    9f
-    mov     x0, x20
-    add     x1, sp, #L
-    bl      lantern_store_size
-    cbnz    x0, 9f
-    ldr     x9, [sp, #L]
-    ldr     x10, [x21]
-    cmp     x10, x9
+    mov     x8, #BlockNode__mem
+    umulh   x7, x4, x8
+    cbnz    x7, 9f
+    mul     x6, x4, x8
+    adds    x6, x6, #STORE_FIXED
+    b.cs    9f
+    ldr     x3, [x2]
+    cmp     x3, x6
     b.lo    9f
-    add     x0, x21, #8                     /* the fixed fields after size */
-    add     x1, x19, #8
-    MOVQ    x2, STORE_FIXED - 8
-    bl      lantern_copy
-    MOVQ    x9, STORE_FIXED                 /* the parts at their new capacities */
-    str     x9, [x21, #Store_blocks]
-    mov     x10, #BlockNode__mem
-    madd    x11, x22, x10, x9
-    str     x11, [x21, #Store_validators]
-    str     x23, [x21, #(Store_validators + 8)]
-    add     x0, x21, x9
-    PART    x1, x2, x19, Store_blocks
-    mov     x10, #BlockNode__mem
-    mul     x2, x2, x10
-    bl      lantern_copy
-    LDQ     x9, x21, Store_validators
-    add     x0, x21, x9
-    PART    x1, x2, x19, Store_validators
-    lsl     x2, x2, #5
-    bl      lantern_copy
-    LDQ     x9, x21, Store_validators       /* the new entries: no latest message, balance or flags */
-    add     x9, x21, x9
-    add     x9, x9, x24, lsl #5
-    sub     x10, x23, x24
-    mov     x11, #-1
-1:  cbz     x10, 2f
-    stp     xzr, x11, [x9]
-    stp     xzr, xzr, [x9, #16]
-    add     x9, x9, #StoreValidator__mem
-    sub     x10, x10, #1
-    b       1b
-2:  mov     x0, #LANTERN_OK
-    LEAVE 16
+    sub     x3, x3, x6
+    lsr     x3, x3, #5
+    cmp     x3, x5
+    b.lo    9f
+
+    add     x1, x0, #8
+    add     x7, x2, #8
+    mov     x3, #(STORE_FIXED - 8)
+    cmp     x3, #64
+    b.lo    3f
+2:  ldp     q0, q1, [x1]
+    ldp     q2, q3, [x1, #32]
+    stp     q0, q1, [x7]
+    stp     q2, q3, [x7, #32]
+    add     x1, x1, #64
+    add     x7, x7, #64
+    sub     x3, x3, #64
+    cmp     x3, #64
+    b.hs    2b
+3:  cbz     x3, 5f
+4:  ldr     x9, [x1]
+    str     x9, [x7]
+    add     x1, x1, #8
+    add     x7, x7, #8
+    sub     x3, x3, #8
+    cbnz    x3, 4b
+5:
+    mov     x4, #STORE_FIXED
+    str     x4, [x2, #Store_blocks]
+    str     x6, [x2, #Store_validators]
+    str     x5, [x2, #(Store_validators + 8)]
+
+    ldr     x1, [x0, #Store_blocks]
+    add     x1, x0, x1
+    ldr     x4, [x0, #(Store_blocks + 8)]
+    mul     x3, x4, x8
+    cmp     x3, #64
+    b.lo    3f
+2:  ldp     q0, q1, [x1]
+    ldp     q2, q3, [x1, #32]
+    stp     q0, q1, [x7]
+    stp     q2, q3, [x7, #32]
+    add     x1, x1, #64
+    add     x7, x7, #64
+    sub     x3, x3, #64
+    cmp     x3, #64
+    b.hs    2b
+3:  cbz     x3, 5f
+4:  ldr     x9, [x1]
+    str     x9, [x7]
+    add     x1, x1, #8
+    add     x7, x7, #8
+    sub     x3, x3, #8
+    cbnz    x3, 4b
+5:
+    ldr     x1, [x0, #Store_validators]
+    add     x1, x0, x1
+    add     x7, x2, x6
+    ldr     x4, [x0, #(Store_validators + 8)]
+    sub     x5, x5, x4
+    lsl     x3, x4, #5
+    cmp     x3, #64
+    b.lo    3f
+2:  ldp     q0, q1, [x1]
+    ldp     q2, q3, [x1, #32]
+    stp     q0, q1, [x7]
+    stp     q2, q3, [x7, #32]
+    add     x1, x1, #64
+    add     x7, x7, #64
+    sub     x3, x3, #64
+    cmp     x3, #64
+    b.hs    2b
+3:  cbz     x3, 5f
+4:  ldr     x9, [x1]
+    str     x9, [x7]
+    add     x1, x1, #8
+    add     x7, x7, #8
+    sub     x3, x3, #8
+    cbnz    x3, 4b
+5:
+    cbz     x5, 8f
+    mov     x4, #-1
+1:  str     xzr, [x7]
+    str     x4, [x7, #8]
+    str     xzr, [x7, #16]
+    str     xzr, [x7, #24]
+    add     x7, x7, #StoreValidator__mem
+    sub     x5, x5, #1
+    cbnz    x5, 1b
+8:  RETURN_OK
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    ret
 END_FUNCTION lantern_store_copy
 
 /*

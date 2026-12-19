@@ -52,7 +52,11 @@ def model_bytes(os_name, isa, preset):
 @cache
 def caller_sites(directory, preset, prefix, os_name, isa):
     sites = {}
-    members = [("common", ("lantern_store_copy",)), ("app", APP_CALLERS)]
+    resize = archive_object(directory, preset, "", "common", os_name, isa)
+    ac.require(not any(target.removeprefix("_") == FN for _, target, _ in
+                       ac.normalize_slice(resize, "lantern_store_copy").relocations),
+               "unexpected Store size call from resize")
+    members = [("app", APP_CALLERS)]
     members.extend((fork, (f"lantern_{fork}_get_forkchoice_store",)) for fork in ac.FORKS)
     for member, names in members:
         # The shared parser indexes unprefixed common functions. The linked
@@ -64,17 +68,6 @@ def caller_sites(directory, preset, prefix, os_name, isa):
             obj_name = caller
             relocs = [(off, kind) for off, target, kind in ac.normalize_slice(obj, obj_name).relocations
                       if target.removeprefix("_") in (leaf, FN)]
-            if (os_name, isa) == ("macos", "arm64") and member == "common" and not relocs:
-                # The assembler resolves these same-section transfers before linking.
-                sym = obj.functions[obj_name]
-                destination = obj.functions.get(leaf, obj.functions.get(FN)).offset
-                for off in range(0, sym.size, 4):
-                    site = sym.offset + off
-                    word, = struct.unpack_from("<I", obj.text, site)
-                    if word >> 26 == 0x25 and call_target(
-                            lambda addr, length: ac.chunk(obj.text, addr, length),
-                            isa, site, "call")[2] == destination:
-                        relocs.append((off, "call"))
             ac.require(len(relocs) == 1, f"{directory}/{preset}/{prefix}{caller}: expected one sizing call")
             offset, kind = relocs[0]
             anchor = None

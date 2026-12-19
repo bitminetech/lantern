@@ -425,6 +425,7 @@ import LanternReference.SrZeros
 import LanternReference.StateCacheInit
 import LanternReference.StateCacheSize
 import LanternReference.StateCopySize
+import LanternReference.StoreCopy
 import LanternReference.StoreJustifiedCheckpointState
 import LanternReference.StorePayloadStatus
 import LanternReference.StoreSize
@@ -668,6 +669,12 @@ import LanternProofs.StateCopySize.Path
 import LanternProofs.StateCopySize.Safety
 import LanternProofs.StoreJustifiedCheckpointState
 import LanternProofs.StorePayloadStatus
+import LanternProofs.StoreResizeAfter
+import LanternProofs.StoreResizeArithmetic
+import LanternProofs.StoreResizeChunk
+import LanternProofs.StoreResizeMemory
+import LanternProofs.StoreResizeSchedule
+import LanternProofs.StoreResizeSpan
 import LanternProofs.StoreSize.Arithmetic
 import LanternProofs.StoreSlotDivision
 import LanternProofs.SwitchToCompoundingValidator

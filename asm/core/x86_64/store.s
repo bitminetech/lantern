@@ -23,65 +23,76 @@ LEAF lantern_store_size
     ret
 END_FUNCTION lantern_store_size
 
-/* rbx store, rbp room, r12 out, r13 node capacity, r14 validator capacity, r15 old validator count. Locals: L size. */
-FUNCTION lantern_store_copy
-    ENTER 16
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    mov     (%rbp), %r13
-    mov     8(%rbp), %r14
-    cmp     (Store_blocks + 8)(%rbx), %r13
+/* Check the new validator offset before subtracting it from the output
+ * size. Dividing the remainder by the validator stride avoids overflow.
+ * Preserve the caller's size word and skip unused block capacity. */
+.if StoreValidator__mem != 32 || (BlockNode__mem % 8) != 0 || (STORE_FIXED % 8) != 0
+.error "unexpected Store layout"
+.endif
+LEAF lantern_store_copy
+    mov     %rdx, %r8
+    mov     %rdi, %r9
+    mov     StoreRoom_nodes(%rsi), %rax
+    mov     StoreRoom_validators(%rsi), %r10
+    cmp     (Store_blocks + 8)(%r9), %rax
     jb      9f
-    mov     (Store_validators + 8)(%rbx), %r15
-    cmp     %r15, %r14
+    cmp     (Store_validators + 8)(%r9), %r10
     jb      9f
-    mov     %rbp, %rdi
-    lea     L(%rsp), %rsi
-    call    lantern_store_size
-    test    %rax, %rax
-    jnz     9f
-    mov     L(%rsp), %rax
-    cmp     %rax, (%r12)
-    jb      9f
-    lea     8(%r12), %rdi                   # the fixed fields after size
-    lea     8(%rbx), %rsi
-    mov     $(STORE_FIXED - 8), %edx
-    call    lantern_copy
-    movq    $STORE_FIXED, Store_blocks(%r12)        # the parts at their new capacities
-    imul    $BlockNode__mem, %r13, %rax
+    mov     $BlockNode__mem, %ecx
+    mul     %rcx
+    jc      9f
     add     $STORE_FIXED, %rax
-    mov     %rax, Store_validators(%r12)
-    mov     %r14, (Store_validators + 8)(%r12)
-    lea     STORE_FIXED(%r12), %rdi
-    PART    %rsi, %rdx, %rbx, Store_blocks
-    imul    $BlockNode__mem, %rdx, %rdx
-    call    lantern_copy
-    mov     Store_validators(%r12), %rdi
-    add     %r12, %rdi
-    PART    %rsi, %rdx, %rbx, Store_validators
-    shl     $5, %rdx
-    call    lantern_copy
-    mov     Store_validators(%r12), %rax    # the new entries: no latest message, balance or flags
-    add     %r12, %rax
-    mov     %r15, %rcx
+    jc      9f
+    mov     %rax, %r11
+    mov     (%r8), %rcx
+    cmp     %rax, %rcx
+    jb      9f
+    sub     %rax, %rcx
+    shr     $5, %rcx
+    cmp     %r10, %rcx
+    jb      9f
+
+    mov     %r9, %rsi
+    add     $8, %rsi
+    mov     %r8, %rdi
+    add     $8, %rdi
+    mov     $(STORE_FIXED - 8), %ecx
+    rep movsb
+    mov     $STORE_FIXED, %eax
+    mov     %rax, Store_blocks(%r8)
+    mov     %r11, Store_validators(%r8)
+    mov     %r10, (Store_validators + 8)(%r8)
+
+    mov     Store_blocks(%r9), %rsi
+    add     %r9, %rsi
+    mov     (Store_blocks + 8)(%r9), %rax
+    mov     $BlockNode__mem, %ecx
+    mul     %rcx
+    mov     %rax, %rcx
+    rep movsb
+    mov     %r8, %rdi
+    add     %r11, %rdi
+    mov     Store_validators(%r9), %rsi
+    add     %r9, %rsi
+    mov     (Store_validators + 8)(%r9), %rcx
+    sub     %rcx, %r10
     shl     $5, %rcx
-    add     %rcx, %rax
-    mov     %r14, %rcx
-    sub     %r15, %rcx
-1:  test    %rcx, %rcx
-    jz      2f
-    movq    $0, (%rax)
-    movq    $-1, 8(%rax)
-    movq    $0, 16(%rax)
-    movq    $0, 24(%rax)
-    add     $StoreValidator__mem, %rax
-    dec     %rcx
-    jmp     1b
-2:  xor     %eax, %eax
-    LEAVE 16
+    rep movsb
+
+    test    %r10, %r10
+    jz      8f
+    mov     $0, %eax
+    mov     $-1, %rcx
+1:  mov     %rax, (%rdi)
+    mov     %rcx, 8(%rdi)
+    mov     %rax, 16(%rdi)
+    mov     %rax, 24(%rdi)
+    add     $StoreValidator__mem, %rdi
+    sub     $1, %r10
+    jnz     1b
+8:  RETURN_OK
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 16
+    ret
 END_FUNCTION lantern_store_copy
 
 /*

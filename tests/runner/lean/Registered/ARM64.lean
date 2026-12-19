@@ -14,6 +14,8 @@ import Registered.ARM64.lantern_all_zero.Statement
 import Registered.ARM64.lantern_all_zero.Axioms
 import Registered.ARM64.lantern_store_size.Statement
 import Registered.ARM64.lantern_store_size.Axioms
+import Registered.ARM64.lantern_store_copy.Statement
+import Registered.ARM64.lantern_store_copy.Axioms
 import Registered.ARM64.lantern_db_size.Statement
 import Registered.ARM64.lantern_db_size.Axioms
 import Registered.ARM64.lantern_app_store_slot.Statement

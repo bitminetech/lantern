@@ -235,21 +235,26 @@ lantern_store_copy(store, room, out) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the store.
-- `LANTERN_BUFFER_TOO_SMALL`: `out` is below lantern_store_size of the capacities, or a capacity is below the entries the store holds.
+- `LANTERN_OK` indicates that the store fits and the copy is complete.
+- `LANTERN_BUFFER_TOO_SMALL` leaves the output unchanged when either requested capacity is below its live count, the requested size overflows a u64 or the output cannot hold that many bytes.
 
 ### Function does
 
-- New `StoreValidator` entries have no latest message, no balance and no flags.
+- Preserves the size word in the destination and copies the fixed header with updated offsets and validator count. Blocks begin at byte 2,224. Validators follow the full reserved block area.
+- Copies the live blocks and validators without changing their contents. Each new validator has four words, in order, equal to zero, the maximum u64, zero and zero. This denotes no latest message, balance or flags.
+
+### Caller must
+
+- Supply an aligned, valid source store for the selected preset. The live blocks precede the validator entries. Both offsets must be multiples of eight and both parts must fit.
+- Align the room and output pointers to eight bytes. Keep the output disjoint from both inputs and write its byte size in the first word.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Changes either input, writes to unused block slots, performs an OS call or retains pointers.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- The x86-64 return address uses eight bytes of stack. ARM64 and RISC-V use no stack.
 
 ### ABI
 
@@ -257,6 +262,10 @@ lantern_store_copy(store, room, out) -> status
 - Symbol: `lantern_store_copy`, with `_` before it on macOS.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `store`, `room`, `out`.
+
+### Verification
+
+The reference checks the requested layout with the same ETHLIB arithmetic as `lantern_store_size`. Each ISA proof relates all copied bytes and initialized entries to the source and requested capacities. The linked-code checks cover the call from `lantern_app_grow` in each application profile.
 
 ## Function `lantern_store_justified_checkpoint_state`
 
