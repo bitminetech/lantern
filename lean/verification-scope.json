@@ -11599,6 +11599,42 @@
           ]
         }
       },
+      "lantern_get_validators_sweep_withdrawals": {
+        "contract": "Lantern.Reference.GetValidatorsSweepWithdrawals",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_get_validators_sweep_withdrawals.equal",
+          "step_bound": "Lantern.X86_64.lantern_get_validators_sweep_withdrawals.stepBound",
+          "machine": "Lantern.X86_64.lantern_get_validators_sweep_withdrawals.machine",
+          "public_trace": "Lantern.X86_64.lantern_get_validators_sweep_withdrawals.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_get_validators_sweep_withdrawals.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_get_validators_sweep_withdrawals.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_get_validators_sweep_withdrawals.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_get_validators_sweep_withdrawals.equal",
+          "step_bound": "Lantern.ARM64.lantern_get_validators_sweep_withdrawals.stepBound",
+          "machine": "Lantern.ARM64.lantern_get_validators_sweep_withdrawals.machine",
+          "public_trace": "Lantern.ARM64.lantern_get_validators_sweep_withdrawals.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_get_validators_sweep_withdrawals.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_get_validators_sweep_withdrawals.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_get_validators_sweep_withdrawals.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_get_validators_sweep_withdrawals.equal",
+          "step_bound": "Lantern.RISCV64.lantern_get_validators_sweep_withdrawals.stepBound",
+          "machine": "Lantern.RISCV64.lantern_get_validators_sweep_withdrawals.machine",
+          "public_trace": "Lantern.RISCV64.lantern_get_validators_sweep_withdrawals.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_get_validators_sweep_withdrawals.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_get_validators_sweep_withdrawals.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_get_validators_sweep_withdrawals.Equal"
+          ]
+        }
+      },
       "lantern_compute_exit_epoch_and_update_churn": {
         "contract": "Lantern.Reference.ComputeExitEpochAndUpdateChurn",
         "x86_64": {

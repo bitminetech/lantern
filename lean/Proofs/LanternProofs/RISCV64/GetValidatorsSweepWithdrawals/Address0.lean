@@ -1,0 +1,262 @@
+import LanternProofs.ValidatorSweepMatching
+import LanternProofs.GetValidatorsSweepWithdrawals
+import LanternProofs.RISCV64.GetValidatorsSweepWithdrawals.Flags
+
+noncomputable section
+namespace Lantern.Proofs.RISCV64.GetValidatorsSweepWithdrawals
+
+open LeanRV64D LeanRV64D.Functions Sail.ConcurrencyInterfaceV1 Sail.ConcurrencyInterfaceV1.PreSail
+open Lantern.Models Lantern.Models.RISCV64
+open Lantern.Reference Lantern.Reference.GetValidatorsSweepWithdrawals
+open Lantern.Proofs.RISCV64.Contract Lantern.Proofs.RISCV64.Helpers
+open Lantern.Proofs.RISCV64.SailData Lantern.Proofs.RISCV64.SailData.Mem
+
+set_option maxHeartbeats 8000000
+set_option maxRecDepth 100000
+set_option linter.unusedSimpArgs false
+
+open lantern_store_size (cStatus returnInst addi bytePermissions alu shift loadRoom br)
+open ProduceInSlashing (readAt lwu jump)
+open Lantern.Proofs.RISCV64.StateCopySize (publish return32)
+open Lantern.Proofs.RISCV64.SeenIndex (store32Mem)
+open Lantern.Proofs.GetValidatorsSweepWithdrawals
+
+variable {e : Env} {s t r : CPU} {u v w : SailMachine} {i j p n k : Nat}
+  {m b : Lantern.Reference.Memory} {a : Args} {pr : Mode}
+
+
+variable {idx : Nat}
+
+
+open Lantern.Reference.GetBuilderWithdrawals (listBytes maxCount)
+open Lantern.Proofs.AddBuilderToRegistry (addrVal addrZero)
+open Lantern.Reference.GetIndexForNewBuilder (u64At_lt)
+open EthLib.Consensus (Withdrawal)
+variable {ws : Array Withdrawal} {next : UInt64} {sum : UInt64} {j : Nat}
+
+def address0Log (e : Env) (a : Args) (idx : Nat) (pos : Nat) : List Event := [
+    rwEvent e 412 false (source a idx+60) 1,
+    rwEvent e 416 true (dest a pos+56) 1,
+    rwEvent e 420 false (source a idx+61) 1,
+    rwEvent e 424 true (dest a pos+57) 1,
+    rwEvent e 428 false (source a idx+62) 1,
+    rwEvent e 432 true (dest a pos+58) 1,
+    rwEvent e 436 false (source a idx+63) 1,
+    rwEvent e 440 true (dest a pos+59) 1,
+    rwEvent e 444 false (source a idx+64) 1,
+    rwEvent e 448 true (dest a pos+60) 1,
+    rwEvent e 452 false (source a idx+65) 1,
+    rwEvent e 456 true (dest a pos+61) 1,
+    rwEvent e 460 false (source a idx+66) 1,
+    rwEvent e 464 true (dest a pos+62) 1,
+    rwEvent e 468 false (source a idx+67) 1,
+    rwEvent e 472 true (dest a pos+63) 1]
+
+
+theorem runAddress0 (ha : admitted e m a) (he : Entry m a)
+    {pos : Nat} (space : pos < limit a)
+    (hi : idx < a.validators) (read : Lantern.Proofs.GetValidatorsSweepWithdrawals.Frame m a s.mem)
+    (h : Ready e a.mode 412 u s)
+    (keep : Held e s)
+    (g10 : s.reg 10 = addr (a.state))
+    (g12 : s.reg 12 = addr (a.prior))
+    (g14 : s.reg 14 = addr (a.out))
+    (g28 : s.reg 28 = addr (a.used))
+    (g31 : s.reg 31 = addr (limit a))
+    (g6 : s.reg 6 = addr (field a))
+    (g7 : s.reg 7 = addr (a.validators))
+    (g29 : s.reg 29 = addr (maximum a))
+    (g30 : s.reg 30 = addr (epoch a))
+    (g15 : s.reg 15 = addr (idx))
+    (g13 : s.reg 13 = addr (source a idx))
+    (g16 : s.reg 16 = addr (dest a pos)) :
+    ∃ v t, Ready e a.mode 476 v t ∧
+      Segment e u s v t (address0Log e a idx pos) ∧
+      Lantern.Reference.ForkDataRoot.Wrote s.mem t.mem (dest a pos+56) 8 (readLE m (source a idx+60) 8) ∧
+      Held e t ∧
+      t.reg 10 = addr (a.state) ∧
+      t.reg 12 = addr (a.prior) ∧
+      t.reg 14 = addr (a.out) ∧
+      t.reg 28 = addr (a.used) ∧
+      t.reg 31 = addr (limit a) ∧
+      t.reg 6 = addr (field a) ∧
+      t.reg 7 = addr (a.validators) ∧
+      t.reg 29 = addr (maximum a) ∧
+      t.reg 30 = addr (epoch a) ∧
+      t.reg 15 = addr (idx) ∧
+      t.reg 13 = addr (source a idx) ∧
+      t.reg 16 = addr (dest a pos) := by
+  let s412 := s
+  have h412 : Ready e a.mode 412 u s412 := h
+  have k412 : Held e s412 := keep
+  have b412 : s412.mem = s.mem := rfl
+  obtain ⟨u416,s416,h416,p412,z412⟩ := load1 h412 (by decide) (by decide)
+    5 (by decide) 13 60 (by generalize a.mode = pr; cases pr <;> decide) (decode412 a.mode _ h412.board) (source a idx+60) (itemSpan he hi (off:=60) (n:=1) (by decide)).fit
+    (fun q hq => by rw [← ha.1.read]; exact ha.2.readPerm q ((itemSpan he hi (off:=60) (n:=1) (by decide)).rd q hq))
+    (by rw [g13];exact (BitVec.ofNat_add (source a idx) 60).symm)
+  have x412 : s416.reg 5 = addr (readLE m (source a idx+60) 1) :=
+    z412.value.trans (congrArg addr (show readLE s412.mem (source a idx+60) 1 = readLE m (source a idx+60) 1 from by rw [b412];exact read.read he (itemSpan he hi (off:=60) (n:=1) (by decide))))
+  have m412 := z412.mem
+  have k416 := k412.put z412 (by unfold Guard;decide)
+  have b416 : s416.mem = s.mem := by rw [m412]
+  obtain ⟨u420,s420,h420,p416,r416,wr416⟩ := publishByte ha h416 (by decide) (by decide)
+    5 16 56 (by generalize a.mode = pr; cases pr <;> decide) (decode416 a.mode _ h416.board)
+    (destSpan he space (off:=56) (n:=1) (by decide) (by decide)).fit  (by rw [z412.other 16 (by decide),g16];exact (BitVec.ofNat_add (dest a pos) 56).symm)
+    (destSpan he space (off:=56) (n:=1) (by decide) (by decide)).wr (x:=readLE m (source a idx+60) 1) x412 (oneLt _ _)
+  have k420 : Held e s420 := fun d hd ne => (r416 _).trans (k416 d hd ne)
+  rw [b416] at wr416
+  have b420 := wr416
+  have rd420 := read.step (destSpan he space (off:=56) (n:=1) (by decide) (by decide)) wr416
+  obtain ⟨u424,s424,h424,p420,z420⟩ := load1 h420 (by decide) (by decide)
+    5 (by decide) 13 61 (by generalize a.mode = pr; cases pr <;> decide) (decode420 a.mode _ h420.board) (source a idx+61) (itemSpan he hi (off:=61) (n:=1) (by decide)).fit
+    (fun q hq => by rw [← ha.1.read]; exact ha.2.readPerm q ((itemSpan he hi (off:=61) (n:=1) (by decide)).rd q hq))
+    (by rw [r416 13,z412.other 13 (by decide),g13];exact (BitVec.ofNat_add (source a idx) 61).symm)
+  have x420 : s424.reg 5 = addr (readLE m (source a idx+61) 1) :=
+    z420.value.trans (congrArg addr (show readLE s420.mem (source a idx+61) 1 = readLE m (source a idx+61) 1 from rd420.read he (itemSpan he hi (off:=61) (n:=1) (by decide))))
+  have m420 := z420.mem
+  have k424 := k420.put z420 (by unfold Guard;decide)
+  have b424 := b420
+  rw [← show s424.mem = s420.mem by rw [m420]] at b424
+  have rd424 := rd420
+  rw [← show s424.mem = s420.mem by rw [m420]] at rd424
+  obtain ⟨u428,s428,h428,p424,r424,wr424⟩ := publishByte ha h424 (by decide) (by decide)
+    5 16 57 (by generalize a.mode = pr; cases pr <;> decide) (decode424 a.mode _ h424.board)
+    (destSpan he space (off:=57) (n:=1) (by decide) (by decide)).fit  (by rw [z420.other 16 (by decide),r416 16,z412.other 16 (by decide),g16];exact (BitVec.ofNat_add (dest a pos) 57).symm)
+    (destSpan he space (off:=57) (n:=1) (by decide) (by decide)).wr (x:=readLE m (source a idx+61) 1) x420 (oneLt _ _)
+  have k428 : Held e s428 := fun d hd ne => (r424 _).trans (k424 d hd ne)
+  have b428 := snoc b424 (destSpan he space (off:=56) (n:=2) (by decide) (by decide)).fit wr424
+  have rd428 := rd424.step (destSpan he space (off:=57) (n:=1) (by decide) (by decide)) wr424
+  obtain ⟨u432,s432,h432,p428,z428⟩ := load1 h428 (by decide) (by decide)
+    5 (by decide) 13 62 (by generalize a.mode = pr; cases pr <;> decide) (decode428 a.mode _ h428.board) (source a idx+62) (itemSpan he hi (off:=62) (n:=1) (by decide)).fit
+    (fun q hq => by rw [← ha.1.read]; exact ha.2.readPerm q ((itemSpan he hi (off:=62) (n:=1) (by decide)).rd q hq))
+    (by rw [r424 13,z420.other 13 (by decide),r416 13,z412.other 13 (by decide),g13];exact (BitVec.ofNat_add (source a idx) 62).symm)
+  have x428 : s432.reg 5 = addr (readLE m (source a idx+62) 1) :=
+    z428.value.trans (congrArg addr (show readLE s428.mem (source a idx+62) 1 = readLE m (source a idx+62) 1 from rd428.read he (itemSpan he hi (off:=62) (n:=1) (by decide))))
+  have m428 := z428.mem
+  have k432 := k428.put z428 (by unfold Guard;decide)
+  have b432 := b428
+  rw [← show s432.mem = s428.mem by rw [m428]] at b432
+  have rd432 := rd428
+  rw [← show s432.mem = s428.mem by rw [m428]] at rd432
+  obtain ⟨u436,s436,h436,p432,r432,wr432⟩ := publishByte ha h432 (by decide) (by decide)
+    5 16 58 (by generalize a.mode = pr; cases pr <;> decide) (decode432 a.mode _ h432.board)
+    (destSpan he space (off:=58) (n:=1) (by decide) (by decide)).fit  (by rw [z428.other 16 (by decide),r424 16,z420.other 16 (by decide),r416 16,z412.other 16 (by decide),g16];exact (BitVec.ofNat_add (dest a pos) 58).symm)
+    (destSpan he space (off:=58) (n:=1) (by decide) (by decide)).wr (x:=readLE m (source a idx+62) 1) x428 (oneLt _ _)
+  have k436 : Held e s436 := fun d hd ne => (r432 _).trans (k432 d hd ne)
+  have b436 := snoc b432 (destSpan he space (off:=56) (n:=3) (by decide) (by decide)).fit wr432
+  have rd436 := rd432.step (destSpan he space (off:=58) (n:=1) (by decide) (by decide)) wr432
+  obtain ⟨u440,s440,h440,p436,z436⟩ := load1 h436 (by decide) (by decide)
+    5 (by decide) 13 63 (by generalize a.mode = pr; cases pr <;> decide) (decode436 a.mode _ h436.board) (source a idx+63) (itemSpan he hi (off:=63) (n:=1) (by decide)).fit
+    (fun q hq => by rw [← ha.1.read]; exact ha.2.readPerm q ((itemSpan he hi (off:=63) (n:=1) (by decide)).rd q hq))
+    (by rw [r432 13,z428.other 13 (by decide),r424 13,z420.other 13 (by decide),r416 13,z412.other 13 (by decide),g13];exact (BitVec.ofNat_add (source a idx) 63).symm)
+  have x436 : s440.reg 5 = addr (readLE m (source a idx+63) 1) :=
+    z436.value.trans (congrArg addr (show readLE s436.mem (source a idx+63) 1 = readLE m (source a idx+63) 1 from rd436.read he (itemSpan he hi (off:=63) (n:=1) (by decide))))
+  have m436 := z436.mem
+  have k440 := k436.put z436 (by unfold Guard;decide)
+  have b440 := b436
+  rw [← show s440.mem = s436.mem by rw [m436]] at b440
+  have rd440 := rd436
+  rw [← show s440.mem = s436.mem by rw [m436]] at rd440
+  obtain ⟨u444,s444,h444,p440,r440,wr440⟩ := publishByte ha h440 (by decide) (by decide)
+    5 16 59 (by generalize a.mode = pr; cases pr <;> decide) (decode440 a.mode _ h440.board)
+    (destSpan he space (off:=59) (n:=1) (by decide) (by decide)).fit  (by rw [z436.other 16 (by decide),r432 16,z428.other 16 (by decide),r424 16,z420.other 16 (by decide),r416 16,z412.other 16 (by decide),g16];exact (BitVec.ofNat_add (dest a pos) 59).symm)
+    (destSpan he space (off:=59) (n:=1) (by decide) (by decide)).wr (x:=readLE m (source a idx+63) 1) x436 (oneLt _ _)
+  have k444 : Held e s444 := fun d hd ne => (r440 _).trans (k440 d hd ne)
+  have b444 := snoc b440 (destSpan he space (off:=56) (n:=4) (by decide) (by decide)).fit wr440
+  have rd444 := rd440.step (destSpan he space (off:=59) (n:=1) (by decide) (by decide)) wr440
+  obtain ⟨u448,s448,h448,p444,z444⟩ := load1 h444 (by decide) (by decide)
+    5 (by decide) 13 64 (by generalize a.mode = pr; cases pr <;> decide) (decode444 a.mode _ h444.board) (source a idx+64) (itemSpan he hi (off:=64) (n:=1) (by decide)).fit
+    (fun q hq => by rw [← ha.1.read]; exact ha.2.readPerm q ((itemSpan he hi (off:=64) (n:=1) (by decide)).rd q hq))
+    (by rw [r440 13,z436.other 13 (by decide),r432 13,z428.other 13 (by decide),r424 13,z420.other 13 (by decide),r416 13,z412.other 13 (by decide),g13];exact (BitVec.ofNat_add (source a idx) 64).symm)
+  have x444 : s448.reg 5 = addr (readLE m (source a idx+64) 1) :=
+    z444.value.trans (congrArg addr (show readLE s444.mem (source a idx+64) 1 = readLE m (source a idx+64) 1 from rd444.read he (itemSpan he hi (off:=64) (n:=1) (by decide))))
+  have m444 := z444.mem
+  have k448 := k444.put z444 (by unfold Guard;decide)
+  have b448 := b444
+  rw [← show s448.mem = s444.mem by rw [m444]] at b448
+  have rd448 := rd444
+  rw [← show s448.mem = s444.mem by rw [m444]] at rd448
+  obtain ⟨u452,s452,h452,p448,r448,wr448⟩ := publishByte ha h448 (by decide) (by decide)
+    5 16 60 (by generalize a.mode = pr; cases pr <;> decide) (decode448 a.mode _ h448.board)
+    (destSpan he space (off:=60) (n:=1) (by decide) (by decide)).fit  (by rw [z444.other 16 (by decide),r440 16,z436.other 16 (by decide),r432 16,z428.other 16 (by decide),r424 16,z420.other 16 (by decide),r416 16,z412.other 16 (by decide),g16];exact (BitVec.ofNat_add (dest a pos) 60).symm)
+    (destSpan he space (off:=60) (n:=1) (by decide) (by decide)).wr (x:=readLE m (source a idx+64) 1) x444 (oneLt _ _)
+  have k452 : Held e s452 := fun d hd ne => (r448 _).trans (k448 d hd ne)
+  have b452 := snoc b448 (destSpan he space (off:=56) (n:=5) (by decide) (by decide)).fit wr448
+  have rd452 := rd448.step (destSpan he space (off:=60) (n:=1) (by decide) (by decide)) wr448
+  obtain ⟨u456,s456,h456,p452,z452⟩ := load1 h452 (by decide) (by decide)
+    5 (by decide) 13 65 (by generalize a.mode = pr; cases pr <;> decide) (decode452 a.mode _ h452.board) (source a idx+65) (itemSpan he hi (off:=65) (n:=1) (by decide)).fit
+    (fun q hq => by rw [← ha.1.read]; exact ha.2.readPerm q ((itemSpan he hi (off:=65) (n:=1) (by decide)).rd q hq))
+    (by rw [r448 13,z444.other 13 (by decide),r440 13,z436.other 13 (by decide),r432 13,z428.other 13 (by decide),r424 13,z420.other 13 (by decide),r416 13,z412.other 13 (by decide),g13];exact (BitVec.ofNat_add (source a idx) 65).symm)
+  have x452 : s456.reg 5 = addr (readLE m (source a idx+65) 1) :=
+    z452.value.trans (congrArg addr (show readLE s452.mem (source a idx+65) 1 = readLE m (source a idx+65) 1 from rd452.read he (itemSpan he hi (off:=65) (n:=1) (by decide))))
+  have m452 := z452.mem
+  have k456 := k452.put z452 (by unfold Guard;decide)
+  have b456 := b452
+  rw [← show s456.mem = s452.mem by rw [m452]] at b456
+  have rd456 := rd452
+  rw [← show s456.mem = s452.mem by rw [m452]] at rd456
+  obtain ⟨u460,s460,h460,p456,r456,wr456⟩ := publishByte ha h456 (by decide) (by decide)
+    5 16 61 (by generalize a.mode = pr; cases pr <;> decide) (decode456 a.mode _ h456.board)
+    (destSpan he space (off:=61) (n:=1) (by decide) (by decide)).fit  (by rw [z452.other 16 (by decide),r448 16,z444.other 16 (by decide),r440 16,z436.other 16 (by decide),r432 16,z428.other 16 (by decide),r424 16,z420.other 16 (by decide),r416 16,z412.other 16 (by decide),g16];exact (BitVec.ofNat_add (dest a pos) 61).symm)
+    (destSpan he space (off:=61) (n:=1) (by decide) (by decide)).wr (x:=readLE m (source a idx+65) 1) x452 (oneLt _ _)
+  have k460 : Held e s460 := fun d hd ne => (r456 _).trans (k456 d hd ne)
+  have b460 := snoc b456 (destSpan he space (off:=56) (n:=6) (by decide) (by decide)).fit wr456
+  have rd460 := rd456.step (destSpan he space (off:=61) (n:=1) (by decide) (by decide)) wr456
+  obtain ⟨u464,s464,h464,p460,z460⟩ := load1 h460 (by decide) (by decide)
+    5 (by decide) 13 66 (by generalize a.mode = pr; cases pr <;> decide) (decode460 a.mode _ h460.board) (source a idx+66) (itemSpan he hi (off:=66) (n:=1) (by decide)).fit
+    (fun q hq => by rw [← ha.1.read]; exact ha.2.readPerm q ((itemSpan he hi (off:=66) (n:=1) (by decide)).rd q hq))
+    (by rw [r456 13,z452.other 13 (by decide),r448 13,z444.other 13 (by decide),r440 13,z436.other 13 (by decide),r432 13,z428.other 13 (by decide),r424 13,z420.other 13 (by decide),r416 13,z412.other 13 (by decide),g13];exact (BitVec.ofNat_add (source a idx) 66).symm)
+  have x460 : s464.reg 5 = addr (readLE m (source a idx+66) 1) :=
+    z460.value.trans (congrArg addr (show readLE s460.mem (source a idx+66) 1 = readLE m (source a idx+66) 1 from rd460.read he (itemSpan he hi (off:=66) (n:=1) (by decide))))
+  have m460 := z460.mem
+  have k464 := k460.put z460 (by unfold Guard;decide)
+  have b464 := b460
+  rw [← show s464.mem = s460.mem by rw [m460]] at b464
+  have rd464 := rd460
+  rw [← show s464.mem = s460.mem by rw [m460]] at rd464
+  obtain ⟨u468,s468,h468,p464,r464,wr464⟩ := publishByte ha h464 (by decide) (by decide)
+    5 16 62 (by generalize a.mode = pr; cases pr <;> decide) (decode464 a.mode _ h464.board)
+    (destSpan he space (off:=62) (n:=1) (by decide) (by decide)).fit  (by rw [z460.other 16 (by decide),r456 16,z452.other 16 (by decide),r448 16,z444.other 16 (by decide),r440 16,z436.other 16 (by decide),r432 16,z428.other 16 (by decide),r424 16,z420.other 16 (by decide),r416 16,z412.other 16 (by decide),g16];exact (BitVec.ofNat_add (dest a pos) 62).symm)
+    (destSpan he space (off:=62) (n:=1) (by decide) (by decide)).wr (x:=readLE m (source a idx+66) 1) x460 (oneLt _ _)
+  have k468 : Held e s468 := fun d hd ne => (r464 _).trans (k464 d hd ne)
+  have b468 := snoc b464 (destSpan he space (off:=56) (n:=7) (by decide) (by decide)).fit wr464
+  have rd468 := rd464.step (destSpan he space (off:=62) (n:=1) (by decide) (by decide)) wr464
+  obtain ⟨u472,s472,h472,p468,z468⟩ := load1 h468 (by decide) (by decide)
+    5 (by decide) 13 67 (by generalize a.mode = pr; cases pr <;> decide) (decode468 a.mode _ h468.board) (source a idx+67) (itemSpan he hi (off:=67) (n:=1) (by decide)).fit
+    (fun q hq => by rw [← ha.1.read]; exact ha.2.readPerm q ((itemSpan he hi (off:=67) (n:=1) (by decide)).rd q hq))
+    (by rw [r464 13,z460.other 13 (by decide),r456 13,z452.other 13 (by decide),r448 13,z444.other 13 (by decide),r440 13,z436.other 13 (by decide),r432 13,z428.other 13 (by decide),r424 13,z420.other 13 (by decide),r416 13,z412.other 13 (by decide),g13];exact (BitVec.ofNat_add (source a idx) 67).symm)
+  have x468 : s472.reg 5 = addr (readLE m (source a idx+67) 1) :=
+    z468.value.trans (congrArg addr (show readLE s468.mem (source a idx+67) 1 = readLE m (source a idx+67) 1 from rd468.read he (itemSpan he hi (off:=67) (n:=1) (by decide))))
+  have m468 := z468.mem
+  have k472 := k468.put z468 (by unfold Guard;decide)
+  have b472 := b468
+  rw [← show s472.mem = s468.mem by rw [m468]] at b472
+  have rd472 := rd468
+  rw [← show s472.mem = s468.mem by rw [m468]] at rd472
+  obtain ⟨u476,s476,h476,p472,r472,wr472⟩ := publishByte ha h472 (by decide) (by decide)
+    5 16 63 (by generalize a.mode = pr; cases pr <;> decide) (decode472 a.mode _ h472.board)
+    (destSpan he space (off:=63) (n:=1) (by decide) (by decide)).fit  (by rw [z468.other 16 (by decide),r464 16,z460.other 16 (by decide),r456 16,z452.other 16 (by decide),r448 16,z444.other 16 (by decide),r440 16,z436.other 16 (by decide),r432 16,z428.other 16 (by decide),r424 16,z420.other 16 (by decide),r416 16,z412.other 16 (by decide),g16];exact (BitVec.ofNat_add (dest a pos) 63).symm)
+    (destSpan he space (off:=63) (n:=1) (by decide) (by decide)).wr (x:=readLE m (source a idx+67) 1) x468 (oneLt _ _)
+  have k476 : Held e s476 := fun d hd ne => (r472 _).trans (k472 d hd ne)
+  have b476 := snoc b472 (destSpan he space (off:=56) (n:=8) (by decide) (by decide)).fit wr472
+  have rd476 := rd472.step (destSpan he space (off:=63) (n:=1) (by decide) (by decide)) wr472
+  exact ⟨_,
+    _,
+    h476,
+    (((((((((((((((p412.join p416).join p420).join p424).join p428).join p432).join p436).join p440).join p444).join p448).join p452).join p456).join p460).join p464).join p468).join p472),
+    b476,
+    k476,
+    (by rw [r472 10, z468.other 10 (by decide), r464 10, z460.other 10 (by decide), r456 10, z452.other 10 (by decide), r448 10, z444.other 10 (by decide), r440 10, z436.other 10 (by decide), r432 10, z428.other 10 (by decide), r424 10, z420.other 10 (by decide), r416 10, z412.other 10 (by decide), g10]),
+    (by rw [r472 12, z468.other 12 (by decide), r464 12, z460.other 12 (by decide), r456 12, z452.other 12 (by decide), r448 12, z444.other 12 (by decide), r440 12, z436.other 12 (by decide), r432 12, z428.other 12 (by decide), r424 12, z420.other 12 (by decide), r416 12, z412.other 12 (by decide), g12]),
+    (by rw [r472 14, z468.other 14 (by decide), r464 14, z460.other 14 (by decide), r456 14, z452.other 14 (by decide), r448 14, z444.other 14 (by decide), r440 14, z436.other 14 (by decide), r432 14, z428.other 14 (by decide), r424 14, z420.other 14 (by decide), r416 14, z412.other 14 (by decide), g14]),
+    (by rw [r472 28, z468.other 28 (by decide), r464 28, z460.other 28 (by decide), r456 28, z452.other 28 (by decide), r448 28, z444.other 28 (by decide), r440 28, z436.other 28 (by decide), r432 28, z428.other 28 (by decide), r424 28, z420.other 28 (by decide), r416 28, z412.other 28 (by decide), g28]),
+    (by rw [r472 31, z468.other 31 (by decide), r464 31, z460.other 31 (by decide), r456 31, z452.other 31 (by decide), r448 31, z444.other 31 (by decide), r440 31, z436.other 31 (by decide), r432 31, z428.other 31 (by decide), r424 31, z420.other 31 (by decide), r416 31, z412.other 31 (by decide), g31]),
+    (by rw [r472 6, z468.other 6 (by decide), r464 6, z460.other 6 (by decide), r456 6, z452.other 6 (by decide), r448 6, z444.other 6 (by decide), r440 6, z436.other 6 (by decide), r432 6, z428.other 6 (by decide), r424 6, z420.other 6 (by decide), r416 6, z412.other 6 (by decide), g6]),
+    (by rw [r472 7, z468.other 7 (by decide), r464 7, z460.other 7 (by decide), r456 7, z452.other 7 (by decide), r448 7, z444.other 7 (by decide), r440 7, z436.other 7 (by decide), r432 7, z428.other 7 (by decide), r424 7, z420.other 7 (by decide), r416 7, z412.other 7 (by decide), g7]),
+    (by rw [r472 29, z468.other 29 (by decide), r464 29, z460.other 29 (by decide), r456 29, z452.other 29 (by decide), r448 29, z444.other 29 (by decide), r440 29, z436.other 29 (by decide), r432 29, z428.other 29 (by decide), r424 29, z420.other 29 (by decide), r416 29, z412.other 29 (by decide), g29]),
+    (by rw [r472 30, z468.other 30 (by decide), r464 30, z460.other 30 (by decide), r456 30, z452.other 30 (by decide), r448 30, z444.other 30 (by decide), r440 30, z436.other 30 (by decide), r432 30, z428.other 30 (by decide), r424 30, z420.other 30 (by decide), r416 30, z412.other 30 (by decide), g30]),
+    (by rw [r472 15, z468.other 15 (by decide), r464 15, z460.other 15 (by decide), r456 15, z452.other 15 (by decide), r448 15, z444.other 15 (by decide), r440 15, z436.other 15 (by decide), r432 15, z428.other 15 (by decide), r424 15, z420.other 15 (by decide), r416 15, z412.other 15 (by decide), g15]),
+    (by rw [r472 13, z468.other 13 (by decide), r464 13, z460.other 13 (by decide), r456 13, z452.other 13 (by decide), r448 13, z444.other 13 (by decide), r440 13, z436.other 13 (by decide), r432 13, z428.other 13 (by decide), r424 13, z420.other 13 (by decide), r416 13, z412.other 13 (by decide), g13]),
+    (by rw [r472 16, z468.other 16 (by decide), r464 16, z460.other 16 (by decide), r456 16, z452.other 16 (by decide), r448 16, z444.other 16 (by decide), r440 16, z436.other 16 (by decide), r432 16, z428.other 16 (by decide), r424 16, z420.other 16 (by decide), r416 16, z412.other 16 (by decide), g16])⟩
+
+end Lantern.Proofs.RISCV64.GetValidatorsSweepWithdrawals

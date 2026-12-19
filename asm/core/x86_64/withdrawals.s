@@ -630,115 +630,159 @@ SPEC_FUNCTION get_pending_partial_withdrawals
 SPEC_END get_pending_partial_withdrawals
 .endif
 
-/*
- * rbx state, rbp withdrawal index, r12 prior, r13 out, r14 validator index, r15 sweep left,
- * S7 all, S8 validator count, S9 processed.
- * Locals: L epoch, L+8 validator index, L+16 balance, L+24 predicate, L+32 max effective balance.
- */
-SPEC_FUNCTION get_validators_sweep_withdrawals
-    ENTER 80
-    mov     %rdi, %rbx
-    mov     (%rsi), %rbp
-    mov     %rdx, %r12
-    mov     %r8, %r13
+/* (state, withdrawal_index, prior_withdrawals, scratch, out).
+ * Traverse the prior and new lists without materializing their concatenation.
+ * Subtract checked withdrawals before considering the credential prefix.
+ * A full withdrawal takes precedence over a partial withdrawal. */
+.if (Validator__mem != 128) || (Validator_withdrawal_credentials != 48) || (Validator_effective_balance != 80) || (Validator_withdrawable_epoch != 120)
+.error "recheck validator sweep fields"
+.endif
+.if (BeaconState_balances != BeaconState_validators + 16) || (BeaconState_slot != 48)
+.error "recheck validator sweep state layout"
+.endif
+.if FORK >= FORK_ELECTRA
+.set SWEEP_LAST_PREFIX, 2
+.if (MIN_ACTIVATION_BALANCE != 32000000000) || (MAX_EFFECTIVE_BALANCE_ELECTRA != 2048000000000)
+.error "recheck validator sweep balance limits"
+.endif
+.else
+.set SWEEP_LAST_PREFIX, 1
+.if MAX_EFFECTIVE_BALANCE != 32000000000
+.error "recheck validator sweep balance limit"
+.endif
+.endif
+SPEC_LEAF get_validators_sweep_withdrawals
     mov     (%rcx), %rax
     cmp     $SWEEP_SCRATCH, %rax
-    jb      9f
-    sub     $WLIST_BYTES, %rax
-    add     %rcx, %rax
-    mov     %rax, S7(%rsp)
-    mov     %rbx, %rdi
-    lea     L(%rsp), %rsi
-    call    lantern_get_current_epoch
-    mov     (BeaconState_validators + 8)(%rbx), %rax
-    mov     %rax, S8(%rsp)
-    MOVQ    %r15, MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP
-    cmp     %r15, %rax                      # validators_limit
-    cmovb   %rax, %r15
-    cmpq    $MAX_WITHDRAWALS_PER_PAYLOAD, LIST_COUNT(%r12)  # assert len(prior_withdrawals) < withdrawals_limit
-    jae     8f
-    movq    $WLIST_BYTES, (16 + LIST_SIZE)(%r13)
-    movq    $LIST_FIXED, (16 + LIST_OFFSET)(%r13)
-    movq    $0, (16 + LIST_COUNT)(%r13)
-    movq    $0, S9(%rsp)
-    mov     BeaconState_next_withdrawal_validator_index(%rbx), %r14
-2:  test    %r15, %r15
-    jz      5f
-    mov     %r12, %rdi
-    lea     16(%r13), %rsi
-    mov     S7(%rsp), %rdx
-    call    lantern_concat_withdrawals
-    mov     S7(%rsp), %rax
-    cmpq    $MAX_WITHDRAWALS_PER_PAYLOAD, LIST_COUNT(%rax)  # has_reached_limit
-    jae     5f
-    cmp     S8(%rsp), %r14
-    jae     6f
-    mov     %r14, (L + 8)(%rsp)
-    mov     %rbx, %rdi
-    lea     (L + 8)(%rsp), %rsi
-    mov     S7(%rsp), %rdx
-    lea     (L + 16)(%rsp), %rcx
-    call    lantern_get_balance_after_withdrawals
-    test    %rax, %rax
-    jnz     7f
-    VALIDATOR %rdi, %rbx, %r14
-    lea     (L + 16)(%rsp), %rsi
-    lea     L(%rsp), %rdx
-    lea     (L + 24)(%rsp), %rcx
-    call    lantern_is_fully_withdrawable_validator
-    cmpq    $0, (L + 24)(%rsp)
-    je      3f
-    mov     (L + 16)(%rsp), %r8             # amount = balance
-    jmp     4f
-3:  VALIDATOR %rdi, %rbx, %r14
-    lea     (L + 16)(%rsp), %rsi
-    lea     (L + 24)(%rsp), %rdx
-    call    lantern_is_partially_withdrawable_validator
-    cmpq    $0, (L + 24)(%rsp)
-    je      41f
-.if FORK >= FORK_ELECTRA
-    VALIDATOR %rdi, %rbx, %r14
-    lea     (L + 32)(%rsp), %rsi
-    call    lantern_get_max_effective_balance
-    mov     (L + 16)(%rsp), %r8             # amount = balance - get_max_effective_balance(validator)
-    sub     (L + 32)(%rsp), %r8
-.else
-    mov     (L + 16)(%rsp), %r8             # amount = balance - MAX_EFFECTIVE_BALANCE
-    MOVQ    %rax, MAX_EFFECTIVE_BALANCE
-    sub     %rax, %r8
-.endif
-4:  VALIDATOR %rcx, %rbx, %r14
-    lea     16(%r13), %rdi
-    mov     %rbp, %rsi
-    mov     %r14, %rdx
-    mov     %rsi, (L + 48)(%rsp)
-    mov     %rdx, (L + 56)(%rsp)
-    mov     %r8, (L + 64)(%rsp)
-    lea     (L + 48)(%rsp), %rsi
-    lea     (L + 56)(%rsp), %rdx
-    lea     (L + 64)(%rsp), %r8
-    call    lantern_append_withdrawal
-    test    %rax, %rax
-    jnz     7f
-    inc     %rbp
-41: inc     %r14                            # validator_index = (validator_index + 1) % len(state.validators)
-    cmp     S8(%rsp), %r14
-    jb      42f
-    xor     %r14d, %r14d
-42: incq    S9(%rsp)
-    dec     %r15
+    jb      91f
+    mov     LIST_COUNT(%rdx), %rax
+    cmp     $(MAX_WITHDRAWALS_PER_PAYLOAD - 1), %rax
+    ja      92f
+    mov     (%rsi), %rax
+    mov     %rax, (%r8)
+    movq    $0, 8(%r8)
+    movq    $WLIST_BYTES, 16(%r8)
+    movq    $LIST_FIXED, 24(%r8)
+    movq    $0, 32(%r8)
+    mov     BeaconState_next_withdrawal_validator_index(%rdi), %r9
+1:  mov     8(%r8), %rax
+    mov     $MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP, %r10d
+    cmp     %r10, %rax
+    jae     90f
+    cmp     (BeaconState_validators + 8)(%rdi), %rax
+    jae     90f
+    mov     LIST_COUNT(%rdx), %r10
+    mov     32(%r8), %rax
+    add     %r10, %rax
+    cmp     $MAX_WITHDRAWALS_PER_PAYLOAD, %rax
+    jae     90f
+    cmp     (BeaconState_validators + 8)(%rdi), %r9
+    jae     93f
+    mov     %r9, %r11
+    xor     %esi, %esi
+    mov     %rdx, %rcx
+2:  test    %r10, %r10
+    jz      3f
+    mov     32(%rcx), %rax
+    cmp     %r11, %rax
+    jne     21f
+    mov     64(%rcx), %rax
+    add     %rax, %rsi
+    jb      94f
+21: add     $48, %rcx
+    sub     $1, %r10
     jmp     2b
-5:  mov     %rbp, (%r13)
-    mov     S9(%rsp), %rax
-    mov     %rax, 8(%r13)
-    xor     %eax, %eax
-7:  LEAVE 80
-6:  mov     $LANTERN_INVALID_VALIDATOR_INDEX, %eax
-    LEAVE 80
-8:  mov     $LANTERN_INVALID_WITHDRAWALS_LIMIT, %eax
-    LEAVE 80
-9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 80
+3:  mov     32(%r8), %r10
+    mov     %r8, %rcx
+4:  test    %r10, %r10
+    jz      5f
+    mov     48(%rcx), %rax
+    cmp     %r11, %rax
+    jne     41f
+    mov     80(%rcx), %rax
+    add     %rax, %rsi
+    jb      94f
+41: add     $48, %rcx
+    sub     $1, %r10
+    jmp     4b
+5:  mov     BeaconState_balances(%rdi), %rcx
+    add     %rdi, %rcx
+    mov     %r9, %rax
+    shl     $3, %rax
+    add     %rax, %rcx
+    mov     (%rcx), %rax
+    cmp     %rsi, %rax
+    jb      94f
+    sub     %rsi, %rax
+    mov     %rax, %rsi
+    mov     BeaconState_validators(%rdi), %rcx
+    add     %rdi, %rcx
+    mov     %r9, %rax
+    shl     $7, %rax
+    add     %rax, %rcx
+    movzbl  Validator_withdrawal_credentials(%rcx), %eax
+    cmp     $1, %rax
+    je      51f
+    cmp     $SWEEP_LAST_PREFIX, %rax
+    jne     7f
+51: mov     BeaconState_slot(%rdi), %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax
+    cmp     Validator_withdrawable_epoch(%rcx), %rax
+    jb      52f
+    test    %rsi, %rsi
+    jz      7f
+    jmp     53f
+52: movabs  $32000000000, %r10
+    movzbl  Validator_withdrawal_credentials(%rcx), %eax
+    cmp     $1, %rax
+    je      54f
+    shl     $6, %r10
+54: cmp     Validator_effective_balance(%rcx), %r10
+    jne     7f
+    cmp     %rsi, %r10
+    jae     7f
+    sub     %r10, %rsi
+53: mov     32(%r8), %rax
+    shl     $4, %rax
+    mov     %r8, %r10
+    add     %rax, %r10
+    add     %rax, %rax
+    add     %rax, %r10
+    mov     (%r8), %rax
+    cmp     $-1, %rax
+    je      94f
+    mov     %rax, 40(%r10)
+    add     $1, %rax
+    mov     %rax, (%r8)
+    mov     %r11, 48(%r10)
+    mov     %rsi, 80(%r10)
+    mov     60(%rcx), %rax
+    mov     %rax, 56(%r10)
+    mov     68(%rcx), %rax
+    mov     %rax, 64(%r10)
+    mov     76(%rcx), %eax
+    mov     %rax, 72(%r10)
+    mov     32(%r8), %rax
+    add     $1, %rax
+    mov     %rax, 32(%r8)
+7:  add     $1, %r9
+    cmp     (BeaconState_validators + 8)(%rdi), %r9
+    jb      8f
+    xor     %r9d, %r9d
+8:  mov     8(%r8), %rax
+    add     $1, %rax
+    mov     %rax, 8(%r8)
+    jmp     1b
+90: xor     %eax, %eax
+    ret
+91: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    ret
+92: mov     $LANTERN_INVALID_WITHDRAWALS_LIMIT, %eax
+    ret
+93: mov     $LANTERN_INVALID_VALIDATOR_INDEX, %eax
+    ret
+94: mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
 SPEC_END get_validators_sweep_withdrawals
 
 .if FORK >= FORK_GLOAS

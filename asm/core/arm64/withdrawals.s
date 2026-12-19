@@ -648,120 +648,167 @@ SPEC_FUNCTION get_pending_partial_withdrawals
 SPEC_END get_pending_partial_withdrawals
 .endif
 
-/*
- * x19 state, x20 withdrawal index, x21 prior, x22 scratch, x23 out, x24 all,
- * x25 sweep left, x26 validator index, x27 validator count, x28 processed.
- * Locals: L epoch, L+8 validator index, L+16 balance, L+24 predicate, L+32 max effective balance.
- */
-SPEC_FUNCTION get_validators_sweep_withdrawals
-    ENTER 80
-    mov     x19, x0
-    ldr     x20, [x1]
-    mov     x21, x2
-    mov     x22, x3
-    mov     x23, x4
-    ldr     x9, [x22]
-    MOVQ    x10, SWEEP_SCRATCH
-    cmp     x9, x10
-    b.lo    9f
-    MOVQ    x10, WLIST_BYTES
-    sub     x9, x9, x10
-    add     x24, x22, x9
-    mov     x0, x19
-    add     x1, sp, #L
-    bl      lantern_get_current_epoch
-    LDQ     x27, x19, BeaconState_validators + 8
-    MOVQ    x9, MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP
-    cmp     x27, x9
-    csel    x25, x27, x9, lo                /* validators_limit */
-    ldr     x9, [x21, #LIST_COUNT]
-    cmp     x9, #MAX_WITHDRAWALS_PER_PAYLOAD    /* assert len(prior_withdrawals) < withdrawals_limit */
-    b.hs    8f
-    add     x9, x23, #16
-    MOVQ    x10, WLIST_BYTES
-    str     x10, [x9, #LIST_SIZE]
-    mov     x10, #LIST_FIXED
-    str     x10, [x9, #LIST_OFFSET]
-    str     xzr, [x9, #LIST_COUNT]
-    mov     x28, #0
-    LDQ     x26, x19, BeaconState_next_withdrawal_validator_index
-1:  cbz     x25, 5f
-    mov     x0, x21
-    add     x1, x23, #16
-    mov     x2, x24
-    bl      lantern_concat_withdrawals
-    ldr     x9, [x24, #LIST_COUNT]
-    cmp     x9, #MAX_WITHDRAWALS_PER_PAYLOAD    /* has_reached_limit */
-    b.hs    5f
-    cmp     x26, x27
-    b.hs    6f
-    str     x26, [sp, #(L + 8)]
-    mov     x0, x19
-    add     x1, sp, #(L + 8)
-    mov     x2, x24
-    add     x3, sp, #(L + 16)
-    bl      lantern_get_balance_after_withdrawals
-    cbnz    x0, 7f
-    PART    x0, x10, x19, BeaconState_validators
-    add     x0, x0, x26, lsl #7
-    add     x1, sp, #(L + 16)
-    add     x2, sp, #L
-    add     x3, sp, #(L + 24)
-    bl      lantern_is_fully_withdrawable_validator
-    ldr     x9, [sp, #(L + 24)]
-    cbz     x9, 2f
-    ldr     x4, [sp, #(L + 16)]             /* amount = balance */
-    b       3f
-2:  PART    x0, x10, x19, BeaconState_validators
-    add     x0, x0, x26, lsl #7
-    add     x1, sp, #(L + 16)
-    add     x2, sp, #(L + 24)
-    bl      lantern_is_partially_withdrawable_validator
-    ldr     x9, [sp, #(L + 24)]
-    cbz     x9, 4f
-.if FORK >= FORK_ELECTRA
-    PART    x0, x10, x19, BeaconState_validators
-    add     x0, x0, x26, lsl #7
-    add     x1, sp, #(L + 32)
-    bl      lantern_get_max_effective_balance
-    ldr     x4, [sp, #(L + 16)]             /* amount = balance - get_max_effective_balance(validator) */
-    ldr     x9, [sp, #(L + 32)]
-    sub     x4, x4, x9
-.else
-    ldr     x4, [sp, #(L + 16)]             /* amount = balance - MAX_EFFECTIVE_BALANCE */
-    MOVQ    x9, MAX_EFFECTIVE_BALANCE
-    sub     x4, x4, x9
+/* (state, withdrawal_index, prior_withdrawals, scratch, out).
+ * Traverse the prior and new lists without materializing their concatenation.
+ * Subtract checked withdrawals before considering the credential prefix.
+ * A full withdrawal takes precedence over a partial withdrawal. */
+.if (Validator__mem != 128) || (Validator_withdrawal_credentials != 48) || (Validator_effective_balance != 80) || (Validator_withdrawable_epoch != 120)
+.error "recheck validator sweep fields"
 .endif
-3:  PART    x3, x10, x19, BeaconState_validators
-    add     x3, x3, x26, lsl #7
-    add     x0, x23, #16
-    mov     x1, x20
-    mov     x2, x26
-    str     x1, [sp, #(L + 48)]
-    str     x2, [sp, #(L + 56)]
-    str     x4, [sp, #(L + 64)]
-    add     x1, sp, #(L + 48)
-    add     x2, sp, #(L + 56)
-    add     x4, sp, #(L + 64)
-    bl      lantern_append_withdrawal
-    cbnz    x0, 7f
-    add     x20, x20, #1
-4:  add     x26, x26, #1                    /* validator_index = (validator_index + 1) % len(state.validators) */
-    cmp     x26, x27
-    csel    x26, x26, xzr, lo
-    add     x28, x28, #1
-    sub     x25, x25, #1
+.if (BeaconState_balances != BeaconState_validators + 16) || (BeaconState_slot != 48)
+.error "recheck validator sweep state layout"
+.endif
+.if FORK >= FORK_ELECTRA
+.set SWEEP_LAST_PREFIX, 2
+.if (MIN_ACTIVATION_BALANCE != 32000000000) || (MAX_EFFECTIVE_BALANCE_ELECTRA != 2048000000000)
+.error "recheck validator sweep balance limits"
+.endif
+.else
+.set SWEEP_LAST_PREFIX, 1
+.if MAX_EFFECTIVE_BALANCE != 32000000000
+.error "recheck validator sweep balance limit"
+.endif
+.endif
+SPEC_LEAF get_validators_sweep_withdrawals
+    ldr     x8, [x3]
+    cmp     x8, #SWEEP_SCRATCH
+    b.lo    91f
+    ldr     x11, [x2, #LIST_COUNT]
+    cmp     x11, #(MAX_WITHDRAWALS_PER_PAYLOAD - 1)
+    b.hi    92f
+    ldr     x8, [x1]
+    str     x8, [x4]
+    str     xzr, [x4, #8]
+    mov     x8, #WLIST_BYTES
+    str     x8, [x4, #16]
+    mov     x8, #LIST_FIXED
+    str     x8, [x4, #24]
+    str     xzr, [x4, #32]
+    movz    x9, #(BeaconState_validators & 0xffff)
+    movk    x9, #((BeaconState_validators >> 16) & 0xffff), lsl #16
+    add     x9, x0, x9
+    movz    x5, #(BeaconState_next_withdrawal_validator_index & 0xffff)
+    movk    x5, #((BeaconState_next_withdrawal_validator_index >> 16) & 0xffff), lsl #16
+    add     x5, x0, x5
+    ldr     x5, [x5]
+    ldr     x10, [x9, #8]
+    mov     x12, #MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP
+    ldr     x13, [x0, #BeaconState_slot]
+    lsr     x13, x13, #LOG2_SLOTS_PER_EPOCH
+1:  ldr     x8, [x4, #8]
+    cmp     x8, x12
+    b.hs    90f
+    cmp     x8, x10
+    b.hs    90f
+    ldr     x8, [x4, #32]
+    add     x8, x8, x11
+    cmp     x8, #MAX_WITHDRAWALS_PER_PAYLOAD
+    b.hs    90f
+    cmp     x5, x10
+    b.hs    93f
+    mov     x7, x5
+    mov     x1, #0
+    mov     x3, x2
+    mov     x6, x11
+2:  cbz     x6, 3f
+    ldr     x8, [x3, #32]
+    cmp     x8, x7
+    b.ne    21f
+    ldr     x8, [x3, #64]
+    add     x1, x1, x8
+    cmp     x1, x8
+    b.lo    94f
+21: add     x3, x3, #48
+    sub     x6, x6, #1
+    b       2b
+3:  ldr     x6, [x4, #32]
+    mov     x3, x4
+4:  cbz     x6, 5f
+    ldr     x8, [x3, #48]
+    cmp     x8, x7
+    b.ne    41f
+    ldr     x8, [x3, #80]
+    add     x1, x1, x8
+    cmp     x1, x8
+    b.lo    94f
+41: add     x3, x3, #48
+    sub     x6, x6, #1
+    b       4b
+5:  ldr     x3, [x9, #16]
+    add     x3, x0, x3
+    lsl     x8, x5, #3
+    add     x3, x3, x8
+    ldr     x8, [x3]
+    cmp     x8, x1
+    b.lo    94f
+    sub     x1, x8, x1
+    ldr     x3, [x9]
+    add     x3, x0, x3
+    lsl     x8, x5, #7
+    add     x3, x3, x8
+    ldrb    w8, [x3, #Validator_withdrawal_credentials]
+    cmp     x8, #1
+    b.eq    51f
+    cmp     x8, #SWEEP_LAST_PREFIX
+    b.ne    7f
+51: ldr     x8, [x3, #Validator_withdrawable_epoch]
+    cmp     x13, x8
+    b.lo    52f
+    cbz     x1, 7f
+    b       53f
+52: movz    x6, #0x4000
+    movk    x6, #0x7359, lsl #16
+    movk    x6, #7, lsl #32
+    ldrb    w8, [x3, #Validator_withdrawal_credentials]
+    cmp     x8, #1
+    b.eq    54f
+    lsl     x6, x6, #6
+54: ldr     x8, [x3, #Validator_effective_balance]
+    cmp     x6, x8
+    b.ne    7f
+    cmp     x6, x1
+    b.hs    7f
+    sub     x1, x1, x6
+53: ldr     x8, [x4, #32]
+    lsl     x8, x8, #4
+    add     x6, x4, x8
+    add     x8, x8, x8
+    add     x6, x6, x8
+    ldr     x8, [x4]
+    mov     x14, #-1
+    cmp     x8, x14
+    b.eq    94f
+    str     x8, [x6, #40]
+    add     x8, x8, #1
+    str     x8, [x4]
+    str     x7, [x6, #48]
+    str     x1, [x6, #80]
+    str     xzr, [x6, #72]
+    .irp b, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+    ldrb    w8, [x3, #(60 + \b)]
+    strb    w8, [x6, #(56 + \b)]
+    .endr
+    ldr     x8, [x4, #32]
+    add     x8, x8, #1
+    str     x8, [x4, #32]
+7:  add     x5, x5, #1
+    cmp     x5, x10
+    b.lo    8f
+    mov     x5, #0
+8:  ldr     x8, [x4, #8]
+    add     x8, x8, #1
+    str     x8, [x4, #8]
     b       1b
-5:  str     x20, [x23]
-    str     x28, [x23, #8]
-    mov     x0, #LANTERN_OK
-7:  LEAVE 80
-6:  mov     x0, #LANTERN_INVALID_VALIDATOR_INDEX
-    LEAVE 80
-8:  mov     x0, #LANTERN_INVALID_WITHDRAWALS_LIMIT
-    LEAVE 80
-9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 80
+90: mov     x0, #0
+    ret
+91: mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    ret
+92: mov     x0, #LANTERN_INVALID_WITHDRAWALS_LIMIT
+    ret
+93: mov     x0, #LANTERN_INVALID_VALIDATOR_INDEX
+    ret
+94: mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
 SPEC_END get_validators_sweep_withdrawals
 
 .if FORK >= FORK_GLOAS

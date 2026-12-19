@@ -434,12 +434,12 @@ lantern_get_validators_sweep_withdrawals(state, withdrawal_index, prior_withdraw
 | `state` | input | `BeaconState` |
 | `withdrawal_index` | input | u64 |
 | `prior_withdrawals` | input | `Withdrawals` value |
-| `scratch` | scratch | `Scratch`: 8 + the bytes of a `Withdrawals` value, for the spec's all_withdrawals |
+| `scratch` | scratch | `Scratch`: 8 + the bytes of a `Withdrawals` value, capacity checked on entry |
 | `out` | output | `WithdrawalsSweep` |
 
 ### Returns
 
-- `LANTERN_INVALID_OVERFLOW` if the next withdrawal index would exceed the u64 range.
+- `LANTERN_INVALID_OVERFLOW` if the next withdrawal index or a withdrawal sum would overflow, or if earlier withdrawals exceed the balance.
 - `LANTERN_OK`: `out` holds the result.
 - `LANTERN_BUFFER_TOO_SMALL`: scratch is short.
 - `LANTERN_INVALID_VALIDATOR_INDEX`: next_withdrawal_validator_index names no validator.
@@ -449,10 +449,15 @@ lantern_get_validators_sweep_withdrawals(state, withdrawal_index, prior_withdraw
 
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
 - `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Supply eight-byte-aligned arguments and a disjoint output of 808 bytes on mainnet or 232 on minimal.
 
 ### Function does
 
-- A partial withdrawal is balance - MAX_EFFECTIVE_BALANCE in capella and deneb, and balance - lantern_get_max_effective_balance(validator) from electra on.
+- Check scratch capacity first (800 bytes on mainnet, 224 on minimal). Reject a full prior list before writing. Read prior and new withdrawals directly, leaving scratch unchanged.
+- Visit validators in circular order until reaching the sweep bound, validator count or payload withdrawal limit. Deduct earlier withdrawals with checked arithmetic before evaluating credentials.
+- Accept prefix 1 in every supported fork and prefix 2 from Electra. Withdraw the full remaining positive balance when the validator is due. Otherwise check the effective balance and withdraw only the excess above its maximum.
+- The maximum is 32 ETH through Deneb. From Electra it rises to 2,048 ETH for compounding credentials. A partial withdrawal requires the effective balance to equal this maximum.
+- Return the next withdrawal index, number of validators visited and emitted list. Zero the four padding bytes following each address. Discard partial output on index or arithmetic errors.
 
 ### Function never
 
@@ -461,7 +466,7 @@ lantern_get_validators_sweep_withdrawals(state, withdrawal_index, prior_withdraw
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), zero on ARM64 and RISC-V.
 
 ### ABI
 

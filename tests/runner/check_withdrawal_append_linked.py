@@ -26,7 +26,7 @@ FORKS = ("capella", "deneb", "electra", "fulu", "gloas")
 def callers(fork, name):
     if name == ADDRESS:
         return {}
-    result = {"get_validators_sweep_withdrawals": 48}
+    result = {}
     if fork in FORKS[2:]:
         result["get_pending_partial_withdrawals"] = 32
     return result
@@ -121,6 +121,10 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     leaf = values[sorted(anchors.values()).index(anchors[member])]
                 else:
                     leaf = anchors[member] + obj.functions[name].offset - obj.functions[anchor].offset
+                start = anchors[member]
+                text = read(start, obj.functions[anchor].size)
+                ac.require(not slot.decoded_calls(isa, text, start, leaf),
+                           f"{path}: unexpected {anchor} transfer to {name}")
                 # Inlined builder paths must have no remaining transfers to this helper.
                 if name == ADDRESS:
                     for operation in ("get_builder_withdrawals", "get_builders_sweep_withdrawals"):

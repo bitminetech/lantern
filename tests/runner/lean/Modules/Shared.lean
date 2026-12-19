@@ -181,6 +181,7 @@ import LanternReference.GetTotalBalance
 import LanternReference.GetValidatorActivationChurnLimit
 import LanternReference.GetValidatorChurnLimit
 import LanternReference.GetValidatorFromDeposit
+import LanternReference.GetValidatorsSweepWithdrawals
 import LanternReference.GloasConsolidation
 import LanternReference.HasCompoundingWithdrawalCredential
 import LanternReference.HasEth1WithdrawalCredential
@@ -506,6 +507,7 @@ import LanternProofs.GetMatchingSourceAttestations
 import LanternProofs.GetMatchingTargetAttestations
 import LanternProofs.GetPtc
 import LanternProofs.GetValidatorFromDeposit
+import LanternProofs.GetValidatorsSweepWithdrawals
 import LanternProofs.IsBidCompatibleWithHead
 import LanternProofs.IsValidSwitchToCompoundingRequest
 import LanternProofs.MatchingHeadArithmetic
@@ -606,6 +608,16 @@ import LanternProofs.UpgradeBid
 import LanternProofs.UpgradeHeader
 import LanternProofs.ValidateMergeBlock
 import LanternProofs.ValidatorRoomStores
+import LanternProofs.ValidatorSweepAmounts
+import LanternProofs.ValidatorSweepArithmetic
+import LanternProofs.ValidatorSweepBank
+import LanternProofs.ValidatorSweepBytes
+import LanternProofs.ValidatorSweepDecision
+import LanternProofs.ValidatorSweepFinish
+import LanternProofs.ValidatorSweepFold
+import LanternProofs.ValidatorSweepMatching
+import LanternProofs.ValidatorSweepSchedule
+import LanternProofs.ValidatorSweepTraversal
 import LanternProofs.ViableLeaf
 
 /-! Modules for Shared. -/
