@@ -355,49 +355,68 @@ SPEC_LEAF get_index_for_new_builder
     RETURN_OK
 SPEC_END get_index_for_new_builder
 
-/*
- * (state, pubkey, version, execution_address, amount, slot): version a Uint8, the others values
- * of their types. s1 state, s2 pubkey, s3 version, s4 execution address, s5 amount, s6 slot.
- * Locals: L the Builder (Builder__mem), L+BUILDER_INDEX_AT its index.
- */
-.set BUILDER_INDEX_AT, (Builder__mem + 15) / 16 * 16
-SPEC_FUNCTION add_builder_to_registry
-    ENTER BUILDER_INDEX_AT + 16
-    mv      s1, a0
-    mv      s2, a1
-    mv      s3, a2
-    mv      s4, a3
-    mv      s5, a4
-    mv      s6, a5
-    addi    a0, sp, L
-    li      a1, Builder__mem
-    ZERO_ALIGNED a0, a1, (88 + BUILDER_INDEX_AT + 16)
-    addi    a0, sp, (L + Builder_pubkey)    # Builder(pubkey, version, execution_address, balance, deposit_epoch, FAR_FUTURE_EPOCH)
-    mv      a1, s2
-    li      a2, 48
-    call    lantern_copy
-    lbu     t0, 0(s3)
-    sb      t0, (L + Builder_version)(sp)
-    addi    a0, sp, (L + Builder_execution_address)
-    mv      a1, s4
-    li      a2, 20
-    call    lantern_copy
-    ld      t0, 0(s5)
-    sd      t0, (L + Builder_balance)(sp)
-    ld      t0, 0(s6)
-    srli    t0, t0, LOG2_SLOTS_PER_EPOCH    # compute_epoch_at_slot(slot)
-    sd      t0, (L + Builder_deposit_epoch)(sp)
-    li      t0, FAR_FUTURE_EPOCH
-    sd      t0, (L + Builder_withdrawable_epoch)(sp)
-    mv      a0, s1
-    addi    a1, sp, (L + BUILDER_INDEX_AT)
-    call    lantern_get_index_for_new_builder
-    mv      a0, s1                          # set_or_append_list(state.builders, get_index_for_new_builder(state), builder)
-    ADDRESS a1, part_builders
-    addi    a2, sp, (L + BUILDER_INDEX_AT)
-    addi    a3, sp, L
-    call    lantern_set_or_append_list
-    LEAVE BUILDER_INDEX_AT + 16
+/* Scan in index order, reusing the first withdrawn zero-balance entry.
+ * Append only when the next part leaves enough room. The address starts
+ * at an odd byte in Builder, so copy its 20 bytes without overreading. */
+.if Builder__mem != 96 || Builder_version != 48 || Builder_execution_address != 49 || Builder_balance != 72
+.error "recheck Builder field packing"
+.endif
+.if BeaconState_builder_pending_withdrawals != BeaconState_builders + 24 + SLOTS_PER_HISTORICAL_ROOT / 8 + 2 * SLOTS_PER_EPOCH * 56
+.error "recheck builders capacity"
+.endif
+SPEC_LEAF add_builder_to_registry
+    .option push
+    .option norvc
+    ld      a6, BeaconState_slot(a0)
+    srli    a6, a6, LOG2_SLOTS_PER_EPOCH
+    lui     a7, ((BeaconState_builders + 2048) >> 12)
+    addi    a7, a7, (((BeaconState_builders + 2048) & 4095) - 2048)
+    add     a7, a0, a7
+    ld      t0, 0(a7)
+    add     t0, a0, t0
+    ld      t1, 8(a7)
+1:  beqz    t1, 3f
+    ld      t2, Builder_withdrawable_epoch(t0)
+    bltu    a6, t2, 2f
+    ld      t2, Builder_balance(t0)
+    beqz    t2, 4f
+2:  addi    t0, t0, Builder__mem
+    addi    t1, t1, -1
+    j       1b
+3:  lui     t2, ((BeaconState_builder_pending_withdrawals + 2048) >> 12)
+    addi    t2, t2, (((BeaconState_builder_pending_withdrawals + 2048) & 4095) - 2048)
+    add     t2, a0, t2
+    ld      t2, 0(t2)
+    add     t2, a0, t2
+    sub     t2, t2, t0
+    li      t1, Builder__mem
+    bltu    t2, t1, 9f
+    ld      t1, 8(a7)
+    addi    t1, t1, 1
+    sd      t1, 8(a7)
+4:
+    .irp i, 0, 8, 16, 24, 32, 40
+    ld      t1, \i(a1)
+    sd      t1, \i(t0)
+    .endr
+    lbu     t1, 0(a2)
+    sd      t1, Builder_version(t0)
+    sd      zero, 64(t0)
+    .irp i, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+    lbu     t1, \i(a3)
+    sb      t1, (Builder_execution_address + \i)(t0)
+    .endr
+    ld      t1, 0(a4)
+    sd      t1, Builder_balance(t0)
+    ld      t1, 0(a5)
+    srli    t1, t1, LOG2_SLOTS_PER_EPOCH
+    sd      t1, Builder_deposit_epoch(t0)
+    li      t1, -1
+    sd      t1, Builder_withdrawable_epoch(t0)
+    RETURN_OK
+9:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    ret
+    .option pop
 SPEC_END add_builder_to_registry
 
 /*
@@ -437,7 +456,9 @@ SPEC_FUNCTION process_builder_deposit_request
     addi    a2, sp, (L + 8)
     addi    a3, s2, (BuilderDepositRequest_withdrawal_credentials + 12)
     addi    a4, s2, BuilderDepositRequest_amount
-    ADDQ    a5, s1, BeaconState_slot
+    ld      t0, BeaconState_slot(s1)
+    sd      t0, L(sp)
+    addi    a5, sp, L
     call    lantern_add_builder_to_registry
     j       7f
 2:  li      t1, Builder__mem                # builder = state.builders[builder_pubkeys.index(request.pubkey)]

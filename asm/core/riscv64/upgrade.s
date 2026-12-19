@@ -724,6 +724,9 @@ SPEC_END initialize_ptc_window
  * s1 state, s2 config, s3 scratch, s4 result, s5 the deposit, s6 deposits left, s7 the next kept entry,
  * s8 kept count, s9 scratch size. Locals: L valid, L+8 PAYLOAD_BUILDER_VERSION, L+16 kept count.
  */
+.if PendingDeposit_pubkey != 0 || PendingDeposit_withdrawal_credentials != 48 || PendingDeposit_amount != 80
+.error "recheck borrowed deposit fields"
+.endif
 SPEC_FUNCTION onboard_builders_from_pending_deposits
     ENTER 112
     mv      s1, a0
@@ -794,12 +797,37 @@ SPEC_FUNCTION onboard_builders_from_pending_deposits
     j       6f                              # else dropped
 35: li      t0, PAYLOAD_BUILDER_VERSION
     sd      t0, (L + 8)(sp)
+    /* Reuse the dead lookup workspace. No argument may alias the writable state. */
+    ld      t0, 0(s5)
+    sd      t0, (L + 16)(sp)
+    ld      t0, 8(s5)
+    sd      t0, (L + 24)(sp)
+    ld      t0, 16(s5)
+    sd      t0, (L + 32)(sp)
+    ld      t0, 24(s5)
+    sd      t0, (L + 40)(sp)
+    ld      t0, 32(s5)
+    sd      t0, (L + 48)(sp)
+    ld      t0, 40(s5)
+    sd      t0, (L + 56)(sp)
+    ld      t0, 48(s5)
+    sd      t0, (L + 64)(sp)
+    ld      t0, 56(s5)
+    sd      t0, (L + 72)(sp)
+    ld      t0, 64(s5)
+    sd      t0, (L + 80)(sp)
+    ld      t0, 72(s5)
+    sd      t0, (L + 88)(sp)
+    ld      t0, 80(s5)
+    sd      t0, (L + 96)(sp)
+    ld      t0, PendingDeposit_slot(s5)
+    sd      t0, (L + 104)(sp)
     mv      a0, s1                          # add_builder_to_registry(state, pubkey, PAYLOAD_BUILDER_VERSION, withdrawal_credentials[12:], amount, slot)
-    addi    a1, s5, PendingDeposit_pubkey
-    addi    a2, sp, L + 8
-    addi    a3, s5, PendingDeposit_withdrawal_credentials + 12
-    addi    a4, s5, PendingDeposit_amount
-    addi    a5, s5, PendingDeposit_slot
+    addi    a1, sp, (L + 16)
+    addi    a2, sp, (L + 8)
+    addi    a3, sp, (L + 76)
+    addi    a4, sp, (L + 96)
+    addi    a5, sp, (L + 104)
     call    lantern_add_builder_to_registry
     bnez    a0, 7f
     j       6f

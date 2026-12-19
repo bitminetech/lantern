@@ -682,6 +682,9 @@ SPEC_END initialize_ptc_window
  * x19 state, x20 config, x21 scratch, x22 result, x23 the deposit, x24 deposits left, x25 the next kept
  * entry, x26 kept count, x27 scratch size. Locals: L valid, L+8 PAYLOAD_BUILDER_VERSION, L+16 kept count.
  */
+.if PendingDeposit_pubkey != 0 || PendingDeposit_withdrawal_credentials != 48 || PendingDeposit_amount != 80
+.error "recheck borrowed deposit fields"
+.endif
 SPEC_FUNCTION onboard_builders_from_pending_deposits
     ENTER 112
     mov     x19, x0
@@ -753,12 +756,37 @@ SPEC_FUNCTION onboard_builders_from_pending_deposits
     b       6f                              /* else dropped */
 35: mov     x9, #PAYLOAD_BUILDER_VERSION
     str     x9, [sp, #(L + 8)]
+    /* Reuse the dead lookup workspace. No argument may alias the writable state. */
+    ldr     x9, [x23, #0]
+    str     x9, [sp, #(L + 16)]
+    ldr     x9, [x23, #8]
+    str     x9, [sp, #(L + 24)]
+    ldr     x9, [x23, #16]
+    str     x9, [sp, #(L + 32)]
+    ldr     x9, [x23, #24]
+    str     x9, [sp, #(L + 40)]
+    ldr     x9, [x23, #32]
+    str     x9, [sp, #(L + 48)]
+    ldr     x9, [x23, #40]
+    str     x9, [sp, #(L + 56)]
+    ldr     x9, [x23, #48]
+    str     x9, [sp, #(L + 64)]
+    ldr     x9, [x23, #56]
+    str     x9, [sp, #(L + 72)]
+    ldr     x9, [x23, #64]
+    str     x9, [sp, #(L + 80)]
+    ldr     x9, [x23, #72]
+    str     x9, [sp, #(L + 88)]
+    ldr     x9, [x23, #80]
+    str     x9, [sp, #(L + 96)]
+    ldr     x9, [x23, #PendingDeposit_slot]
+    str     x9, [sp, #(L + 104)]
     mov     x0, x19                         /* add_builder_to_registry(state, pubkey, PAYLOAD_BUILDER_VERSION, withdrawal_credentials[12:], amount, slot) */
-    add     x1, x23, #PendingDeposit_pubkey
+    add     x1, sp, #(L + 16)
     add     x2, sp, #(L + 8)
-    add     x3, x23, #(PendingDeposit_withdrawal_credentials + 12)
-    add     x4, x23, #PendingDeposit_amount
-    add     x5, x23, #PendingDeposit_slot
+    add     x3, sp, #(L + 76)
+    add     x4, sp, #(L + 96)
+    add     x5, sp, #(L + 104)
     bl      lantern_add_builder_to_registry
     cbnz    x0, 7f
     b       6f

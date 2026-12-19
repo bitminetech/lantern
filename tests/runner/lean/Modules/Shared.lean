@@ -2,6 +2,7 @@
 import LanternReference.ActivationCall
 import LanternReference.ActivationChurn
 import LanternReference.ActiveInputs
+import LanternReference.AddBuilderToRegistry
 import LanternReference.AddDeltas
 import LanternReference.AddFlag
 import LanternReference.AllZero
@@ -449,6 +450,9 @@ import LanternReference.ZeroDeltas
 import LanternModels.Image
 import LanternModels.OS
 import LanternModels.SailElab
+import LanternProofs.AddBuilderPublic
+import LanternProofs.AddBuilderScan
+import LanternProofs.AddBuilderToRegistry
 import LanternProofs.AppDbRecordStores
 import LanternProofs.AppDvDatagram
 import LanternProofs.AppMetObs

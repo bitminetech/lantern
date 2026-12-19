@@ -344,50 +344,59 @@ SPEC_LEAF get_index_for_new_builder
     RETURN_OK
 SPEC_END get_index_for_new_builder
 
-/*
- * (state, pubkey, version, execution_address, amount, slot): version a Uint8, the others values
- * of their types. rbx state, rbp pubkey, r12 version, r13 execution address, r14 amount, r15 slot.
- * Locals: L the Builder (Builder__mem), L+BUILDER_INDEX_AT its index.
- */
-.set BUILDER_INDEX_AT, (Builder__mem + 15) / 16 * 16
-SPEC_FUNCTION add_builder_to_registry
-    ENTER BUILDER_INDEX_AT + 16
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    mov     %rcx, %r13
-    mov     %r8, %r14
-    mov     %r9, %r15
-    lea     L(%rsp), %rdi
-    mov     $Builder__mem, %esi
-    ZERO_ALIGNED %rdi, %rsi, (L + BUILDER_INDEX_AT + 16)
-    movdqu  (%rbp), %xmm0                   # Builder(pubkey, version, execution_address, balance, deposit_epoch, FAR_FUTURE_EPOCH)
-    movdqu  16(%rbp), %xmm1
-    movdqu  32(%rbp), %xmm2
-    movdqu  %xmm0, (L + Builder_pubkey)(%rsp)
-    movdqu  %xmm1, (L + Builder_pubkey + 16)(%rsp)
-    movdqu  %xmm2, (L + Builder_pubkey + 32)(%rsp)
-    movzbl  (%r12), %eax
-    mov     %al, (L + Builder_version)(%rsp)
-    lea     (L + Builder_execution_address)(%rsp), %rdi
-    mov     %r13, %rsi
-    mov     $20, %edx
-    call    lantern_copy
-    mov     (%r14), %rax
-    mov     %rax, (L + Builder_balance)(%rsp)
-    mov     (%r15), %rax
-    shr     $LOG2_SLOTS_PER_EPOCH, %rax     # compute_epoch_at_slot(slot)
-    mov     %rax, (L + Builder_deposit_epoch)(%rsp)
-    movq    $-1, (L + Builder_withdrawable_epoch)(%rsp)
-    mov     %rbx, %rdi
-    lea     (L + BUILDER_INDEX_AT)(%rsp), %rsi
-    call    lantern_get_index_for_new_builder
-    mov     %rbx, %rdi                      # set_or_append_list(state.builders, get_index_for_new_builder(state), builder)
-    ADDRESS %rsi, part_builders
-    lea     (L + BUILDER_INDEX_AT)(%rsp), %rdx
-    lea     L(%rsp), %rcx
-    call    lantern_set_or_append_list
-    LEAVE BUILDER_INDEX_AT + 16
+/* Scan in index order, reusing the first withdrawn zero-balance entry.
+ * Append only when the next part leaves enough room. The address starts
+ * at an odd byte in Builder, so copy its 20 bytes without overreading. */
+.if Builder__mem != 96 || Builder_version != 48 || Builder_execution_address != 49 || Builder_balance != 72
+.error "recheck Builder field packing"
+.endif
+.if BeaconState_builder_pending_withdrawals != BeaconState_builders + 24 + SLOTS_PER_HISTORICAL_ROOT / 8 + 2 * SLOTS_PER_EPOCH * 56
+.error "recheck builders capacity"
+.endif
+SPEC_LEAF add_builder_to_registry
+    mov     BeaconState_slot(%rdi), %r11
+    shr     $LOG2_SLOTS_PER_EPOCH, %r11
+    mov     BeaconState_builders(%rdi), %rax
+    add     %rdi, %rax
+    mov     (BeaconState_builders + 8)(%rdi), %r10
+1:  test    %r10, %r10
+    jz      3f
+    cmp     %r11, Builder_withdrawable_epoch(%rax)
+    ja      2f
+    cmpq    $0, Builder_balance(%rax)
+    je      4f
+2:  add     $Builder__mem, %rax
+    sub     $1, %r10
+    jmp     1b
+3:  mov     BeaconState_builder_pending_withdrawals(%rdi), %r11
+    add     %rdi, %r11
+    sub     %rax, %r11
+    cmp     $Builder__mem, %r11
+    jb      9f
+    mov     (BeaconState_builders + 8)(%rdi), %r10
+    add     $1, %r10
+    mov     %r10, (BeaconState_builders + 8)(%rdi)
+4:
+    .irp i, 0, 8, 16, 24, 32, 40
+    mov     \i(%rsi), %r10
+    mov     %r10, \i(%rax)
+    .endr
+    movzbl  (%rdx), %r10d
+    mov     %r10, Builder_version(%rax)
+    movq    $0, 64(%rax)
+    .irp i, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+    movzbl  \i(%rcx), %r10d
+    mov     %r10b, (Builder_execution_address + \i)(%rax)
+    .endr
+    mov     (%r8), %r10
+    mov     %r10, Builder_balance(%rax)
+    mov     (%r9), %r10
+    shr     $LOG2_SLOTS_PER_EPOCH, %r10
+    mov     %r10, Builder_deposit_epoch(%rax)
+    movq    $-1, Builder_withdrawable_epoch(%rax)
+    RETURN_OK
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    ret
 SPEC_END add_builder_to_registry
 
 /*
@@ -427,7 +436,9 @@ SPEC_FUNCTION process_builder_deposit_request
     lea     (L + 8)(%rsp), %rdx
     lea     (BuilderDepositRequest_withdrawal_credentials + 12)(%rbp), %rcx
     lea     BuilderDepositRequest_amount(%rbp), %r8
-    lea     BeaconState_slot(%rbx), %r9
+    mov     BeaconState_slot(%rbx), %rax
+    mov     %rax, L(%rsp)
+    lea     L(%rsp), %r9
     call    lantern_add_builder_to_registry
     jmp     7f
 2:  imul    $Builder__mem, %rax, %r15       # builder = state.builders[builder_pubkeys.index(request.pubkey)]

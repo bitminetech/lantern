@@ -673,6 +673,7 @@ lantern_onboard_builders_from_pending_deposits(state, config, scratch, result) -
 
 ### Function does
 
+- For registry insertion, stage the key, credentials, amount and deposit slot in the 96 bytes of local lookup space that are free after the lookup. This keeps the inputs separate from the writable state.
 - Checks the scratch and the room of `state` before any change to `state`.
 - Keeps each pending deposit without a builder credential, in order, in place.
 - A deposit whose pubkey is a builder's, the builders at that point: the amount goes to that builder's balance.

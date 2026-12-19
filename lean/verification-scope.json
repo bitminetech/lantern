@@ -11491,6 +11491,42 @@
           ]
         }
       },
+      "lantern_add_builder_to_registry": {
+        "contract": "Lantern.Reference.AddBuilderToRegistry",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_add_builder_to_registry.equal",
+          "step_bound": "Lantern.X86_64.lantern_add_builder_to_registry.stepBound",
+          "machine": "Lantern.X86_64.lantern_add_builder_to_registry.machine",
+          "public_trace": "Lantern.X86_64.lantern_add_builder_to_registry.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_add_builder_to_registry.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_add_builder_to_registry.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_add_builder_to_registry.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_add_builder_to_registry.equal",
+          "step_bound": "Lantern.ARM64.lantern_add_builder_to_registry.stepBound",
+          "machine": "Lantern.ARM64.lantern_add_builder_to_registry.machine",
+          "public_trace": "Lantern.ARM64.lantern_add_builder_to_registry.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_add_builder_to_registry.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_add_builder_to_registry.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_add_builder_to_registry.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_add_builder_to_registry.equal",
+          "step_bound": "Lantern.RISCV64.lantern_add_builder_to_registry.stepBound",
+          "machine": "Lantern.RISCV64.lantern_add_builder_to_registry.machine",
+          "public_trace": "Lantern.RISCV64.lantern_add_builder_to_registry.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_add_builder_to_registry.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_add_builder_to_registry.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_add_builder_to_registry.Equal"
+          ]
+        }
+      },
       "lantern_compute_exit_epoch_and_update_churn": {
         "contract": "Lantern.Reference.ComputeExitEpochAndUpdateChurn",
         "x86_64": {

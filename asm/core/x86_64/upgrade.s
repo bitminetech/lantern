@@ -678,6 +678,9 @@ SPEC_END initialize_ptc_window
  * rbx state, rbp config, r12 scratch, r13 result, r14 the deposit, r15 deposits left, S7 the next kept
  * entry, S8 kept count, S9 scratch size. Locals: L valid, L+8 PAYLOAD_BUILDER_VERSION, L+16 kept count.
  */
+.if PendingDeposit_pubkey != 0 || PendingDeposit_withdrawal_credentials != 48 || PendingDeposit_amount != 80
+.error "recheck borrowed deposit fields"
+.endif
 SPEC_FUNCTION onboard_builders_from_pending_deposits
     ENTER 112
     mov     %rdi, %rbx
@@ -754,12 +757,37 @@ SPEC_FUNCTION onboard_builders_from_pending_deposits
     jne     5f
     jmp     6f                              # else dropped
 35: movq    $PAYLOAD_BUILDER_VERSION, (L + 8)(%rsp)
+    /* Reuse the dead lookup workspace. No argument may alias the writable state. */
+    mov     0(%r14), %rax
+    mov     %rax, (L + 16)(%rsp)
+    mov     8(%r14), %rax
+    mov     %rax, (L + 24)(%rsp)
+    mov     16(%r14), %rax
+    mov     %rax, (L + 32)(%rsp)
+    mov     24(%r14), %rax
+    mov     %rax, (L + 40)(%rsp)
+    mov     32(%r14), %rax
+    mov     %rax, (L + 48)(%rsp)
+    mov     40(%r14), %rax
+    mov     %rax, (L + 56)(%rsp)
+    mov     48(%r14), %rax
+    mov     %rax, (L + 64)(%rsp)
+    mov     56(%r14), %rax
+    mov     %rax, (L + 72)(%rsp)
+    mov     64(%r14), %rax
+    mov     %rax, (L + 80)(%rsp)
+    mov     72(%r14), %rax
+    mov     %rax, (L + 88)(%rsp)
+    mov     80(%r14), %rax
+    mov     %rax, (L + 96)(%rsp)
+    mov     PendingDeposit_slot(%r14), %rax
+    mov     %rax, (L + 104)(%rsp)
     mov     %rbx, %rdi                      # add_builder_to_registry(state, pubkey, PAYLOAD_BUILDER_VERSION, withdrawal_credentials[12:], amount, slot)
-    lea     PendingDeposit_pubkey(%r14), %rsi
+    lea     (L + 16)(%rsp), %rsi
     lea     (L + 8)(%rsp), %rdx
-    lea     (PendingDeposit_withdrawal_credentials + 12)(%r14), %rcx
-    lea     PendingDeposit_amount(%r14), %r8
-    lea     PendingDeposit_slot(%r14), %r9
+    lea     (L + 76)(%rsp), %rcx
+    lea     (L + 96)(%rsp), %r8
+    lea     (L + 104)(%rsp), %r9
     call    lantern_add_builder_to_registry
     test    %rax, %rax
     jnz     7f

@@ -61,3 +61,17 @@ Compile `bench/upgrade_bid.c` for each Linux target with Clang at `-O2 -static -
 | RISC-V QEMU | 10542.12 / 10846.78 / 11883.54 | 22.05 / 22.84 / 24.13 | 288 / 400 |
 
 Baseline text includes padding through the next symbol and excludes callees. Leaf sizes use linked body lengths. The RISC-V version uses aligned 32-bit loads for the unaligned randomness field. Own stack usage fell from 192, 208 and 192 bytes respectively to eight, zero and zero. The leaf requires no hashing scratch.
+
+## Gloas builder registry insertion
+
+The Linux mainnet scalar comparison used an AMD EPYC 4345P with x86-64 on CPU 10, QEMU ARM64 on CPU 11 and QEMU RISC-V on CPU 12. The baseline at `3ad8b01f0` constructs a temporary builder, calls the index lookup and copies the record. The leaf scans directly and writes the record in place. Its larger body removes the temporary record and internal calls. Own stack use falls from 208, 224 and 208 bytes to eight, zero and zero respectively.
+
+Compile `bench/add_builder_to_registry.c` for each Linux target with Clang at `-O2 -static -fuse-ld=lld`. Supply each executable followed by the first hexadecimal address of `lantern_add_builder_to_registry` from `llvm-nm -n`, baseline first. Each sample times 98,304 calls with `CLOCK_MONOTONIC_RAW`. Cycle equally through append to an empty list, reuse of the first entry and refusal of a short append. Vary the key, deposit slot and amount. Check the status, count and selected record words in the timed loop. Discard the first pair and alternate order over nine pairs.
+
+| Linux execution | Baseline ns/call (min / median / max) | Leaf ns/call (min / median / max) | Baseline / leaf bytes |
+|---|---:|---:|---:|
+| x86-64 native | 12.14 / 12.23 / 12.75 | 3.73 / 3.74 / 3.79 | 240 / 370 |
+| ARM64 QEMU | 128.86 / 130.73 / 131.06 | 34.50 / 34.99 / 35.05 | 224 / 376 |
+| RISC-V QEMU | 146.71 / 149.63 / 187.31 | 24.43 / 25.92 / 28.63 | 176 / 372 |
+
+Baseline sizes include padding through the next symbol and exclude callees. Leaf sizes use linked body lengths. The measurements cover only this workload on this host. Long scans and native ARM64 or RISC-V hardware may give different results.

@@ -3996,10 +3996,12 @@ lantern_add_builder_to_registry(state, pubkey, version, execution_address, amoun
 ### Caller must
 
 - `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- The five input spans lie outside the writable state. The key, amount and slot have eight-byte alignment. The version and execution address need only byte alignment.
 
 ### Function does
 
-- The Builder: the pubkey, version, execution address and amount as balance, the epoch of `slot` as deposit_epoch, and FAR_FUTURE_EPOCH as withdrawable_epoch.
+- Scan in order for the first builder whose withdrawable epoch has arrived and whose balance is zero. Reuse that entry without changing the count. Otherwise check the gap before builder_pending_withdrawals and increase the count only if a complete entry fits.
+- Write the 48-byte key, version byte, 20-byte address and three zero padding bytes. Store the amount as balance, the epoch of the supplied slot as deposit_epoch and FAR_FUTURE_EPOCH as withdrawable_epoch.
 
 ### Function never
 
@@ -4008,7 +4010,7 @@ lantern_add_builder_to_registry(state, pubkey, version, execution_address, amoun
 
 ### Limits
 
-- Stack of its own: 208 bytes on x86-64 (return address included), 224 bytes on ARM64, 208 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), zero on ARM64 and RISC-V.
 - Room: one more entry in state.builders when no index is free.
 
 ### ABI
@@ -4051,6 +4053,7 @@ lantern_process_builder_deposit_request(state, request, config, scratch, result)
 
 ### Function does
 
+- For registry insertion, copy the state slot into the local word previously used for the signature verdict.
 - Ignores a request whose credentials do not have the BUILDER_WITHDRAWAL_PREFIX.
 - A new key: lantern_add_builder_to_registry with PAYLOAD_BUILDER_VERSION and the last 20 credential bytes as address, when lantern_is_valid_builder_deposit_signature passes.
 - A known key: a builder that exited and was swept (withdrawable epoch set, balance 0) takes the current epoch plus MIN_BUILDER_WITHDRAWABILITY_DELAY as withdrawable epoch; then its balance takes the amount.
