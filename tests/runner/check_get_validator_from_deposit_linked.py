@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check each validator constructor body and direct call at its linked address."""
+"""Check each validator constructor body and inline use at its linked address."""
 import argparse
 import hashlib
 import json
@@ -9,7 +9,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import artifact_common as ac
 import check_node_store_slot_linked as slot
-from check_get_seed_linked import function_image, profiles, signed_call
+from check_get_seed_linked import function_image, profiles
 from check_active_validator_indices_link import executable_mappings
 from check_metrics_observe_linked import mapped_reader
 from check_seen_size_linked import archive_object
@@ -21,22 +21,6 @@ import struct
 
 CONSTRUCTOR = "lantern_get_validator_from_deposit"
 FORKS = ac.FORKS
-
-
-def check_adapter(isa, caller, site, fork, path):
-    # The registry passes key, credentials, amount and a local Validator.
-    # All valid inputs return OK. The following store initializes the balance.
-    args, after = {
-        "arm64": ("e00314aae10315aae20316aae3830191", "ff7700f9e00313aa"),
-        "riscv64": ("4a85ce8552868a86", "02e52685"),
-        "x86_64": ("4889ef4c89e64c89ea488d4c2420", "48c78424a8000000000000004889df"),
-    }[isa]
-    start = site - len(args) // 2
-    end = site + slot.CALL_BYTES[isa]
-    ac.require(start >= 0 and caller[start:site] == bytes.fromhex(args),
-               f"{path}: wrong validator arguments for {fork}")
-    ac.require(caller[end:end + len(after)//2] == bytes.fromhex(after),
-               f"{path}: wrong validator continuation for {fork}")
 
 
 def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=False):
@@ -86,17 +70,19 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                                f"{path}: caller placement {stem}{name}")
                     caller = read(start, fn.size)
                     sites = slot.decoded_calls(isa, caller, start, leaf)
-                    ac.require(len(sites) == 1, f"{path}: {stem}{name} calls at {sites}")
-                    check_adapter(isa, caller, sites[0], fork, path)
-                    site = start + sites[0]
-                    dest, disp, operand = signed_call(isa, read, site, int(isa == "x86_64"))
-                    ac.require(dest == leaf and (isa != "riscv64" or (site+disp) % 2 == 0),
-                               f"{path}: wrong validator constructor target")
-                    calls.append(dict(caller=stem + name, entry=start, site=site, target=dest,
-                                      resume=site+slot.CALL_BYTES[isa], displacement=disp,
-                                      operand=operand.hex(), caller_sha256=hashlib.sha256(caller).hexdigest()))
+                    ac.require(not sites, f"{path}: unexpected constructor call")
+                    args = bytes.fromhex({
+                        "x86_64": "4889f74889d64889ca4c89c1",
+                        "arm64": "e00301aae10302aae20303aae30307aa",
+                        "riscv64": "13850500930506001386060093860800",
+                    }[isa])
+                    offset = caller.find(args + body)
+                    ac.require(offset >= 0 and caller.count(args + body) == 1,
+                               f"{path}: missing or ambiguous inline validator construction")
+                    calls.append(dict(caller=stem + name, entry=start, inline=start+offset+len(args),
+                                      caller_sha256=hashlib.sha256(caller).hexdigest()))
                 entries.append(dict(name=CONSTRUCTOR, fork=fork, profile=profile, address=leaf, bias=bias,
-                                    calls=calls, code_bytes=len(body), fetch_bytes=len(code),
+                                    calls=[], inline=calls, code_bytes=len(body), fetch_bytes=len(code),
                                     body_sha256=hashlib.sha256(code).hexdigest()))
                 if bodies and app:
                     blob += struct.pack("<Q", len(code)) + code

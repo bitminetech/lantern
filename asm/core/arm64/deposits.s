@@ -271,7 +271,7 @@ SPEC_END_FROM FORK_ELECTRA, is_valid_deposit_signature
 .error "unexpected compounding cap or credential"
 .endif
 .endif
-SPEC_LEAF get_validator_from_deposit
+.macro DEPOSIT_VALIDATOR_BODY
     ldr     x4, [x2]
     movz    x5, #(EFFECTIVE_BALANCE_INCREMENT & 65535)
     movk    x5, #(EFFECTIVE_BALANCE_INCREMENT >> 16), lsl #16
@@ -300,6 +300,10 @@ SPEC_LEAF get_validator_from_deposit
     .endr
     movz    x0, #0
     ret
+.endm
+
+SPEC_LEAF get_validator_from_deposit
+    DEPOSIT_VALIDATOR_BODY
 SPEC_END get_validator_from_deposit
 
 .if Validator_slashed != 88 || Validator_activation_eligibility_epoch != 96
@@ -360,59 +364,98 @@ SPEC_LEAF_FROM FORK_ALTAIR, set_or_append_list
     ret
 SPEC_END_FROM FORK_ALTAIR, set_or_append_list
 
-/*
- * x19 state, x20 pubkey, x21 withdrawal credentials, x22 amount.
- * Locals: L the validator (128), L+128 index, L+136 zero.
- */
-SPEC_FUNCTION add_validator_to_registry
-    ENTER 144
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-    mov     x22, x3
-    mov     x0, x19
-    VALIDATOR_CAPACITY (L + 0)
-    cbz     x0, 9f
-    mov     x0, x19
-    add     x1, sp, #(L + 128)
-    bl      lantern_get_index_for_new_validator
-    mov     x0, x20
-    mov     x1, x21
-    mov     x2, x22
-    add     x3, sp, #L
-    bl      lantern_get_validator_from_deposit
-    str     xzr, [sp, #(L + 136)]
-    mov     x0, x19
-    ADDRESS x1, part_validators
-    add     x2, sp, #(L + 128)
-    add     x3, sp, #L
-    bl      lantern_set_or_append_list
-    mov     x0, x19
-    ADDRESS x1, part_balances
-    add     x2, sp, #(L + 128)
-    mov     x3, x22
-    bl      lantern_set_or_append_list
-.if FORK >= FORK_ALTAIR
-    mov     x0, x19
-    ADDRESS x1, part_previous_epoch_participation
-    add     x2, sp, #(L + 128)
-    add     x3, sp, #(L + 136)
-    bl      lantern_set_or_append_list
-    mov     x0, x19
-    ADDRESS x1, part_current_epoch_participation
-    add     x2, sp, #(L + 128)
-    add     x3, sp, #(L + 136)
-    bl      lantern_set_or_append_list
-    mov     x0, x19
-    ADDRESS x1, part_inactivity_scores
-    add     x2, sp, #(L + 128)
-    add     x3, sp, #(L + 136)
-    bl      lantern_set_or_append_list
+/* Every active list has the registry count. Check the SSZ bound and
+ * every physical capacity before modifying any list. After Gloas the
+ * byte extent alone bounds the count below 2^63 (128-byte records). */
+.if VALIDATOR_REGISTRY_LIMIT != (1 << 40) || Validator__mem != 128 || BeaconState_balances != BeaconState_validators + 16
+.error "unexpected validator registry layout"
 .endif
-    mov     x0, #LANTERN_OK
-    LEAVE 144
-9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 144
+.if FORK >= FORK_GLOAS
+.set AV_SHIFT, 63
+.else
+.set AV_SHIFT, 40
+.endif
+.if FORK == FORK_PHASE0
+.set AV_FLAGS, 0
+.set AV_PREV, BeaconState_previous_epoch_attestations
+.else
+.set AV_FLAGS, 1
+.set AV_PREV, BeaconState_previous_epoch_participation
+.if BeaconState_current_epoch_participation != AV_PREV + 16 || BeaconState_inactivity_scores != AV_PREV + 160
+.error "unexpected participation layout"
+.endif
+.endif
+
+SPEC_LEAF add_validator_to_registry
+    movz    x4, #(BeaconState_validators & 65535)
+    movk    x4, #(BeaconState_validators >> 16), lsl #16
+    add     x4, x0, x4
+    ldr     x5, [x4, #8]
+    lsr     x6, x5, #AV_SHIFT
+    cbnz    x6, 9f
+    ldr     x7, [x4]
+    ldr     x8, [x4, #16]
+    sub     x6, x8, x7
+    lsr     x6, x6, #7
+    cmp     x5, x6
+    b.hs    9f
+    movz    x9, #(AV_PREV & 65535)
+    movk    x9, #(AV_PREV >> 16), lsl #16
+    add     x9, x0, x9
+    ldr     x10, [x9]
+    sub     x6, x10, x8
+    lsr     x6, x6, #3
+    cmp     x5, x6
+    b.hs    9f
+    add     x11, x5, #1
+    movz    x6, #AV_FLAGS
+    cbz     x6, 8f
+    ldr     x12, [x9, #16]
+    sub     x6, x12, x10
+    cmp     x5, x6
+    b.hs    9f
+    ldr     x13, [x9, #160]
+    sub     x6, x13, x12
+    cmp     x5, x6
+    b.hs    9f
+    movz    x6, #(INACTIVITY_SCORES_NEXT & 65535)
+    movk    x6, #(INACTIVITY_SCORES_NEXT >> 16), lsl #16
+    add     x6, x0, x6
+    ldr     x6, [x6]
+    sub     x6, x6, x13
+    lsr     x6, x6, #3
+    cmp     x5, x6
+    b.hs    9f
+    add     x10, x0, x10
+    add     x10, x10, x5
+    strb    wzr, [x10]
+    str     x11, [x9, #8]
+    add     x12, x0, x12
+    add     x12, x12, x5
+    strb    wzr, [x12]
+    str     x11, [x9, #24]
+    lsl     x6, x5, #3
+    add     x13, x0, x13
+    add     x13, x13, x6
+    str     xzr, [x13]
+    str     x11, [x9, #168]
+8:  lsl     x6, x5, #3
+    add     x8, x0, x8
+    add     x8, x8, x6
+    ldr     x6, [x3]
+    str     x6, [x8]
+    str     x11, [x4, #24]
+    lsl     x6, x5, #7
+    add     x7, x0, x7
+    add     x7, x7, x6
+    str     x11, [x4, #8]
+    mov     x0, x1
+    mov     x1, x2
+    mov     x2, x3
+    mov     x3, x7
+    DEPOSIT_VALIDATOR_BODY
+9:  movz    x0, #LANTERN_BUFFER_TOO_SMALL
+    ret
 SPEC_END add_validator_to_registry
 
 .if FORK <= FORK_ELECTRA

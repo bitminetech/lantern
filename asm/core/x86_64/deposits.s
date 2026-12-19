@@ -269,14 +269,14 @@ SPEC_END_FROM FORK_ELECTRA, is_valid_deposit_signature
 .error "unexpected compounding cap or credential"
 .endif
 .endif
-SPEC_LEAF get_validator_from_deposit
+.macro DEPOSIT_VALIDATOR_BODY
     mov     (%rdx), %rax
     xor     %edx, %edx
     mov     $EFFECTIVE_BALANCE_INCREMENT, %r8d
     div     %r8
     mov     $VD_DEFAULT, %r9d
     mov     $VD_COMPOUNDING, %r10d
-    cmpb    $2, (%rsi)
+    cmpb    $(2), (%rsi)
     cmove   %r10, %r9
     cmp     %r9, %rax
     cmovae  %r9, %rax
@@ -297,6 +297,10 @@ SPEC_LEAF get_validator_from_deposit
     mov     %rdx, (Validator_activation_eligibility_epoch + \k)(%rcx)
     .endr
     ret
+.endm
+
+SPEC_LEAF get_validator_from_deposit
+    DEPOSIT_VALIDATOR_BODY
 SPEC_END get_validator_from_deposit
 
 .if Validator_slashed != 88 || Validator_activation_eligibility_epoch != 96
@@ -351,59 +355,96 @@ SPEC_LEAF_FROM FORK_ALTAIR, set_or_append_list
     ret
 SPEC_END_FROM FORK_ALTAIR, set_or_append_list
 
-/*
- * rbx state, rbp pubkey, r12 withdrawal credentials, r13 amount.
- * Locals: L the validator (128), L+128 index, L+136 zero.
- */
-SPEC_FUNCTION add_validator_to_registry
-    ENTER 144
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    mov     %rcx, %r13
-    VALIDATOR_CAPACITY (L + 0)
-    test    %rax, %rax
-    jz      9f
-    mov     %rbx, %rdi
-    lea     (L + 128)(%rsp), %rsi
-    call    lantern_get_index_for_new_validator
-    mov     %rbp, %rdi
-    mov     %r12, %rsi
-    mov     %r13, %rdx
-    lea     L(%rsp), %rcx
-    call    lantern_get_validator_from_deposit
-    movq    $0, (L + 136)(%rsp)
-    mov     %rbx, %rdi
-    ADDRESS %rsi, part_validators
-    lea     (L + 128)(%rsp), %rdx
-    lea     L(%rsp), %rcx
-    call    lantern_set_or_append_list
-    mov     %rbx, %rdi
-    ADDRESS %rsi, part_balances
-    lea     (L + 128)(%rsp), %rdx
-    mov     %r13, %rcx
-    call    lantern_set_or_append_list
-.if FORK >= FORK_ALTAIR
-    mov     %rbx, %rdi
-    ADDRESS %rsi, part_previous_epoch_participation
-    lea     (L + 128)(%rsp), %rdx
-    lea     (L + 136)(%rsp), %rcx
-    call    lantern_set_or_append_list
-    mov     %rbx, %rdi
-    ADDRESS %rsi, part_current_epoch_participation
-    lea     (L + 128)(%rsp), %rdx
-    lea     (L + 136)(%rsp), %rcx
-    call    lantern_set_or_append_list
-    mov     %rbx, %rdi
-    ADDRESS %rsi, part_inactivity_scores
-    lea     (L + 128)(%rsp), %rdx
-    lea     (L + 136)(%rsp), %rcx
-    call    lantern_set_or_append_list
+/* Every active list has the registry count. Check the SSZ bound and
+ * every physical capacity before modifying any list. After Gloas the
+ * byte extent alone bounds the count below 2^63 (128-byte records). */
+.if VALIDATOR_REGISTRY_LIMIT != (1 << 40) || Validator__mem != 128 || BeaconState_balances != BeaconState_validators + 16
+.error "unexpected validator registry layout"
 .endif
+.if FORK >= FORK_GLOAS
+.set AV_SHIFT, 63
+.else
+.set AV_SHIFT, 40
+.endif
+.if FORK == FORK_PHASE0
+.set AV_FLAGS, 0
+.set AV_PREV, BeaconState_previous_epoch_attestations
+.else
+.set AV_FLAGS, 1
+.set AV_PREV, BeaconState_previous_epoch_participation
+.if BeaconState_current_epoch_participation != AV_PREV + 16 || BeaconState_inactivity_scores != AV_PREV + 160
+.error "unexpected participation layout"
+.endif
+.endif
+
+SPEC_LEAF add_validator_to_registry
+    mov     (BeaconState_validators + 8)(%rdi), %r8
+    mov     %r8, %rax
+    shr     $AV_SHIFT, %rax
+    test    %rax, %rax
+    jne     9f
+    mov     BeaconState_balances(%rdi), %rax
+    sub     BeaconState_validators(%rdi), %rax
+    shr     $7, %rax
+    cmp     %rax, %r8
+    jae     9f
+    mov     AV_PREV(%rdi), %rax
+    sub     BeaconState_balances(%rdi), %rax
+    shr     $3, %rax
+    cmp     %rax, %r8
+    jae     9f
+    mov     %r8, %r9
+    add     $1, %r9
+    mov     $AV_FLAGS, %eax
+    test    %rax, %rax
+    je      8f
+    mov     (AV_PREV + 16)(%rdi), %rax
+    sub     AV_PREV(%rdi), %rax
+    cmp     %rax, %r8
+    jae     9f
+    mov     (AV_PREV + 160)(%rdi), %rax
+    sub     (AV_PREV + 16)(%rdi), %rax
+    cmp     %rax, %r8
+    jae     9f
+    mov     $INACTIVITY_SCORES_NEXT, %eax
+    add     %rdi, %rax
+    mov     (%rax), %rax
+    sub     (AV_PREV + 160)(%rdi), %rax
+    shr     $3, %rax
+    cmp     %rax, %r8
+    jae     9f
     xor     %eax, %eax
-    LEAVE 144
+    .irp k, 0, 16
+    mov     (AV_PREV + \k)(%rdi), %r10
+    add     %rdi, %r10
+    add     %r8, %r10
+    mov     %al, (%r10)
+    mov     %r9, (AV_PREV + \k + 8)(%rdi)
+    .endr
+    mov     %r8, %r10
+    shl     $3, %r10
+    add     (AV_PREV + 160)(%rdi), %r10
+    add     %rdi, %r10
+    mov     %rax, (%r10)
+    mov     %r9, (AV_PREV + 168)(%rdi)
+8:  mov     %r8, %r10
+    shl     $3, %r10
+    add     BeaconState_balances(%rdi), %r10
+    add     %rdi, %r10
+    mov     (%rcx), %rax
+    mov     %rax, (%r10)
+    mov     %r9, (BeaconState_balances + 8)(%rdi)
+    shl     $7, %r8
+    add     BeaconState_validators(%rdi), %r8
+    add     %rdi, %r8
+    mov     %r9, (BeaconState_validators + 8)(%rdi)
+    mov     %rsi, %rdi
+    mov     %rdx, %rsi
+    mov     %rcx, %rdx
+    mov     %r8, %rcx
+    DEPOSIT_VALIDATOR_BODY
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 144
+    ret
 SPEC_END add_validator_to_registry
 
 .if FORK <= FORK_ELECTRA

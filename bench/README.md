@@ -273,3 +273,17 @@ Each sample covers 65,536 calls with 1, 16, 64 or 256 builders, 16 queued withdr
 | RISC-V under QEMU | 400.33 / 405.54 / 433.88 | 219.03 / 222.01 / 229.77 |
 
 The leaf eliminates the 192-byte frame and uses four-byte key reads and single-byte address reads. These measurements apply to this host and workload. The emulated results do not estimate native ARM64 or RISC-V performance.
+
+## Validator registry appends
+
+Compare the scalar Linux Gloas mainnet build at `860e107bf` with the leaf. Compile [the benchmark](add_validator_to_registry.c) for each ISA with Clang and `-O2 -static -fuse-ld=lld`. Pass the two binaries, baseline first, each followed by the hexadecimal address of `lantern_gloas_add_validator_to_registry` from `llvm-nm -n`.
+
+Each sample runs 131,072 calls with room for 64 validators. One call in four encounters a full registry. The others append a validator with 32 or 81 ETH. The timer includes resetting and checking the five counts and checking the new key and balance on success. Discard one warmup pair and alternate order over nine measured pairs on the AMD EPYC 4345P.
+
+| Linux execution | Baseline ns/call (min / median / max) | Leaf ns/call (min / median / max) |
+|---|---:|---:|
+| Native x86-64 on CPU 10 | 26.12 / 26.35 / 28.31 | 5.23 / 5.32 / 5.41 |
+| ARM64 under QEMU on CPU 11 | 133.28 / 133.98 / 140.14 | 42.55 / 43.90 / 44.50 |
+| RISC-V under QEMU on CPU 12 | 154.12 / 155.16 / 163.34 | 29.15 / 29.86 / 30.19 |
+
+Inlining the constructor and list writes removes the temporary validator and replaces the 240-byte stack budget with the return address alone on x86-64 and zero bytes on the other ISAs. The measurements apply to this host and workload. The QEMU results measure emulated execution.

@@ -2483,26 +2483,33 @@ lantern_add_validator_to_registry(state, pubkey, withdrawal_credentials, amount)
 
 ### Returns
 
-- `LANTERN_OK`: done.
-- `LANTERN_BUFFER_TOO_SMALL`: one of the five lists has no room; the state is unchanged.
+- Returns `LANTERN_OK` after appending one entry to each applicable list.
+- Returns `LANTERN_BUFFER_TOO_SMALL` without changing any byte of the state if a list lacks room or the registry has reached its limit.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- Supply a valid `BeaconState` for the selected fork and preset with equal counts for the lists updated below.
+- Establish that the state header gives the accessible byte extent. The lists may be full.
+- Provide exclusive access to the state and keep the three inputs readable and separate from the state throughout the call.
+- Align all four pointers to eight bytes.
 
 ### Function does
 
-- Phase0: appends the validator and its balance.
-- Altair and later: also its participation flags and inactivity score.
+- Checks the registry limit and all applicable list capacities before the first write.
+- Appends the deposit validator and the full deposit amount to the validators and balances lists.
+- From Altair onward, also appends a zero byte to each participation list and a zero inactivity score.
+- Preserves all other bytes, including every existing record.
 
 ### Function never
 
 - Makes an OS call.
-- Keeps a pointer after it returns.
+- Retains any pointer after returning.
 
 ### Limits
 
-- Stack of its own: 240 bytes on x86-64 (return address included), 240 bytes on ARM64, 240 bytes on RISC-V.
+- Uses eight stack bytes for the return address on x86-64 and no stack space on ARM64 or RISC-V.
+- Requires 128 bytes for the new validator and eight bytes for the balance in their respective lists.
+- From Altair onward, each participation list needs one byte and the inactivity scores list needs eight bytes.
 
 ### ABI
 
@@ -2510,6 +2517,16 @@ lantern_add_validator_to_registry(state, pubkey, withdrawal_credentials, amount)
 - Symbol: `lantern_<fork>_add_validator_to_registry` in the object of every fork, with `_` before it on macOS; `lantern_add_validator_to_registry` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `pubkey`, `withdrawal_credentials`, `amount`.
+
+### Reference
+
+- The [Lean contract](../../lean/Reference/LanternReference/AddValidatorToRegistry.lean) specifies the state layout and capacity conditions.
+- The [agreement proof](../../lean/Proofs/LanternProofs/AddValidatorToRegistry/Agreement.lean) relates the updates to ETHLIB's `addValidatorToRegistry` for both presets and all eight forks.
+
+### Proofs
+
+- `equal` covers status, list updates, rollback, memory access, return registers and step bounds. The expected statements also check `publicTrace`, `controlTrace` and `nonVacuity` on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_add_validator_to_registry/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_add_validator_to_registry/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_add_validator_to_registry/Statement.lean).
+- The [linked-code check](../../tests/runner/check_add_validator_to_registry_linked.py) binds the body and direct caller sites. The caller supplies the valid state and memory described above. The loader must preserve the checked code and call targets.
 
 ## Function `lantern_get_validator_from_deposit`
 

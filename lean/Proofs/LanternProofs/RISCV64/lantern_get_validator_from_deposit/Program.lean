@@ -17,10 +17,16 @@ set_option maxRecDepth 100000
 set_option linter.unusedSimpArgs false
 
 open lantern_store_size (cStatus returnInst addi bytePermissions alu shift loadRoom br mulOp mulhuOp)
-open lantern_store_size (accesses)
+/-- Include single-byte stores for the registry prelude sharing this constructor. -/
+def accesses (s : CPU) : instruction → List DataAccess
+  | .Make_instruction_S (.STORE (imm, .Regidx _, .Regidx base, 1)) =>
+      [⟨true,s.reg base + imm.signExtend 64,1⟩]
+  | i => lantern_store_size.accesses s i
 
 def cpuStep (s : CPU) (i : instruction) : CPU :=
   match i with
+  | .Make_instruction_S (.STORE (imm, .Regidx rs, .Regidx base, 1)) =>
+      { s with pc := (cpuAdvance s 4).pc, mem := writeMem1 s.mem (s.reg base + imm.signExtend 64) ((s.reg rs).setWidth 8) }
   | .Make_instruction_J (.JALR (0#12,.Regidx 1#5,.Regidx 0#5)) =>
       { s with pc := s.reg 1 &&& ~~~(1#64) }
   | .Make_instruction_B (.BTYPE (v, .Regidx y, .Regidx x, .BGEU)) =>

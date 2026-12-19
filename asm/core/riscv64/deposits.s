@@ -277,7 +277,7 @@ SPEC_END_FROM FORK_ELECTRA, is_valid_deposit_signature
 .error "unexpected compounding cap or credential"
 .endif
 .endif
-SPEC_LEAF get_validator_from_deposit
+.macro DEPOSIT_VALIDATOR_BODY
     .option push
     .option norvc
     ld      t0, 0(a2)
@@ -315,6 +315,10 @@ SPEC_LEAF get_validator_from_deposit
     addi    a0, zero, 0
     ret
     .option pop
+.endm
+
+SPEC_LEAF get_validator_from_deposit
+    DEPOSIT_VALIDATOR_BODY
 SPEC_END get_validator_from_deposit
 
 .if Validator_slashed != 88 || Validator_activation_eligibility_epoch != 96
@@ -377,59 +381,96 @@ SPEC_LEAF_FROM FORK_ALTAIR, set_or_append_list
     .option pop
 SPEC_END_FROM FORK_ALTAIR, set_or_append_list
 
-/*
- * s1 state, s2 pubkey, s3 withdrawal credentials, s4 amount.
- * Locals: L the validator (128), L+128 index, L+136 zero.
- */
-SPEC_FUNCTION add_validator_to_registry
-    ENTER 144
-    mv      s1, a0
-    mv      s2, a1
-    mv      s3, a2
-    mv      s4, a3
-    mv      a0, s1
-    VALIDATOR_CAPACITY (L + 0)
-    beqz    a0, 9f
-    mv      a0, s1
-    addi    a1, sp, (L + 128)
-    call    lantern_get_index_for_new_validator
-    mv      a0, s2
-    mv      a1, s3
-    mv      a2, s4
-    addi    a3, sp, L
-    call    lantern_get_validator_from_deposit
-    sd      zero, (L + 136)(sp)
-    mv      a0, s1
-    ADDRESS a1, part_validators
-    addi    a2, sp, (L + 128)
-    addi    a3, sp, L
-    call    lantern_set_or_append_list
-    mv      a0, s1
-    ADDRESS a1, part_balances
-    addi    a2, sp, (L + 128)
-    mv      a3, s4
-    call    lantern_set_or_append_list
-.if FORK >= FORK_ALTAIR
-    mv      a0, s1
-    ADDRESS a1, part_previous_epoch_participation
-    addi    a2, sp, (L + 128)
-    addi    a3, sp, (L + 136)
-    call    lantern_set_or_append_list
-    mv      a0, s1
-    ADDRESS a1, part_current_epoch_participation
-    addi    a2, sp, (L + 128)
-    addi    a3, sp, (L + 136)
-    call    lantern_set_or_append_list
-    mv      a0, s1
-    ADDRESS a1, part_inactivity_scores
-    addi    a2, sp, (L + 128)
-    addi    a3, sp, (L + 136)
-    call    lantern_set_or_append_list
+/* Every active list has the registry count. Check the SSZ bound and
+ * every physical capacity before modifying any list. After Gloas the
+ * byte extent alone bounds the count below 2^63 (128-byte records). */
+.if VALIDATOR_REGISTRY_LIMIT != (1 << 40) || Validator__mem != 128 || BeaconState_balances != BeaconState_validators + 16
+.error "unexpected validator registry layout"
 .endif
-    li      a0, LANTERN_OK
-    LEAVE 144
-9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 144
+.if FORK >= FORK_GLOAS
+.set AV_SHIFT, 63
+.else
+.set AV_SHIFT, 40
+.endif
+.if FORK == FORK_PHASE0
+.set AV_FLAGS, 0
+.set AV_PREV, BeaconState_previous_epoch_attestations
+.else
+.set AV_FLAGS, 1
+.set AV_PREV, BeaconState_previous_epoch_participation
+.if BeaconState_current_epoch_participation != AV_PREV + 16 || BeaconState_inactivity_scores != AV_PREV + 160
+.error "unexpected participation layout"
+.endif
+.endif
+
+SPEC_LEAF add_validator_to_registry
+    .option push
+    .option norvc
+    lui     a4, ((BeaconState_validators + 2048) >> 12)
+    addi    a4, a4, (((BeaconState_validators + 2048) & 4095) - 2048)
+    add     a4, a0, a4
+    ld      a5, 8(a4)
+    srli    a6, a5, AV_SHIFT
+    bne     a6, zero, 9f
+    ld      a7, 0(a4)
+    ld      t0, 16(a4)
+    sub     a6, t0, a7
+    srli    a6, a6, 7
+    bgeu    a5, a6, 9f
+    lui     t1, ((AV_PREV + 2048) >> 12)
+    addi    t1, t1, (((AV_PREV + 2048) & 4095) - 2048)
+    add     t1, a0, t1
+    ld      t2, 0(t1)
+    sub     a6, t2, t0
+    srli    a6, a6, 3
+    bgeu    a5, a6, 9f
+    addi    t3, a5, 1
+    addi    a6, zero, AV_FLAGS
+    beq     a6, zero, 8f
+    ld      t4, 16(t1)
+    sub     a6, t4, t2
+    bgeu    a5, a6, 9f
+    ld      t5, 160(t1)
+    sub     a6, t5, t4
+    bgeu    a5, a6, 9f
+    lui     a6, ((INACTIVITY_SCORES_NEXT + 2048) >> 12)
+    addi    a6, a6, (((INACTIVITY_SCORES_NEXT + 2048) & 4095) - 2048)
+    add     a6, a0, a6
+    ld      a6, 0(a6)
+    sub     a6, a6, t5
+    srli    a6, a6, 3
+    bgeu    a5, a6, 9f
+    add     t2, a0, t2
+    add     t2, t2, a5
+    sb      zero, 0(t2)
+    sd      t3, 8(t1)
+    add     t4, a0, t4
+    add     t4, t4, a5
+    sb      zero, 0(t4)
+    sd      t3, 24(t1)
+    slli    a6, a5, 3
+    add     t5, a0, t5
+    add     t5, t5, a6
+    sd      zero, 0(t5)
+    sd      t3, 168(t1)
+8:  slli    a6, a5, 3
+    add     t0, a0, t0
+    add     t0, t0, a6
+    ld      a6, 0(a3)
+    sd      a6, 0(t0)
+    sd      t3, 24(a4)
+    slli    a6, a5, 7
+    add     a7, a0, a7
+    add     a7, a7, a6
+    sd      t3, 8(a4)
+    addi    a0, a1, 0
+    addi    a1, a2, 0
+    addi    a2, a3, 0
+    addi    a3, a7, 0
+    DEPOSIT_VALIDATOR_BODY
+9:  addi    a0, zero, LANTERN_BUFFER_TOO_SMALL
+    ret
+    .option pop
 SPEC_END add_validator_to_registry
 
 .if FORK <= FORK_ELECTRA

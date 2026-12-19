@@ -5,6 +5,7 @@ import LanternReference.ActiveInputs
 import LanternReference.AddBuilderToRegistry
 import LanternReference.AddDeltas
 import LanternReference.AddFlag
+import LanternReference.AddValidatorToRegistry
 import LanternReference.AllZero
 import LanternReference.Ancestor
 import LanternReference.AncestorCall
@@ -470,6 +471,13 @@ import LanternModels.SailElab
 import LanternProofs.AddBuilderPublic
 import LanternProofs.AddBuilderScan
 import LanternProofs.AddBuilderToRegistry
+import LanternProofs.AddValidatorToRegistry.Agreement
+import LanternProofs.AddValidatorToRegistry.Bank
+import LanternProofs.AddValidatorToRegistry.Checks
+import LanternProofs.AddValidatorToRegistry.Finish
+import LanternProofs.AddValidatorToRegistry.Layout
+import LanternProofs.AddValidatorToRegistry.Post
+import LanternProofs.AddValidatorToRegistry.Profile
 import LanternProofs.AppDbRecordStores
 import LanternProofs.AppDvDatagram
 import LanternProofs.AppMetObs

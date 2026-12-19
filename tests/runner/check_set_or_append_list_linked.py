@@ -140,7 +140,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     caller = read(start, fn.size)
                     sites = slot.decoded_calls(isa, caller, start, leaf)
                     if name == "add_validator_to_registry":
-                        count = 2 if fork == "phase0" else 5
+                        count = 0  # The registry leaf checks all parts and appends directly.
                     elif name in ("add_builder_to_registry", "process_builder_pending_payments"):
                         # Both leaf routines write the records directly.
                         count = 0

@@ -17,7 +17,7 @@ set_option maxHeartbeats 1800000
 
 open lantern_store_size (cStatus returnInst retireStatus retireReturn evenMask)
 open lantern_store_size (bytePermissions shift loadRoom br addi retireLoad retireAddi retireSrl)
-open lantern_store_size (accesses retireBne retireBltu mulOp mulhuOp retireSll retireAdd alu)
+open lantern_store_size (retireBne retireBltu mulOp mulhuOp retireSll retireAdd alu)
 
 theorem advanceAt {s : CPU} {base : Addr} {i : Nat} (h : s.pc = base + addr i) (n : Nat) :
     (cpuAdvance s n).pc = base + addr (i + n) := by rw [cpuAdvance_pc, h, BitVec.add_assoc, ← BitVec.ofNat_add]
