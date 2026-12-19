@@ -95,122 +95,176 @@ SPEC_FUNCTION process_justification_and_finalization
 SPEC_END process_justification_and_finalization
 .endif
 
-/* dst (40 bytes, a Checkpoint) = src. Uses xmm0, xmm1, r11. */
-.macro COPY_CHECKPOINT dst, src
-    movdqu  (\src), %xmm0
-    movdqu  16(\src), %xmm1
-    mov     32(\src), %r11
-    movdqu  %xmm0, (\dst)
-    movdqu  %xmm1, 16(\dst)
-    mov     %r11, 32(\dst)
-.endm
-
-/*
- * rbx state, rbp total, r12 previous target balance, r13 current target balance,
- * r14 result, r15 justification bits.
- * Locals: L old previous justified (40), L+48 old current justified (40),
- * L+96 previous epoch, L+104 current epoch, L+112 root (32).
- */
-SPEC_FUNCTION weigh_justification_and_finalization
-    ENTER 160
-    mov     %rdi, %rbx
-    mov     (%rsi), %rbp
-    mov     (%rdx), %r12
-    mov     (%rcx), %r13
-    mov     %r8, %r14
-    mov     %rbx, %rdi
-    lea     (L + 96)(%rsp), %rsi
-    call    lantern_get_previous_epoch
-    mov     %rbx, %rdi
-    lea     (L + 104)(%rsp), %rsi
-    call    lantern_get_current_epoch
-    lea     BeaconState_previous_justified_checkpoint(%rbx), %rax  # keep the old checkpoints
-    lea     L(%rsp), %rcx
-    COPY_CHECKPOINT %rcx, %rax
-    lea     BeaconState_current_justified_checkpoint(%rbx), %rax
-    lea     (L + 48)(%rsp), %rcx
-    COPY_CHECKPOINT %rcx, %rax
-    lea     BeaconState_previous_justified_checkpoint(%rbx), %rdx  # previous = current
-    COPY_CHECKPOINT %rdx, %rcx
-    movzbl  BeaconState_justification_bits(%rbx), %r15d             # bits[1:] = bits[:3]; bits[0] = False
-    shl     $1, %r15d
-    and     $0xf, %r15d
-    lea     (%r12,%r12,2), %rax             # previous_epoch_target_balance * 3 >= total * 2
-    lea     (%rbp,%rbp), %rcx
-    cmp     %rcx, %rax
-    jb      1f
-    mov     %rbx, %rdi
-    lea     (L + 96)(%rsp), %rsi
-    lea     (L + 112)(%rsp), %rdx
-    call    lantern_get_block_root
-    CHECK_STATUS %r14, 6f, 6f
-    lea     BeaconState_current_justified_checkpoint(%rbx), %rax
-    mov     (L + 96)(%rsp), %rcx
-    mov     %rcx, Checkpoint_epoch(%rax)
-    lea     Checkpoint_root(%rax), %rax
-    lea     (L + 112)(%rsp), %rcx
-    COPY32  %rax, %rcx
-    or      $2, %r15d
-1:  lea     (%r13,%r13,2), %rax             # current_epoch_target_balance * 3 >= total * 2
-    lea     (%rbp,%rbp), %rcx
-    cmp     %rcx, %rax
+/* The four justification bits occupy one padded word. Checkpoint
+ * records follow immediately, in previous, current and finalized order. */
+.if BeaconState_previous_justified_checkpoint != BeaconState_justification_bits + 8 || BeaconState_current_justified_checkpoint != BeaconState_justification_bits + 48 || BeaconState_finalized_checkpoint != BeaconState_justification_bits + 88 || Checkpoint__mem != 40
+.error "justification layout"
+.endif
+SPEC_LEAF weigh_justification_and_finalization
+    /* Compare checked weights in spec order. A nonzero selection stores epoch + 1. */
+    mov     0(%rdx), %rdx
+    mov     %rdx, %rax
+    add     %rdx, %rax
+    jb      98f
+    add     %rdx, %rax
+    jb      98f
+    mov     0(%rsi), %rsi
+    add     %rsi, %rsi
+    jb      98f
+    mov     BeaconState_slot(%rdi), %r9
+    shr     $LOG2_SLOTS_PER_EPOCH, %r9
+    mov     $BeaconState_justification_bits, %r11
+    add     %rdi, %r11
+    mov     0(%r11), %r10
+    shl     $1, %r10
+    and     $14, %r10
+    mov     $0, %rdx
+    cmp     %rsi, %rax
     jb      2f
-    mov     %rbx, %rdi
-    lea     (L + 104)(%rsp), %rsi
-    lea     (L + 112)(%rsp), %rdx
-    call    lantern_get_block_root
-    CHECK_STATUS %r14, 6f, 6f
-    lea     BeaconState_current_justified_checkpoint(%rbx), %rax
-    mov     (L + 104)(%rsp), %rcx
-    mov     %rcx, Checkpoint_epoch(%rax)
-    lea     Checkpoint_root(%rax), %rax
-    lea     (L + 112)(%rsp), %rcx
-    COPY32  %rax, %rcx
-    or      $1, %r15d
-2:  mov     %r15b, BeaconState_justification_bits(%rbx)
-    xor     %ecx, %ecx                      # the checkpoint to finalize: 0 none
-    mov     L(%rsp), %rax                   # old previous justified epoch
-    mov     (L + 48)(%rsp), %rdx            # old current justified epoch
-    mov     (L + 104)(%rsp), %rsi           # current epoch
-    mov     %r15d, %edi                     # bits[1:4] and old_previous + 3 == current
-    and     $0xe, %edi
-    cmp     $0xe, %edi
-    jne     3f
-    lea     3(%rax), %rdi
-    cmp     %rsi, %rdi
-    jne     3f
-    lea     L(%rsp), %rcx
-3:  mov     %r15d, %edi                     # bits[1:3] and old_previous + 2 == current
-    and     $0x6, %edi
-    cmp     $0x6, %edi
+    mov     %r9, %rdx
+    cmp     $0, %rdx
+    je      1f
+    sub     $1, %rdx
+1:
+    mov     %rdx, %rax
+    shl     $LOG2_SLOTS_PER_EPOCH, %rax
+    cmp     BeaconState_slot(%rdi), %rax
+    jae     97f
+    /* ADD imm32, RAX. Keep branch offsets identical across presets. */
+    .byte   0x48, 0x05
+    .long   SLOTS_PER_HISTORICAL_ROOT
+    jb      98f
+    add     $1, %rdx
+    or      $2, %r10
+2:
+    mov     0(%rcx), %rcx
+    mov     %rcx, %rax
+    add     %rcx, %rax
+    jb      98f
+    add     %rcx, %rax
+    jb      98f
+    cmp     %rsi, %rax
+    jb      3f
+    mov     %r9, %rdx
+    mov     %rdx, %rax
+    shl     $LOG2_SLOTS_PER_EPOCH, %rax
+    cmp     BeaconState_slot(%rdi), %rax
+    jae     97f
+    /* ADD imm32, RAX. Keep branch offsets identical across presets. */
+    .byte   0x48, 0x05
+    .long   SLOTS_PER_HISTORICAL_ROOT
+    jb      98f
+    add     $1, %rdx
+    or      $1, %r10
+3:
+    /* Use the original checkpoints for all four rules. Later matches win. */
+    mov     $0, %rsi
+    mov     %r10, %rax
+    and     $14, %rax
+    cmp     $14, %rax
     jne     4f
-    lea     2(%rax), %rdi
-    cmp     %rsi, %rdi
+    mov     8(%r11), %rcx
+    add     $3, %rcx
+    jb      98f
+    cmp     %r9, %rcx
     jne     4f
-    lea     L(%rsp), %rcx
-4:  mov     %r15d, %edi                     # bits[0:3] and old_current + 2 == current
-    and     $0x7, %edi
-    cmp     $0x7, %edi
+    mov     %r11, %rsi
+    add     $8, %rsi
+4:
+    mov     %r10, %rax
+    and     $6, %rax
+    cmp     $6, %rax
     jne     5f
-    lea     2(%rdx), %rdi
-    cmp     %rsi, %rdi
+    mov     8(%r11), %rcx
+    add     $2, %rcx
+    jb      98f
+    cmp     %r9, %rcx
     jne     5f
-    lea     (L + 48)(%rsp), %rcx
-5:  mov     %r15d, %edi                     # bits[0:2] and old_current + 1 == current
-    and     $0x3, %edi
-    cmp     $0x3, %edi
-    jne     55f
-    lea     1(%rdx), %rdi
-    cmp     %rsi, %rdi
-    jne     55f
-    lea     (L + 48)(%rsp), %rcx
-55: test    %rcx, %rcx
-    jz      56f
-    lea     BeaconState_finalized_checkpoint(%rbx), %rax
-    COPY_CHECKPOINT %rax, %rcx
-56: movq    $0, (%r14)
-6:  xor     %eax, %eax
-    LEAVE 160
+    mov     %r11, %rsi
+    add     $8, %rsi
+5:
+    mov     %r10, %rax
+    and     $7, %rax
+    cmp     $7, %rax
+    jne     6f
+    mov     48(%r11), %rcx
+    add     $2, %rcx
+    jb      98f
+    cmp     %r9, %rcx
+    jne     6f
+    mov     %r11, %rsi
+    add     $48, %rsi
+6:
+    mov     %r10, %rax
+    and     $3, %rax
+    cmp     $3, %rax
+    jne     7f
+    mov     48(%r11), %rcx
+    add     $1, %rcx
+    jb      98f
+    cmp     %r9, %rcx
+    jne     7f
+    mov     %r11, %rsi
+    add     $48, %rsi
+7:
+    /* All checks passed. Commit finalized before overwriting either source. */
+    cmp     $0, %rsi
+    je      8f
+    mov     0(%rsi), %rax
+    mov     %rax, 88(%r11)
+    mov     8(%rsi), %rax
+    mov     %rax, 96(%r11)
+    mov     16(%rsi), %rax
+    mov     %rax, 104(%r11)
+    mov     24(%rsi), %rax
+    mov     %rax, 112(%r11)
+    mov     32(%rsi), %rax
+    mov     %rax, 120(%r11)
+8:
+    mov     %r10, 0(%r11)
+    mov     48(%r11), %rax
+    mov     %rax, 8(%r11)
+    mov     56(%r11), %rax
+    mov     %rax, 16(%r11)
+    mov     64(%r11), %rax
+    mov     %rax, 24(%r11)
+    mov     72(%r11), %rax
+    mov     %rax, 32(%r11)
+    mov     80(%r11), %rax
+    mov     %rax, 40(%r11)
+    cmp     $0, %rdx
+    je      9f
+    sub     $1, %rdx
+    mov     %rdx, 48(%r11)
+    shl     $LOG2_SLOTS_PER_EPOCH, %rdx
+    /* AND imm32, RDX in both presets. */
+    .byte   0x48, 0x81, 0xe2
+    .long   SLOTS_PER_HISTORICAL_ROOT - 1
+    shl     $5, %rdx
+    add     %rdi, %rdx
+    mov     (BeaconState_block_roots + 0)(%rdx), %rax
+    mov     %rax, 56(%r11)
+    mov     (BeaconState_block_roots + 8)(%rdx), %rax
+    mov     %rax, 64(%r11)
+    mov     (BeaconState_block_roots + 16)(%rdx), %rax
+    mov     %rax, 72(%r11)
+    mov     (BeaconState_block_roots + 24)(%rdx), %rax
+    mov     %rax, 80(%r11)
+9:
+    mov     $LANTERN_VALID, %rax
+    mov     %rax, 0(%r8)
+    mov     $LANTERN_OK, %rax
+    ret
+97:
+    mov     $LANTERN_INVALID_BLOCK_ROOT_SLOT, %rax
+    mov     %rax, 0(%r8)
+    mov     $LANTERN_OK, %rax
+    ret
+98:
+    mov     $LANTERN_INVALID_OVERFLOW, %rax
+    mov     %rax, 0(%r8)
+    mov     $LANTERN_OK, %rax
+    ret
 SPEC_END weigh_justification_and_finalization
 
 /* ---------------------------------------------------------------- Inactivity */

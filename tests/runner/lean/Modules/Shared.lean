@@ -450,6 +450,7 @@ import LanternReference.ValidatorRoom
 import LanternReference.VerifyAttestationPayloadStatus
 import LanternReference.VerifyDataColumnSidecar
 import LanternReference.ViableLeaf
+import LanternReference.WeighJustificationAndFinalization
 import LanternReference.WithdrawalAppend
 import LanternReference.WithdrawalQueue
 import LanternReference.Xor
@@ -541,6 +542,14 @@ import LanternProofs.InactivitySchedule
 import LanternProofs.InactivitySpan
 import LanternProofs.IsBidCompatibleWithHead
 import LanternProofs.IsValidSwitchToCompoundingRequest
+import LanternProofs.JustificationArithmetic
+import LanternProofs.JustificationBits
+import LanternProofs.JustificationChoice
+import LanternProofs.JustificationDecision
+import LanternProofs.JustificationMemory
+import LanternProofs.JustificationRules
+import LanternProofs.JustificationSchedule
+import LanternProofs.JustificationSpans
 import LanternProofs.MatchingHeadArithmetic
 import LanternProofs.MatchingTargetArithmetic
 import LanternProofs.MergeTransitionBlock

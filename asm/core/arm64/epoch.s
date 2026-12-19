@@ -86,134 +86,175 @@ SPEC_FUNCTION process_justification_and_finalization
 SPEC_END process_justification_and_finalization
 .endif
 
-/*
- * x19 state, x20 total, x21 previous target balance, x22 current target balance,
- * x23 result, x24 justification bits, x25 current epoch, x26 previous epoch.
- * Locals: L old previous justified (40), L+48 old current justified (40),
- * L+96 previous epoch, L+104 current epoch, L+112 root (32).
- */
-SPEC_FUNCTION weigh_justification_and_finalization
-    ENTER 160
-    mov     x19, x0
-    ldr     x20, [x1]
-    ldr     x21, [x2]
-    ldr     x22, [x3]
-    mov     x23, x4
-    mov     x0, x19
-    add     x1, sp, #(L + 96)
-    bl      lantern_get_previous_epoch
-    mov     x0, x19
-    add     x1, sp, #(L + 104)
-    bl      lantern_get_current_epoch
-    ldr     x26, [sp, #(L + 96)]
-    ldr     x25, [sp, #(L + 104)]
-    /* Keep the old checkpoints; previous_justified_checkpoint = current_justified_checkpoint. */
-    ADDQ    x9, x19, BeaconState_previous_justified_checkpoint
-    add     x10, sp, #L
-    ldp     x11, x12, [x9]
-    stp     x11, x12, [x10]
-    ldp     x11, x12, [x9, #16]
-    stp     x11, x12, [x10, #16]
-    ldr     x11, [x9, #32]
-    str     x11, [x10, #32]
-    ADDQ    x9, x19, BeaconState_current_justified_checkpoint
-    add     x10, sp, #(L + 48)
-    ldp     x11, x12, [x9]
-    stp     x11, x12, [x10]
-    ldp     x11, x12, [x9, #16]
-    stp     x11, x12, [x10, #16]
-    ldr     x11, [x9, #32]
-    str     x11, [x10, #32]
-    ADDQ    x9, x19, BeaconState_previous_justified_checkpoint
-    add     x10, sp, #(L + 48)
-    ldp     x11, x12, [x10]
-    stp     x11, x12, [x9]
-    ldp     x11, x12, [x10, #16]
-    stp     x11, x12, [x9, #16]
-    ldr     x11, [x10, #32]
-    str     x11, [x9, #32]
-    /* justification_bits[1:] = justification_bits[:3]; justification_bits[0] = False */
-    ADDQ    x9, x19, BeaconState_justification_bits
-    ldrb    w24, [x9]
-    lsl     w24, w24, #1
-    and     w24, w24, #0xf
-    mov     x9, #3
-    mul     x10, x21, x9                    /* previous_epoch_target_balance * 3 >= total * 2 */
-    lsl     x11, x20, #1
-    cmp     x10, x11
-    b.lo    1f
-    mov     x0, x19
-    add     x1, sp, #(L + 96)
-    add     x2, sp, #(L + 112)
-    bl      lantern_get_block_root
-    CHECK_STATUS x23, 6f, 6f
-    ADDQ    x9, x19, BeaconState_current_justified_checkpoint
-    str     x26, [x9, #Checkpoint_epoch]
-    add     x9, x9, #Checkpoint_root
-    add     x10, sp, #(L + 112)
-    COPY32  x9, x10
-    orr     w24, w24, #2
-1:  mov     x9, #3
-    mul     x10, x22, x9                    /* current_epoch_target_balance * 3 >= total * 2 */
-    lsl     x11, x20, #1
-    cmp     x10, x11
+/* The four justification bits occupy one padded word. Checkpoint
+ * records follow immediately, in previous, current and finalized order. */
+.if BeaconState_previous_justified_checkpoint != BeaconState_justification_bits + 8 || BeaconState_current_justified_checkpoint != BeaconState_justification_bits + 48 || BeaconState_finalized_checkpoint != BeaconState_justification_bits + 88 || Checkpoint__mem != 40
+.error "justification layout"
+.endif
+SPEC_LEAF weigh_justification_and_finalization
+    /* Compare checked weights in spec order. A nonzero selection stores epoch + 1. */
+    ldr     x2, [x2]
+    mov     x8, x2
+    adds    x8, x8, x2
+    b.hs    98f
+    adds    x8, x8, x2
+    b.hs    98f
+    ldr     x1, [x1]
+    adds    x1, x1, x1
+    b.hs    98f
+    ldr     x5, [x0, #BeaconState_slot]
+    lsr     x5, x5, #LOG2_SLOTS_PER_EPOCH
+    movz    x7, #(BeaconState_justification_bits & 0xffff)
+    movk    x7, #(BeaconState_justification_bits >> 16), lsl #16
+    add     x7, x7, x0
+    ldr     x6, [x7]
+    lsl     x6, x6, #1
+    and     x6, x6, #14
+    movz    x2, #0
+    cmp     x8, x1
     b.lo    2f
-    mov     x0, x19
-    add     x1, sp, #(L + 104)
-    add     x2, sp, #(L + 112)
-    bl      lantern_get_block_root
-    CHECK_STATUS x23, 6f, 6f
-    ADDQ    x9, x19, BeaconState_current_justified_checkpoint
-    str     x25, [x9, #Checkpoint_epoch]
-    add     x9, x9, #Checkpoint_root
-    add     x10, sp, #(L + 112)
-    COPY32  x9, x10
-    orr     w24, w24, #1
-2:  ADDQ    x9, x19, BeaconState_justification_bits
-    strb    w24, [x9]
-    /* The four finality rules, in spec order; a later rule overrides an earlier one. */
-    mov     x12, #0                         /* the checkpoint to finalize: 0 none */
-    ldr     x9, [sp, #L]                    /* old previous justified epoch */
-    ldr     x10, [sp, #(L + 48)]            /* old current justified epoch */
-    and     w11, w24, #0xe                  /* bits[1:4] and old_previous + 3 == current */
-    cmp     w11, #0xe
-    b.ne    3f
-    add     x13, x9, #3
-    cmp     x13, x25
-    b.ne    3f
-    add     x12, sp, #L
-3:  and     w11, w24, #0x6                  /* bits[1:3] and old_previous + 2 == current */
-    cmp     w11, #0x6
+    mov     x2, x5
+    cmp     x2, #0
+    b.eq    1f
+    sub     x2, x2, #1
+1:
+    mov     x8, x2
+    lsl     x8, x8, #LOG2_SLOTS_PER_EPOCH
+    ldr     x9, [x0, #BeaconState_slot]
+    cmp     x8, x9
+    b.hs    97f
+    movz    x9, #SLOTS_PER_HISTORICAL_ROOT
+    adds    x8, x8, x9
+    b.hs    98f
+    add     x2, x2, #1
+    orr     x6, x6, #2
+2:
+    ldr     x3, [x3]
+    mov     x8, x3
+    adds    x8, x8, x3
+    b.hs    98f
+    adds    x8, x8, x3
+    b.hs    98f
+    cmp     x8, x1
+    b.lo    3f
+    mov     x2, x5
+    mov     x8, x2
+    lsl     x8, x8, #LOG2_SLOTS_PER_EPOCH
+    ldr     x9, [x0, #BeaconState_slot]
+    cmp     x8, x9
+    b.hs    97f
+    movz    x9, #SLOTS_PER_HISTORICAL_ROOT
+    adds    x8, x8, x9
+    b.hs    98f
+    add     x2, x2, #1
+    orr     x6, x6, #1
+3:
+    /* Use the original checkpoints for all four rules. Later matches win. */
+    movz    x1, #0
+    mov     x8, x6
+    and     x8, x8, #14
+    cmp     x8, #14
     b.ne    4f
-    add     x13, x9, #2
-    cmp     x13, x25
+    ldr     x3, [x7, #8]
+    adds    x3, x3, #3
+    b.hs    98f
+    cmp     x3, x5
     b.ne    4f
-    add     x12, sp, #L
-4:  and     w11, w24, #0x7                  /* bits[0:3] and old_current + 2 == current */
-    cmp     w11, #0x7
+    mov     x1, x7
+    add     x1, x1, #8
+4:
+    mov     x8, x6
+    and     x8, x8, #6
+    cmp     x8, #6
     b.ne    5f
-    add     x13, x10, #2
-    cmp     x13, x25
+    ldr     x3, [x7, #8]
+    adds    x3, x3, #2
+    b.hs    98f
+    cmp     x3, x5
     b.ne    5f
-    add     x12, sp, #(L + 48)
-5:  and     w11, w24, #0x3                  /* bits[0:2] and old_current + 1 == current */
-    cmp     w11, #0x3
-    b.ne    55f
-    add     x13, x10, #1
-    cmp     x13, x25
-    b.ne    55f
-    add     x12, sp, #(L + 48)
-55: cbz     x12, 56f
-    ADDQ    x9, x19, BeaconState_finalized_checkpoint
-    ldp     x10, x11, [x12]
-    stp     x10, x11, [x9]
-    ldp     x10, x11, [x12, #16]
-    stp     x10, x11, [x9, #16]
-    ldr     x10, [x12, #32]
-    str     x10, [x9, #32]
-56: str     xzr, [x23]
-6:  mov     x0, #LANTERN_OK
-    LEAVE 160
+    mov     x1, x7
+    add     x1, x1, #8
+5:
+    mov     x8, x6
+    and     x8, x8, #7
+    cmp     x8, #7
+    b.ne    6f
+    ldr     x3, [x7, #48]
+    adds    x3, x3, #2
+    b.hs    98f
+    cmp     x3, x5
+    b.ne    6f
+    mov     x1, x7
+    add     x1, x1, #48
+6:
+    mov     x8, x6
+    and     x8, x8, #3
+    cmp     x8, #3
+    b.ne    7f
+    ldr     x3, [x7, #48]
+    adds    x3, x3, #1
+    b.hs    98f
+    cmp     x3, x5
+    b.ne    7f
+    mov     x1, x7
+    add     x1, x1, #48
+7:
+    /* All checks passed. Commit finalized before overwriting either source. */
+    cmp     x1, #0
+    b.eq    8f
+    ldr     x8, [x1]
+    str     x8, [x7, #88]
+    ldr     x8, [x1, #8]
+    str     x8, [x7, #96]
+    ldr     x8, [x1, #16]
+    str     x8, [x7, #104]
+    ldr     x8, [x1, #24]
+    str     x8, [x7, #112]
+    ldr     x8, [x1, #32]
+    str     x8, [x7, #120]
+8:
+    str     x6, [x7]
+    ldr     x8, [x7, #48]
+    str     x8, [x7, #8]
+    ldr     x8, [x7, #56]
+    str     x8, [x7, #16]
+    ldr     x8, [x7, #64]
+    str     x8, [x7, #24]
+    ldr     x8, [x7, #72]
+    str     x8, [x7, #32]
+    ldr     x8, [x7, #80]
+    str     x8, [x7, #40]
+    cmp     x2, #0
+    b.eq    9f
+    sub     x2, x2, #1
+    str     x2, [x7, #48]
+    lsl     x2, x2, #LOG2_SLOTS_PER_EPOCH
+    and     x2, x2, #(SLOTS_PER_HISTORICAL_ROOT - 1)
+    lsl     x2, x2, #5
+    add     x2, x2, x0
+    ldr     x8, [x2, #(BeaconState_block_roots + 0)]
+    str     x8, [x7, #56]
+    ldr     x8, [x2, #(BeaconState_block_roots + 8)]
+    str     x8, [x7, #64]
+    ldr     x8, [x2, #(BeaconState_block_roots + 16)]
+    str     x8, [x7, #72]
+    ldr     x8, [x2, #(BeaconState_block_roots + 24)]
+    str     x8, [x7, #80]
+9:
+    movz    x8, #LANTERN_VALID
+    str     x8, [x4]
+    movz    x0, #LANTERN_OK
+    ret
+97:
+    movz    x8, #LANTERN_INVALID_BLOCK_ROOT_SLOT
+    str     x8, [x4]
+    movz    x0, #LANTERN_OK
+    ret
+98:
+    movz    x8, #LANTERN_INVALID_OVERFLOW
+    str     x8, [x4]
+    movz    x0, #LANTERN_OK
+    ret
 SPEC_END weigh_justification_and_finalization
 
 /* ---------------------------------------------------------------- Inactivity */

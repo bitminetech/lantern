@@ -187,3 +187,17 @@ Compile `bench/process_builder_pending_payments.c` for each Linux ISA with Clang
 | RISC-V QEMU | 1569.00 / 1603.52 / 1633.71 | 560.09 / 570.72 / 579.28 | 368 / 364 |
 
 Baseline sizes include padding through the next symbol and exclude callees. Leaf sizes use linked body lengths. QEMU timings describe this host and workload only.
+
+## Justification and finalization
+
+Compare the Gloas mainnet scalar body at `db931334d` with the leaf that checks balance products, root availability and checkpoint arithmetic before updating the state. The intervening builder payment change leaves the baseline body unchanged.
+
+On an AMD EPYC 4345P, compile `bench/weigh_justification_and_finalization.c` for each Linux ISA with Clang at `-O2 -static -fuse-ld=lld`. Pass the two executables in baseline then leaf order, each followed by its hexadecimal `lantern_gloas_weigh_justification_and_finalization` address from `llvm-nm -n`. Pin native x86-64 to CPU 10, QEMU ARM64 to CPU 11 and QEMU RISC-V to CPU 12. Discard a warmup pair and alternate order over nine timed pairs. Each sample uses `CLOCK_MONOTONIC_RAW` around 8,192 calls at slot 321. With total balance three, cycle through all four pairs of target balances one and two. Reset the bits and checkpoint epochs and check status, result, bits and all three epochs inside the loop.
+
+| Linux execution | Baseline ns/call (min / median / max) | Leaf ns/call (min / median / max) | Baseline / leaf bytes |
+|---|---:|---:|---:|
+| x86-64 native | 13.31 / 13.47 / 13.94 | 6.51 / 6.72 / 6.96 | 607 / 576 |
+| ARM64 QEMU | 136.73 / 137.51 / 139.08 | 48.60 / 48.91 / 49.10 | 640 / 596 |
+| RISC-V QEMU | 179.72 / 185.38 / 187.77 | 31.27 / 31.61 / 31.90 | 646 / 616 |
+
+Sizes exclude callees. QEMU timings describe this host and workload only.

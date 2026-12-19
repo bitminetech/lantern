@@ -494,15 +494,18 @@ lantern_weigh_justification_and_finalization(state, total_active_balance, previo
 
 ### Returns
 
-- `LANTERN_OK`: `result` is `LANTERN_VALID`, or the failed check of lantern_get_block_root.
+- Returns `LANTERN_OK` with `LANTERN_VALID` in `result` on success.
+- Returns `LANTERN_OK` with `LANTERN_INVALID_OVERFLOW` for checked arithmetic overflow or `LANTERN_INVALID_BLOCK_ROOT_SLOT` for an unavailable epoch root. Either error leaves the state unchanged.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- Supply a valid `BeaconState` for the selected fork and preset. The state and result must be separate from one another and from the three balance inputs. All pointers must be eight-byte aligned.
 
 ### Function does
 
-- Checks the scratch, and the room of each list it may append to, before it changes `state`; when either is short, returns `LANTERN_BUFFER_TOO_SMALL` with `state` unchanged.
+- Checks twice the total balance against three times each target balance. For each qualifying epoch, checks the start slot against the historical window before selecting its root.
+- Shifts the four justification bits, clears their padding and moves the old current checkpoint to the previous checkpoint. If both epochs qualify, the current epoch supplies the new current checkpoint.
+- Evaluates the four finalization rules in order using the original checkpoints and the updated bits. The last matching rule determines the finalized checkpoint.
 
 ### Function never
 
@@ -511,7 +514,7 @@ lantern_weigh_justification_and_finalization(state, total_active_balance, previo
 
 ### Limits
 
-- Stack of its own: 256 bytes on x86-64 (return address included), 256 bytes on ARM64, 256 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 

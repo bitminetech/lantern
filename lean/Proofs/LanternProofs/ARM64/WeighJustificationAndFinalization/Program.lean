@@ -1,0 +1,183 @@
+import LanternReference.GetIndexForNewBuilder
+import LanternModels.ARM64.lantern_weigh_justification_and_finalizationImage
+import LanternReference.WeighJustificationAndFinalization
+import LanternProofs.ARM64.ActivationChurn.Witness
+import LanternProofs.ARM64.lantern_compute_fork_data_root.Equal
+
+namespace Lantern.Proofs.ARM64.WeighJustificationAndFinalization
+
+open Arm64 Lantern.Models Lantern.Models.ARM64 Lantern.Contract
+open Lantern.Reference
+open Lantern.Reference.WeighJustificationAndFinalization
+open Lantern.Proofs.ARM64.Contract Lantern.Proofs.ARM64.Helpers Lantern.Proofs.ARM64.Helpers.Mem
+open Lantern.Proofs.ARM64.lantern_app_store_slot (r get put load movZ regOp retInst event immOp)
+open Lantern.ARM64.ForkDataRoot (field store)
+open Lantern.Models.ARM64.lantern_weigh_justification_and_finalization
+
+set_option maxRecDepth 16000
+set_option maxHeartbeats 2100000
+
+
+def words : Preset → Array (BitVec 32)
+  | .mainnet => words0
+  | .minimal => words1
+
+theorem size (pr : Preset) : (words pr).size = 149 := by cases pr <;> rfl
+
+def ops (pr : Preset) : Array Instr :=
+  #[field 2 2 0,
+    .logicalShift .W64 .ORR (r 8) .xzr (r 2) .LSL 0,
+    .addSubShift .W64 .ADDS (r 8) (r 8) (r 2) .LSL 0,
+    .bCond .CS 568,
+    .addSubShift .W64 .ADDS (r 8) (r 8) (r 2) .LSL 0,
+    .bCond .CS 560,
+    field 1 1 0,
+    .addSubShift .W64 .ADDS (r 1) (r 1) (r 1) .LSL 0,
+    .bCond .CS 548,
+    field 5 0 48,
+    .bitfield .W64 .UBFM (r 5) (r 5) (GetIndexForNewBuilder.log2SlotsPerEpoch pr) 63,
+    movZ 7 (if pr = .mainnet then 360 else 7016),
+    .moveWide .W64 .MOVK (r 7) (if pr = .mainnet then 41 else 0) 16,
+    .addSubShift .W64 .ADD (r 7) (r 7) (r 0) .LSL 0,
+    field 6 7 0,
+    .bitfield .W64 .UBFM (r 6) (r 6) 63 62,
+    .logicalImm .W64 .AND (r 6) (r 6) 0xe,
+    movZ 2 0x0,
+    .addSubShift .W64 .SUBS .xzr (r 8) (r 1) .LSL 0,
+    .bCond .CC 60,
+    .logicalShift .W64 .ORR (r 2) .xzr (r 5) .LSL 0,
+    .addSubImm .W64 .SUBS .xzr (r 2) 0x0 false,
+    .bCond .EQ 8,
+    immOp .SUB 2 2 0x1,
+    .logicalShift .W64 .ORR (r 8) .xzr (r 2) .LSL 0,
+    .bitfield .W64 .UBFM (r 8) (r 8) (if pr = .mainnet then 59 else 61) (if pr = .mainnet then 58 else 60),
+    field 9 0 48,
+    .addSubShift .W64 .SUBS .xzr (r 8) (r 9) .LSL 0,
+    .bCond .CS 452,
+    movZ 9 (if pr = .mainnet then 8192 else 64),
+    .addSubShift .W64 .ADDS (r 8) (r 8) (r 9) .LSL 0,
+    .bCond .CS 456,
+    immOp .ADD 2 2 0x1,
+    .logicalImm .W64 .ORR (r 6) (r 6) 0x2,
+    field 3 3 0,
+    .logicalShift .W64 .ORR (r 8) .xzr (r 3) .LSL 0,
+    .addSubShift .W64 .ADDS (r 8) (r 8) (r 3) .LSL 0,
+    .bCond .CS 432,
+    .addSubShift .W64 .ADDS (r 8) (r 8) (r 3) .LSL 0,
+    .bCond .CS 424,
+    .addSubShift .W64 .SUBS .xzr (r 8) (r 1) .LSL 0,
+    .bCond .CC 48,
+    .logicalShift .W64 .ORR (r 2) .xzr (r 5) .LSL 0,
+    .logicalShift .W64 .ORR (r 8) .xzr (r 2) .LSL 0,
+    .bitfield .W64 .UBFM (r 8) (r 8) (if pr = .mainnet then 59 else 61) (if pr = .mainnet then 58 else 60),
+    field 9 0 48,
+    .addSubShift .W64 .SUBS .xzr (r 8) (r 9) .LSL 0,
+    .bCond .CS 376,
+    movZ 9 (if pr = .mainnet then 8192 else 64),
+    .addSubShift .W64 .ADDS (r 8) (r 8) (r 9) .LSL 0,
+    .bCond .CS 380,
+    immOp .ADD 2 2 0x1,
+    .logicalImm .W64 .ORR (r 6) (r 6) 0x1,
+    movZ 1 0x0,
+    .logicalShift .W64 .ORR (r 8) .xzr (r 6) .LSL 0,
+    .logicalImm .W64 .AND (r 8) (r 8) 0xe,
+    .addSubImm .W64 .SUBS .xzr (r 8) 0xe false,
+    .bCond .NE 32,
+    field 3 7 8,
+    .addSubImm .W64 .ADDS (r 3) (r 3) 0x3 false,
+    .bCond .CS 340,
+    .addSubShift .W64 .SUBS .xzr (r 3) (r 5) .LSL 0,
+    .bCond .NE 12,
+    .logicalShift .W64 .ORR (r 1) .xzr (r 7) .LSL 0,
+    immOp .ADD 1 1 0x8,
+    .logicalShift .W64 .ORR (r 8) .xzr (r 6) .LSL 0,
+    .logicalImm .W64 .AND (r 8) (r 8) 0x6,
+    .addSubImm .W64 .SUBS .xzr (r 8) 0x6 false,
+    .bCond .NE 32,
+    field 3 7 8,
+    .addSubImm .W64 .ADDS (r 3) (r 3) 0x2 false,
+    .bCond .CS 296,
+    .addSubShift .W64 .SUBS .xzr (r 3) (r 5) .LSL 0,
+    .bCond .NE 12,
+    .logicalShift .W64 .ORR (r 1) .xzr (r 7) .LSL 0,
+    immOp .ADD 1 1 0x8,
+    .logicalShift .W64 .ORR (r 8) .xzr (r 6) .LSL 0,
+    .logicalImm .W64 .AND (r 8) (r 8) 0x7,
+    .addSubImm .W64 .SUBS .xzr (r 8) 0x7 false,
+    .bCond .NE 32,
+    field 3 7 48,
+    .addSubImm .W64 .ADDS (r 3) (r 3) 0x2 false,
+    .bCond .CS 252,
+    .addSubShift .W64 .SUBS .xzr (r 3) (r 5) .LSL 0,
+    .bCond .NE 12,
+    .logicalShift .W64 .ORR (r 1) .xzr (r 7) .LSL 0,
+    immOp .ADD 1 1 0x30,
+    .logicalShift .W64 .ORR (r 8) .xzr (r 6) .LSL 0,
+    .logicalImm .W64 .AND (r 8) (r 8) 0x3,
+    .addSubImm .W64 .SUBS .xzr (r 8) 0x3 false,
+    .bCond .NE 32,
+    field 3 7 48,
+    .addSubImm .W64 .ADDS (r 3) (r 3) 0x1 false,
+    .bCond .CS 208,
+    .addSubShift .W64 .SUBS .xzr (r 3) (r 5) .LSL 0,
+    .bCond .NE 12,
+    .logicalShift .W64 .ORR (r 1) .xzr (r 7) .LSL 0,
+    immOp .ADD 1 1 0x30,
+    .addSubImm .W64 .SUBS .xzr (r 1) 0x0 false,
+    .bCond .EQ 44,
+    field 8 1 0,
+    store 8 7 88,
+    field 8 1 8,
+    store 8 7 96,
+    field 8 1 16,
+    store 8 7 104,
+    field 8 1 24,
+    store 8 7 112,
+    field 8 1 32,
+    store 8 7 120,
+    store 6 7 0,
+    field 8 7 48,
+    store 8 7 8,
+    field 8 7 56,
+    store 8 7 16,
+    field 8 7 64,
+    store 8 7 24,
+    field 8 7 72,
+    store 8 7 32,
+    field 8 7 80,
+    store 8 7 40,
+    .addSubImm .W64 .SUBS .xzr (r 2) 0x0 false,
+    .bCond .EQ 60,
+    immOp .SUB 2 2 0x1,
+    store 2 7 48,
+    .bitfield .W64 .UBFM (r 2) (r 2) (if pr = .mainnet then 59 else 61) (if pr = .mainnet then 58 else 60),
+    .logicalImm .W64 .AND (r 2) (r 2) (if pr = .mainnet then 8191 else 63),
+    .bitfield .W64 .UBFM (r 2) (r 2) 59 58,
+    .addSubShift .W64 .ADD (r 2) (r 2) (r 0) .LSL 0,
+    field 8 2 184,
+    store 8 7 56,
+    field 8 2 192,
+    store 8 7 64,
+    field 8 2 200,
+    store 8 7 72,
+    field 8 2 208,
+    store 8 7 80,
+    movZ 8 0x0,
+    store 8 4 0,
+    movZ 0 0x0,
+    retInst,
+    movZ 8 0x2,
+    store 8 4 0,
+    movZ 0 0x0,
+    retInst,
+    movZ 8 0x4,
+    store 8 4 0,
+    movZ 0 0x0,
+    retInst]
+
+theorem decoded (pr : Preset) (i : Fin 149) :
+    decode ((words pr)[i.val]'(by rw [size]; exact i.isLt)) =
+      some (ops pr)[i.val]! := by
+  cases pr <;> decide +revert
+
+end Lantern.Proofs.ARM64.WeighJustificationAndFinalization

@@ -91,118 +91,183 @@ SPEC_FUNCTION process_justification_and_finalization
 SPEC_END process_justification_and_finalization
 .endif
 
-/* dst (40 bytes, a Checkpoint) = src. Uses a6. */
-.macro COPY_CHECKPOINT dst, src
-    ld      a6, 0(\src)
-    sd      a6, 0(\dst)
-    ld      a6, 8(\src)
-    sd      a6, 8(\dst)
-    ld      a6, 16(\src)
-    sd      a6, 16(\dst)
-    ld      a6, 24(\src)
-    sd      a6, 24(\dst)
-    ld      a6, 32(\src)
-    sd      a6, 32(\dst)
-.endm
-
-/*
- * s1 state, s2 total, s3 previous target balance, s4 current target balance,
- * s5 result, s6 justification bits, s7 current epoch, s8 previous epoch.
- * Locals: L old previous justified (40), L+48 old current justified (40),
- * L+96 previous epoch, L+104 current epoch, L+112 root (32).
- */
-SPEC_FUNCTION weigh_justification_and_finalization
-    ENTER 160
-    mv      s1, a0
-    ld      s2, 0(a1)
-    ld      s3, 0(a2)
-    ld      s4, 0(a3)
-    mv      s5, a4
-    mv      a0, s1
-    addi    a1, sp, (L + 96)
-    call    lantern_get_previous_epoch
-    mv      a0, s1
-    addi    a1, sp, (L + 104)
-    call    lantern_get_current_epoch
-    ld      s8, (L + 96)(sp)
-    ld      s7, (L + 104)(sp)
-    ADDQ    t0, s1, BeaconState_previous_justified_checkpoint   # keep the old checkpoints
-    addi    t1, sp, L
-    COPY_CHECKPOINT t1, t0
-    ADDQ    t0, s1, BeaconState_current_justified_checkpoint
-    addi    t1, sp, (L + 48)
-    COPY_CHECKPOINT t1, t0
-    ADDQ    t0, s1, BeaconState_previous_justified_checkpoint   # previous = current
-    COPY_CHECKPOINT t0, t1
-    ADDQ    t0, s1, BeaconState_justification_bits              # bits[1:] = bits[:3]; bits[0] = False
-    lbu     s6, 0(t0)
-    slli    s6, s6, 1
-    andi    s6, s6, 0xf
-    li      t0, 3
-    mul     t1, s3, t0                      # previous_epoch_target_balance * 3 >= total * 2
-    slli    t2, s2, 1
-    bltu    t1, t2, 1f
-    mv      a0, s1
-    addi    a1, sp, (L + 96)
-    addi    a2, sp, (L + 112)
-    call    lantern_get_block_root
-    CHECK_STATUS s5, 6f, 6f
-    ADDQ    t0, s1, BeaconState_current_justified_checkpoint
-    sd      s8, Checkpoint_epoch(t0)
-    addi    t0, t0, Checkpoint_root
-    addi    t1, sp, (L + 112)
-    COPY32  t0, t1
-    ori     s6, s6, 2
-1:  li      t0, 3
-    mul     t1, s4, t0                      # current_epoch_target_balance * 3 >= total * 2
-    slli    t2, s2, 1
-    bltu    t1, t2, 2f
-    mv      a0, s1
-    addi    a1, sp, (L + 104)
-    addi    a2, sp, (L + 112)
-    call    lantern_get_block_root
-    CHECK_STATUS s5, 6f, 6f
-    ADDQ    t0, s1, BeaconState_current_justified_checkpoint
-    sd      s7, Checkpoint_epoch(t0)
-    addi    t0, t0, Checkpoint_root
-    addi    t1, sp, (L + 112)
-    COPY32  t0, t1
-    ori     s6, s6, 1
-2:  ADDQ    t0, s1, BeaconState_justification_bits
-    sb      s6, 0(t0)
-    li      t3, 0                           # the checkpoint to finalize: 0 none
-    ld      t0, L(sp)                       # old previous justified epoch
-    ld      t1, (L + 48)(sp)                # old current justified epoch
-    andi    t2, s6, 0xe                     # bits[1:4] and old_previous + 3 == current
-    li      t4, 0xe
-    bne     t2, t4, 3f
-    addi    t4, t0, 3
-    bne     t4, s7, 3f
-    addi    t3, sp, L
-3:  andi    t2, s6, 0x6                     # bits[1:3] and old_previous + 2 == current
-    li      t4, 0x6
-    bne     t2, t4, 4f
-    addi    t4, t0, 2
-    bne     t4, s7, 4f
-    addi    t3, sp, L
-4:  andi    t2, s6, 0x7                     # bits[0:3] and old_current + 2 == current
-    li      t4, 0x7
-    bne     t2, t4, 5f
-    addi    t4, t1, 2
-    bne     t4, s7, 5f
-    addi    t3, sp, (L + 48)
-5:  andi    t2, s6, 0x3                     # bits[0:2] and old_current + 1 == current
-    li      t4, 0x3
-    bne     t2, t4, 55f
-    addi    t4, t1, 1
-    bne     t4, s7, 55f
-    addi    t3, sp, (L + 48)
-55: beqz    t3, 56f
-    ADDQ    t0, s1, BeaconState_finalized_checkpoint
-    COPY_CHECKPOINT t0, t3
-56: sd      zero, 0(s5)
-6:  li      a0, LANTERN_OK
-    LEAVE 160
+/* The four justification bits occupy one padded word. Checkpoint
+ * records follow immediately, in previous, current and finalized order. */
+.if BeaconState_previous_justified_checkpoint != BeaconState_justification_bits + 8 || BeaconState_current_justified_checkpoint != BeaconState_justification_bits + 48 || BeaconState_finalized_checkpoint != BeaconState_justification_bits + 88 || Checkpoint__mem != 40
+.error "justification layout"
+.endif
+SPEC_LEAF weigh_justification_and_finalization
+    .option push
+    .option norvc
+    /* Compare checked weights in spec order. A nonzero selection stores epoch + 1. */
+    ld      a2, 0(a2)
+    mv      t0, a2
+    mv      t2, t0
+    add     t0, t0, a2
+    bltu    t0, t2, 98f
+    mv      t2, t0
+    add     t0, t0, a2
+    bltu    t0, t2, 98f
+    ld      a1, 0(a1)
+    mv      t2, a1
+    add     a1, a1, a1
+    bltu    a1, t2, 98f
+    ld      a5, BeaconState_slot(a0)
+    srli    a5, a5, LOG2_SLOTS_PER_EPOCH
+    lui     a7, ((BeaconState_justification_bits + 2048) >> 12)
+    addi    a7, a7, (((BeaconState_justification_bits + 2048) & 4095) - 2048)
+    add     a7, a7, a0
+    ld      a6, 0(a7)
+    slli    a6, a6, 1
+    andi    a6, a6, 14
+    li      a2, 0
+    bltu    t0, a1, 2f
+    mv      a2, a5
+    beq     a2, zero, 1f
+    addi    a2, a2, -1
+1:
+    mv      t0, a2
+    slli    t0, t0, LOG2_SLOTS_PER_EPOCH
+    ld      t3, BeaconState_slot(a0)
+    bgeu    t0, t3, 97f
+    li      t3, (SLOTS_PER_HISTORICAL_ROOT >> 4)
+    slli    t3, t3, 4
+    mv      t2, t0
+    add     t0, t0, t3
+    bltu    t0, t2, 98f
+    addi    a2, a2, 1
+    ori     a6, a6, 2
+2:
+    ld      a3, 0(a3)
+    mv      t0, a3
+    mv      t2, t0
+    add     t0, t0, a3
+    bltu    t0, t2, 98f
+    mv      t2, t0
+    add     t0, t0, a3
+    bltu    t0, t2, 98f
+    bltu    t0, a1, 3f
+    mv      a2, a5
+    mv      t0, a2
+    slli    t0, t0, LOG2_SLOTS_PER_EPOCH
+    ld      t3, BeaconState_slot(a0)
+    bgeu    t0, t3, 97f
+    li      t3, (SLOTS_PER_HISTORICAL_ROOT >> 4)
+    slli    t3, t3, 4
+    mv      t2, t0
+    add     t0, t0, t3
+    bltu    t0, t2, 98f
+    addi    a2, a2, 1
+    ori     a6, a6, 1
+3:
+    /* Use the original checkpoints for all four rules. Later matches win. */
+    li      a1, 0
+    mv      t0, a6
+    andi    t0, t0, 14
+    li      t1, 14
+    bne     t0, t1, 4f
+    ld      a3, 8(a7)
+    mv      t2, a3
+    addi    a3, a3, 3
+    bltu    a3, t2, 98f
+    bne     a3, a5, 4f
+    mv      a1, a7
+    addi    a1, a1, 8
+4:
+    mv      t0, a6
+    andi    t0, t0, 6
+    li      t1, 6
+    bne     t0, t1, 5f
+    ld      a3, 8(a7)
+    mv      t2, a3
+    addi    a3, a3, 2
+    bltu    a3, t2, 98f
+    bne     a3, a5, 5f
+    mv      a1, a7
+    addi    a1, a1, 8
+5:
+    mv      t0, a6
+    andi    t0, t0, 7
+    li      t1, 7
+    bne     t0, t1, 6f
+    ld      a3, 48(a7)
+    mv      t2, a3
+    addi    a3, a3, 2
+    bltu    a3, t2, 98f
+    bne     a3, a5, 6f
+    mv      a1, a7
+    addi    a1, a1, 48
+6:
+    mv      t0, a6
+    andi    t0, t0, 3
+    li      t1, 3
+    bne     t0, t1, 7f
+    ld      a3, 48(a7)
+    mv      t2, a3
+    addi    a3, a3, 1
+    bltu    a3, t2, 98f
+    bne     a3, a5, 7f
+    mv      a1, a7
+    addi    a1, a1, 48
+7:
+    /* All checks passed. Commit finalized before overwriting either source. */
+    beq     a1, zero, 8f
+    ld      t0, 0(a1)
+    sd      t0, 88(a7)
+    ld      t0, 8(a1)
+    sd      t0, 96(a7)
+    ld      t0, 16(a1)
+    sd      t0, 104(a7)
+    ld      t0, 24(a1)
+    sd      t0, 112(a7)
+    ld      t0, 32(a1)
+    sd      t0, 120(a7)
+8:
+    sd      a6, 0(a7)
+    ld      t0, 48(a7)
+    sd      t0, 8(a7)
+    ld      t0, 56(a7)
+    sd      t0, 16(a7)
+    ld      t0, 64(a7)
+    sd      t0, 24(a7)
+    ld      t0, 72(a7)
+    sd      t0, 32(a7)
+    ld      t0, 80(a7)
+    sd      t0, 40(a7)
+    beq     a2, zero, 9f
+    addi    a2, a2, -1
+    sd      a2, 48(a7)
+    slli    a2, a2, LOG2_SLOTS_PER_EPOCH
+    li      t3, (SLOTS_PER_HISTORICAL_ROOT >> 4)
+    slli    t3, t3, 4
+    addi    t3, t3, -1
+    and     a2, a2, t3
+    slli    a2, a2, 5
+    add     a2, a2, a0
+    ld      t0, (BeaconState_block_roots + 0)(a2)
+    sd      t0, 56(a7)
+    ld      t0, (BeaconState_block_roots + 8)(a2)
+    sd      t0, 64(a7)
+    ld      t0, (BeaconState_block_roots + 16)(a2)
+    sd      t0, 72(a7)
+    ld      t0, (BeaconState_block_roots + 24)(a2)
+    sd      t0, 80(a7)
+9:
+    li      t0, LANTERN_VALID
+    sd      t0, 0(a4)
+    li      a0, LANTERN_OK
+    ret
+97:
+    li      t0, LANTERN_INVALID_BLOCK_ROOT_SLOT
+    sd      t0, 0(a4)
+    li      a0, LANTERN_OK
+    ret
+98:
+    li      t0, LANTERN_INVALID_OVERFLOW
+    sd      t0, 0(a4)
+    li      a0, LANTERN_OK
+    ret
+    .option pop
 SPEC_END weigh_justification_and_finalization
 
 /* ---------------------------------------------------------------- Inactivity */
