@@ -31,11 +31,11 @@ variable {idx : Nat}
 abbrev Walk (e : Env) := DWalk e.prog e.mkEvent 0
 
 theorem ready0 (ha : admitted e m a) : Ready e 0 e.state := by
-  exact ⟨by rw [ha.2.pc,ha.1.offset],ha.2.running,rfl,fun _ _ _ => rfl,
+  exact ⟨by rw [ha.2.pc,ha.1.offset],ha.2.running,rfl,VectorFrame.refl _,fun _ _ _ => rfl,
     ⟨fun _ _ => rfl,fun _ => rfl,fun _ hz => hz⟩⟩
 
 theorem finish (ha : admitted e m a) (h : Ready e i s) (last : i = 102 ∨ i = 104) :
-    ∃ f, Walk e s f [ev e i] ∧ Returned e f ∧ f.mem = s.mem ∧ get f 0 = get s 0 := by
+    ∃ f, Walk e s f [ev e i] ∧ (Returned e f ∧ VectorFrame f e.state) ∧ f.mem = s.mem ∧ get f 0 = get s 0 := by
   have hf : e.prog.fetchMem s.mem s.pc = some retInst := by
     have f := fetch (s := s) ha.1 (h.loaded ha) ⟨i,by omega⟩ h.pc
     exact f.trans (by rcases last with rfl|rfl <;> rfl)
@@ -45,8 +45,8 @@ theorem finish (ha : admitted e m a) (h : Ready e i s) (last : i = 102 ∨ i = 1
       exact Event.mk.injEq .. |>.mpr ⟨h.pc,h.sp,rfl,rfl⟩
     rw [← evr,← retStep e.prog s]
     exact .last h.running hf rfl h.running
-  exact ⟨_,run,⟨h.saved 30 (by decide) (by decide),h.sp,
-    fun j lo hi => h.saved j (by omega) (by omega),h.saved 18 (by decide) (by decide)⟩,rfl,rfl⟩
+  exact ⟨_,run,⟨⟨h.saved 30 (by decide) (by decide),h.sp,
+    fun j lo hi => h.saved j (by omega) (by omega),h.saved 18 (by decide) (by decide)⟩,⟨h.vectors.1,h.vectors.2⟩⟩,rfl,rfl⟩
 
 theorem lastAt (last : EndAt) :
     returnAt last = 102 ∨ returnAt last = 104 := by

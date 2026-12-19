@@ -76,7 +76,7 @@ ev e (baseOf site+2) [⟨false,addr ((region a site).src + idx),16⟩, ⟨false,
       simp only [dataAccesses,evalAddrMode,r,loc0,next0,SimdMemSize.bytes]
       rfl,rfl⟩)
   have h1 : Ready e (baseOf site+3) s1 :=
-    ⟨forward (s:=((s0.writeVReg128 0#5 (s.mem.read128 (addr (q.src+(idx+0))))).writeVReg128 1#5 (s.mem.read128 (addr (q.src+(idx+16)))))) h0.pc,h.running,h.sp,h.saved,st0⟩
+    ⟨forward (s:=((s0.writeVReg128 0#5 (s.mem.read128 (addr (q.src+(idx+0))))).writeVReg128 1#5 (s.mem.read128 (addr (q.src+(idx+16)))))) h0.pc,h.running,h.sp,h0.vectors.pair 0 1 (by decide) (by decide) _ _,h.saved,st0⟩
   let s2 := ((s1.writeVReg128 2#5 (s.mem.read128 (addr (q.src+(idx+32))))).writeVReg128 3#5 (s.mem.read128 (addr (q.src+(idx+48))))).advancePC
   have loc1 : s1.readReg64 (argReg 1) + 32 = addr (q.src+(idx+32)) := by
     change get s 1 + 32#64 = _
@@ -98,7 +98,7 @@ ev e (baseOf site+2) [⟨false,addr ((region a site).src + idx),16⟩, ⟨false,
       simp only [dataAccesses,evalAddrMode,r,loc1,next1,SimdMemSize.bytes]
       rfl,rfl⟩)
   have h2 : Ready e (baseOf site+4) s2 :=
-    ⟨forward (s:=((s1.writeVReg128 2#5 (s.mem.read128 (addr (q.src+(idx+32))))).writeVReg128 3#5 (s.mem.read128 (addr (q.src+(idx+48)))))) h1.pc,h.running,h.sp,h.saved,st0⟩
+    ⟨forward (s:=((s1.writeVReg128 2#5 (s.mem.read128 (addr (q.src+(idx+32))))).writeVReg128 3#5 (s.mem.read128 (addr (q.src+(idx+48)))))) h1.pc,h.running,h.sp,h1.vectors.pair 2 3 (by decide) (by decide) _ _,h.saved,st0⟩
   let m16 := m0.write128 (addr (q.dst+(idx+0))) (s.mem.read128 (addr (q.src+(idx+0))))
   have pair0 := vector16 ha he v (idx:=idx) (n:=0) (by omega) (b:=s.mem) (c:=m0) st0 mv0
   have st16 : Stable e m16 := pair0.1
@@ -130,7 +130,7 @@ ev e (baseOf site+2) [⟨false,addr ((region a site).src + idx),16⟩, ⟨false,
       simp only [dataAccesses,evalAddrMode,r,loc2,next2,SimdMemSize.bytes]
       rfl,rfl⟩)
   have h3 : Ready e (baseOf site+5) s3 :=
-    ⟨forward (s:=(s2.setMem m32)) h2.pc,h.running,h.sp,h.saved,st32⟩
+    ⟨forward (s:=(s2.setMem m32)) h2.pc,h.running,h.sp,⟨h2.vectors.1,h2.vectors.2⟩,h.saved,st32⟩
   let m48 := m32.write128 (addr (q.dst+(idx+32))) (s.mem.read128 (addr (q.src+(idx+32))))
   have pair32 := vector16 ha he v (idx:=idx) (n:=32) (by omega) (b:=s.mem) (c:=m32) st32 mv32
   have st48 : Stable e m48 := pair32.1
@@ -162,7 +162,7 @@ ev e (baseOf site+2) [⟨false,addr ((region a site).src + idx),16⟩, ⟨false,
       simp only [dataAccesses,evalAddrMode,r,loc3,next3,SimdMemSize.bytes]
       rfl,rfl⟩)
   have h4 : Ready e (baseOf site+6) s4 :=
-    ⟨forward (s:=(s3.setMem m64)) h3.pc,h.running,h.sp,h.saved,st64⟩
+    ⟨forward (s:=(s3.setMem m64)) h3.pc,h.running,h.sp,⟨h3.vectors.1,h3.vectors.2⟩,h.saved,st64⟩
   exact ⟨s4,h4,p0.join (p1.join (p2.join p3)),mv64,fun _ => rfl⟩
 
 end Lantern.Proofs.ARM64.StoreCopy

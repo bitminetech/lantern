@@ -32,7 +32,7 @@ variable {idx : Nat}
 theorem run (ha : admitted e m a) (he : Entry m a) {last : EndAt} {path : Tape}
     (sched : Schedule 64 a last path) :
     ∃ f, Walk e e.state f (trace e a last path) ∧
-      Returned e f ∧ Result m a (get f 0).toNat f.mem.read8 ∧
+      (Returned e f ∧ VectorFrame f e.state) ∧ Result m a (get f 0).toNat f.mem.read8 ∧
       (∀ q, ¬Writable a q → f.mem.read8 q = m q) := by
   obtain ⟨t,h,steps,frame,res⟩ := route ha he sched (ready0 ha) (funext ha.2.memory)
       (ha.2.argRegs 0 (by change 0 < 3; decide))

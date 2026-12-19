@@ -31,7 +31,7 @@ def machine : Machine Args where
   admissible := admitted
   stack := stack
   exec := Exec
-  returned := Returned
+  returned e s := Returned e s ∧ VectorFrame s e.state
   samePublic := SamePublic
 
 attribute [local irreducible] trace

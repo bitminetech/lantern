@@ -50,10 +50,28 @@ theorem forward (h : s.pc = atPC e i) : s.advancePC.pc = atPC e (i+1) := by
   change s.pc + 4#64 = _
   rw [h,atPC,atPC,Nat.mul_add,Nat.mul_one,addr,addr,BitVec.ofNat_add,BitVec.add_assoc]
 
+/-- Preserve the full 128 bits of v8 through v15 and the status register. -/
+def VectorFrame (s b : State) : Prop :=
+  s.fpsr = b.fpsr ∧ ∀ j : BitVec 5, 8 ≤ j.toNat → j.toNat ≤ 15 →
+    s.readVReg128 j = b.readVReg128 j
+
+theorem VectorFrame.refl (s : State) : VectorFrame s s := ⟨rfl,fun _ _ _ => rfl⟩
+
+theorem VectorFrame.pair {s b : State} (h : VectorFrame s b)
+    (i k : BitVec 5) (hi : i.toNat < 8) (hk : k.toNat < 8) (x y : BitVec 128) :
+    VectorFrame (((s.writeVReg128 i x).writeVReg128 k y).advancePC) b := by
+  refine ⟨h.1,fun j lo up => ?_⟩
+  have ni : j ≠ i := by intro eq;subst j;omega
+  have nk : j ≠ k := by intro eq;subst j;omega
+  change ((s.writeVReg128 i x).writeVReg128 k y).readVReg128 j = _
+  simpa only [State.readVReg128,State.writeVReg128,VRegFile.read,VRegFile.write,
+    ni,nk,ite_false,Ne.symm ni,Ne.symm nk] using h.2 j lo up
+
 structure Ready (e : Env) (i : Nat) (s : State) : Prop where
   pc : s.pc = atPC e i
   running : s.status = .Running
   sp : s.sp = e.state.sp
+  vectors : VectorFrame s e.state
   saved : ∀ j, 18 ≤ j → j ≤ 30 → get s j = get e.state j
   stable : Stable e s.mem
 
@@ -106,7 +124,7 @@ theorem register (ha : admitted e m a) (h : Ready e i s) (hi : i < 105)
       simp only [BitVec.toNat_ofNat] at this
       omega
     rw [getNext,getPutOther _ _ _ _ ne]
-  refine ⟨_,⟨forward (s := put s j v) h.pc,h.running,h.sp,?_,h.stable⟩,one ha h hi code nr nc cpu kind obs,?_,same,rfl⟩
+  refine ⟨_,⟨forward (s := put s j v) h.pc,h.running,h.sp,⟨h.vectors.1,h.vectors.2⟩,?_,h.stable⟩,one ha h hi code nr nc cpu kind obs,?_,same,rfl⟩
   · intro r l u
     exact (same r (by omega) (by omega)).trans (h.saved r l u)
   · rw [getNext,getPutSame _ _ _ (by intro hh;have := congrArg BitVec.toNat hh;simp only [BitVec.toNat_ofNat] at this;omega)]
@@ -180,7 +198,7 @@ theorem publish (ha : admitted e m a) (h : Ready e i s) (hi : i < 105)
   have obs : mkEvent (store src dest (addr off)) s = ev e i (wr p 8) :=
     Event.mk.injEq .. |>.mpr ⟨h.pc,h.sp,congrArg (fun p => [DataAccess.mk true p 8]) eq,rfl⟩
   have same := read8_write64_outside s.mem p fit (addr v)
-  exact ⟨(s.setMem b).advancePC,⟨forward (s := s.setMem b) h.pc,h.running,h.sp,h.saved,stable⟩,
+  exact ⟨(s.setMem b).advancePC,⟨forward (s := s.setMem b) h.pc,h.running,h.sp,⟨h.vectors.1,h.vectors.2⟩,h.saved,stable⟩,
     one ha h hi op rfl rfl cpu _ obs,⟨(readLE_write64 s.mem _ (addr v) fit).trans
       (Nat.mod_eq_of_lt valid),same⟩,fun _ => rfl⟩
 
@@ -202,7 +220,7 @@ theorem branch (ha : admitted e m a) (h : Ready e i s) (hi : i < 105)
     · rw [ite_eq_left (test.mpr yes),ite_eq_left yes,h.pc,dest]
     · rw [ite_eq_right (mt test.mp yes),ite_eq_right yes]
       exact congrArg s.setPC (forward h.pc)
-  refine ⟨t,⟨rfl,h.running,h.sp,h.saved,h.stable⟩,
+  refine ⟨t,⟨rfl,h.running,h.sp,⟨h.vectors.1,h.vectors.2⟩,h.saved,h.stable⟩,
     one ha h hi code rfl rfl cpu [] ?_,rfl,fun _ => rfl⟩
   exact Event.mk.injEq .. |>.mpr ⟨h.pc,h.sp,rfl,rfl⟩
 

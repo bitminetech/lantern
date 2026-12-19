@@ -81,7 +81,7 @@ theorem runOffset (ha : admitted e m a) (_he : Entry m a)
     intro eq
     have := congrArg BitVec.toNat eq;simp only [BitVec.toNat_ofNat] at this;omega
   have h13 : Ready e 13 s13 :=
-    ⟨forward (s:=(put s12 6 (addr (offsetOf a))).setPState ps) h12.pc,h12.running,h12.sp,
+    ⟨forward (s:=(put s12 6 (addr (offsetOf a))).setPState ps) h12.pc,h12.running,h12.sp,⟨h12.vectors.1,h12.vectors.2⟩,
       fun j l r => (r12 j (by omega) (by omega)).trans (h12.saved j l r),h12.stable⟩
   have p12 := one ha h12 (by decide) (op:=immOp .ADDS 6 6 2224) rfl rfl rfl cpu []
     (Event.mk.injEq .. |>.mpr ⟨h12.pc,h12.sp,rfl,rfl⟩)

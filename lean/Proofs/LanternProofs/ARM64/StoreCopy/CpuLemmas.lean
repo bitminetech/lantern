@@ -74,7 +74,7 @@ theorem compareImm (ha : admitted e m a) (h : Ready e i s) (hi : i < 105)
       t.pstate = (AddWithCarry64 (get s x) (~~~y.zeroExtend 64) true).2 ∧
       t.mem = s.mem ∧ ∀ d, get t d = get s d := by
   let v := s.setPState (AddWithCarry64 (get s x) (~~~y.zeroExtend 64) true).2
-  refine ⟨v.advancePC,⟨?_,h.running,h.sp,h.saved,h.stable⟩,
+  refine ⟨v.advancePC,⟨?_,h.running,h.sp,⟨h.vectors.1,h.vectors.2⟩,h.saved,h.stable⟩,
     one ha h hi code rfl rfl (by simp [Program.evalInst,execInstWithSvc,evalAddSub,State.readReg,State.writeReg,State.writeReg64];rfl) [] ?_,rfl,rfl,fun _ => rfl⟩
   · exact forward (s := v) h.pc
   · exact Event.mk.injEq .. |>.mpr ⟨h.pc,h.sp,rfl,rfl⟩
