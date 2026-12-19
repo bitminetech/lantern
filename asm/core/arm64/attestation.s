@@ -2543,54 +2543,82 @@ SPEC_LEAF get_ptc
     ret
 SPEC_END get_ptc
 
-/* x19 payload attestation, x20 out, x21 the committee, x22 index, x23 the cursor of attesting_indices. */
-SPEC_FUNCTION get_indexed_payload_attestation
-    ENTER 80
-    mov     x19, x1
-    mov     x20, x3
-    MOVQ    x9, IndexedPayloadAttestation__fixed + 8 * PTC_SIZE
-    ldr     x10, [x20]
-    cmp     x10, x9
+/* Read one aggregation word at a time. The minimal preset uses only its low
+ * 16 bits. The input cursor then points to the data and signature, which are
+ * contiguous in both layouts. Tail-call the sort on the selected seats. */
+.set IPA_WORDS, (PTC_SIZE + 63) / 64
+.set IPA_BITS, PTC_SIZE / IPA_WORDS
+.if PayloadAttestation_data != 8 * IPA_WORDS || PayloadAttestation_signature != 8 * IPA_WORDS + 48
+.error "unexpected payload attestation layout"
+.endif
+.if IndexedPayloadAttestation_data != 24 || IndexedPayloadAttestation_signature != 72 || IndexedPayloadAttestation__fixed != 168
+.error "unexpected indexed payload attestation layout"
+.endif
+SPEC_LEAF get_indexed_payload_attestation
+    ldr     x4, [x3]
+    mov     x5, #(IndexedPayloadAttestation__fixed + 8 * PTC_SIZE)
+    cmp     x4, x5
+    b.lo    8f
+    ldr     x4, [x1, #(PayloadAttestation_data + PayloadAttestationData_slot)]
+    ldr     x5, [x0, #BeaconState_slot]
+    ldr     x6, [x2, #CONFIG_GLOAS_FORK_EPOCH]
+    lsr     x7, x4, #LOG2_SLOTS_PER_EPOCH
+    lsr     x5, x5, #LOG2_SLOTS_PER_EPOCH
+    cmp     x7, x6
     b.lo    9f
-    ldr     x1, [x19, #(PayloadAttestation_data + PayloadAttestationData_slot)]
-    PTC_ADDRESS 112
-    cbnz    x0, 7f
-    mov     x21, x1
-    MOVQ    x9, IndexedPayloadAttestation__fixed
-    add     x23, x20, x9
-    mov     x22, #0
-1:  cmp     x22, #PTC_SIZE                  /* validator_index for index, validator_index in enumerate(ptc) if bits[index] */
-    b.hs    2f
-    add     x10, x19, #PayloadAttestation_aggregation_bits
-    lsr     x9, x22, #3
-    ldrb    w9, [x10, x9]
-    and     x10, x22, #7
-    lsr     w9, w9, w10
-    tbz     w9, #0, 11f
-    ldr     x9, [x21, x22, lsl #3]
-    str     x9, [x23], #8
-11: add     x22, x22, #1
-    b       1b
-2:  MOVQ    x9, IndexedPayloadAttestation__fixed
-    add     x0, x20, x9
-    sub     x1, x23, x0
-    lsr     x1, x1, #3
-    str     x9, [x20, #IndexedPayloadAttestation_attesting_indices]
-    str     x1, [x20, #(IndexedPayloadAttestation_attesting_indices + 8)]
-    add     x1, x20, #(IndexedPayloadAttestation_attesting_indices + 8)
-    bl      lantern_sort_u64                /* sorted(attesting_indices) */
-    add     x0, x20, #IndexedPayloadAttestation_data
-    add     x1, x19, #PayloadAttestation_data
-    mov     x2, #PayloadAttestationData__mem
-    bl      lantern_copy
-    add     x0, x20, #IndexedPayloadAttestation_signature
-    add     x1, x19, #PayloadAttestation_signature
-    mov     x2, #96
-    bl      lantern_copy
-    mov     x0, #LANTERN_OK
-7:  LEAVE 80
-9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 80
+    add     x7, x7, #1
+    sub     x7, x7, x5
+    cmp     x7, #3
+    b.hs    9f
+    lsl     x7, x7, #LOG2_SLOTS_PER_EPOCH
+    and     x4, x4, #(SLOTS_PER_EPOCH - 1)
+    add     x7, x7, x4
+    lsl     x7, x7, #PTC_ROW_SHIFT
+    movz    x5, #(BeaconState_ptc_window & 65535)
+    movk    x5, #(BeaconState_ptc_window >> 16), lsl #16
+    add     x5, x0, x5
+    add     x5, x5, x7
+    mov     x0, x5
+    add     x2, x3, #IndexedPayloadAttestation__fixed
+    mov     x6, #IPA_WORDS
+1:  ldr     x4, [x1]
+    mov     x5, #IPA_BITS
+2:  and     x7, x4, #1
+    cbz     x7, 3f
+    ldr     x7, [x0]
+    str     x7, [x2]
+    add     x2, x2, #8
+3:  add     x0, x0, #8
+    lsr     x4, x4, #1
+    sub     x5, x5, #1
+    cbnz    x5, 2b
+    add     x1, x1, #8
+    sub     x6, x6, #1
+    cbnz    x6, 1b
+    mov     x8, #IndexedPayloadAttestation__fixed
+    str     x8, [x3, #8]
+    add     x0, x3, #IndexedPayloadAttestation__fixed
+    sub     x2, x2, x0
+    lsr     x2, x2, #3
+    str     x2, [x3, #16]
+    add     x2, x3, #24
+    mov     x6, #6
+4:  ldr     x4, [x1]
+    ldr     x5, [x1, #8]
+    ldr     x7, [x1, #16]
+    str     x4, [x2]
+    str     x5, [x2, #8]
+    str     x7, [x2, #16]
+    add     x1, x1, #24
+    add     x2, x2, #24
+    sub     x6, x6, #1
+    cbnz    x6, 4b
+    add     x1, x3, #16
+    b       lantern_sort_u64
+8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    ret
+9:  mov     x0, #LANTERN_INVALID_PTC_SLOT
+    ret
 SPEC_END get_indexed_payload_attestation
 
 /*

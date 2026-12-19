@@ -2481,50 +2481,86 @@ SPEC_LEAF get_ptc
     ret
 SPEC_END get_ptc
 
-/* rbx payload attestation, rbp out, r12 the committee, r13 index, r14 the cursor of attesting_indices. */
-SPEC_FUNCTION get_indexed_payload_attestation
-    ENTER 80
-    mov     %rsi, %rbx
-    mov     %rcx, %rbp
-    MOVQ    %rax, IndexedPayloadAttestation__fixed + 8 * PTC_SIZE
-    cmp     %rax, (%rbp)
+/* Read one aggregation word at a time. The minimal preset uses only its low
+ * 16 bits. The input cursor then points to the data and signature, which are
+ * contiguous in both layouts. Tail-call the sort on the selected seats. */
+.set IPA_WORDS, (PTC_SIZE + 63) / 64
+.set IPA_BITS, PTC_SIZE / IPA_WORDS
+.if PayloadAttestation_data != 8 * IPA_WORDS || PayloadAttestation_signature != 8 * IPA_WORDS + 48
+.error "unexpected payload attestation layout"
+.endif
+.if IndexedPayloadAttestation_data != 24 || IndexedPayloadAttestation_signature != 72 || IndexedPayloadAttestation__fixed != 168
+.error "unexpected indexed payload attestation layout"
+.endif
+SPEC_LEAF get_indexed_payload_attestation
+    mov     (%rcx), %r8
+    cmp     $(IndexedPayloadAttestation__fixed + 8 * PTC_SIZE), %r8
+    jb      8f
+    mov     (PayloadAttestation_data + PayloadAttestationData_slot)(%rsi), %r8
+    mov     BeaconState_slot(%rdi), %r9
+    mov     CONFIG_GLOAS_FORK_EPOCH(%rdx), %r10
+    mov     %r8, %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %r9
+    cmp     %r10, %rax
     jb      9f
-    mov     (PayloadAttestation_data + PayloadAttestationData_slot)(%rbx), %rsi
-    PTC_ADDRESS 48
-    test    %rax, %rax
-    jnz     7f
-    mov     %rsi, %r12
-    lea     IndexedPayloadAttestation__fixed(%rbp), %r14
-    xor     %r13d, %r13d
-1:  cmp     $PTC_SIZE, %r13                 # validator_index for index, validator_index in enumerate(ptc) if bits[index]
-    jae     2f
-    bt      %r13, PayloadAttestation_aggregation_bits(%rbx)
-    jnc     11f
-    mov     (%r12,%r13,8), %rax
-    mov     %rax, (%r14)
-    add     $8, %r14
-11: inc     %r13
-    jmp     1b
-2:  lea     IndexedPayloadAttestation__fixed(%rbp), %rdi
-    mov     %r14, %rsi
-    sub     %rdi, %rsi
-    shr     $3, %rsi
-    movq    $IndexedPayloadAttestation__fixed, IndexedPayloadAttestation_attesting_indices(%rbp)
-    mov     %rsi, (IndexedPayloadAttestation_attesting_indices + 8)(%rbp)
-    lea     (IndexedPayloadAttestation_attesting_indices + 8)(%rbp), %rsi
-    call    lantern_sort_u64                # sorted(attesting_indices)
-    lea     IndexedPayloadAttestation_data(%rbp), %rdi
-    lea     PayloadAttestation_data(%rbx), %rsi
-    mov     $PayloadAttestationData__mem, %edx
-    call    lantern_copy
-    lea     IndexedPayloadAttestation_signature(%rbp), %rdi
-    lea     PayloadAttestation_signature(%rbx), %rsi
-    mov     $96, %edx
-    call    lantern_copy
-    xor     %eax, %eax
-7:  LEAVE 80
-9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 80
+    add     $1, %rax
+    sub     %r9, %rax
+    cmp     $3, %rax
+    jae     9f
+    shl     $LOG2_SLOTS_PER_EPOCH, %rax
+    and     $(SLOTS_PER_EPOCH - 1), %r8
+    add     %r8, %rax
+    shl     $PTC_ROW_SHIFT, %rax
+    add     %rdi, %rax
+    add     $BeaconState_ptc_window, %rax
+    mov     %rax, %rdi
+    mov     %rcx, %rdx
+    add     $IndexedPayloadAttestation__fixed, %rdx
+    mov     $IPA_WORDS, %r10d
+1:  mov     (%rsi), %r8
+    mov     $IPA_BITS, %r9d
+2:  mov     %r8, %r11
+    and     $1, %r11
+    test    %r11, %r11
+    jz      3f
+    mov     (%rdi), %r11
+    mov     %r11, (%rdx)
+    add     $8, %rdx
+3:  add     $8, %rdi
+    shr     $1, %r8
+    sub     $1, %r9
+    jnz     2b
+    add     $8, %rsi
+    sub     $1, %r10
+    jnz     1b
+    mov     $IndexedPayloadAttestation__fixed, %eax
+    mov     %rax, 8(%rcx)
+    mov     %rcx, %rdi
+    add     $IndexedPayloadAttestation__fixed, %rdi
+    sub     %rdi, %rdx
+    shr     $3, %rdx
+    mov     %rdx, 16(%rcx)
+    mov     %rcx, %rdx
+    add     $24, %rdx
+    mov     $6, %r10d
+4:  mov     (%rsi), %r8
+    mov     8(%rsi), %r9
+    mov     16(%rsi), %r11
+    mov     %r8, (%rdx)
+    mov     %r9, 8(%rdx)
+    mov     %r11, 16(%rdx)
+    add     $24, %rsi
+    add     $24, %rdx
+    sub     $1, %r10
+    jnz     4b
+    mov     %rcx, %rsi
+    add     $16, %rsi
+    jmp     lantern_sort_u64
+8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    ret
+9:  mov     $LANTERN_INVALID_PTC_SLOT, %eax
+    ret
 SPEC_END get_indexed_payload_attestation
 
 /*

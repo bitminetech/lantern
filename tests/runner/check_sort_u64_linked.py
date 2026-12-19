@@ -17,23 +17,20 @@ from check_sha256_short_linked import symbol_addresses
 
 LEAF = "lantern_sort_u64"
 # Operand offsets for the two get_attesting_indices variants, both gossip
-# intersections and Gloas payload indexing, then each input setup and resume.
+# intersections and their continuations. The Gloas vote ends in a tail jump.
 PATH = {
-    "x86_64": ((272,373,319,337,203), (0,3,0,0,3), (
+    "x86_64": ((272,373,319,337), (0,3,0,0), (
         ("498d7d18498d7510", "31c0"),
         ("488b7c2430488d77104883c718", "488b7c2438"),
-        ("488b7c2438488d77104883c718", "488b742430"),
-        ("488dbda80000004c89f64829fe48c1ee0348c74508a800000048897510488d7510","488d7d18"))),
-    "arm64": ((312,384,300,316,224), (16,16,8,8,4), (
+        ("488b7c2438488d77104883c718", "488b742430"))),
+    "arm64": ((312,384,300,316), (16,16,8,8), (
         ("c0620091c1420091","000080d2"),
         ("e03740f90140009100600091","e03b40f9"),
-        ("e03b40f90140009100600091","e93740f9"),
-        ("091580d28002098be10200cb21fc43d3890600f9810a00f981420091","80620091"))),
-    "riscv64": ((264,330,236,252,192), (4,4,2,2,4), (
+        ("e03b40f90140009100600091","e93740f9"))),
+    "riscv64": ((264,330,236,252), (4,4,2,2), (
         ("13058a0193050a01","0145"),
         ("2265930505016105","4265"),
-        ("4265930505016105","a262"),
-        ("9302800a33055900b385aa408d81233459002338b90093050901","13058901"))),
+        ("4265930505016105","a262"))),
 }
 BRANCHES = [(8,24),(20,64),(28,156),(72,152),(92,112),(100,112),
             (124,152),(148,64),(152,8)]
@@ -46,10 +43,8 @@ def op(site):
 def sites(isa, preset, fork):
     offsets, increments, sequences = PATH[isa]
     names = ["get_attesting_indices", "validate_attester_slashing_gossip",
-             "validate_attester_slashing_gossip", "get_indexed_payload_attestation"]
+             "validate_attester_slashing_gossip"]
     for j, name in enumerate(names):
-        if j == 3 and fork != "gloas":
-            continue
         i = j + 1 if j else int(ac.FORKS.index(fork) >= ac.FORKS.index("electra"))
         pos = offsets[i] + (increments[i] if preset == "mainnet" else 0)
         yield name, pos, sequences[j]
@@ -114,6 +109,12 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     ac.require(read(resume, len(after)) == after, f"{path}: caller continuation")
                     ac.require(leaf is None or leaf == destination, f"{path}: distinct sort bodies")
                     leaf = destination
+                if fork == "gloas":
+                    from check_get_indexed_payload_attestation_linked import tail
+                    caller = prefix + "lantern_gloas_get_indexed_payload_attestation"
+                    transfer = tail(isa, read, named(caller))
+                    ac.require(transfer["target"] == leaf, f"{path}: wrong sort tail destination")
+                    calls.append(dict(transfer, caller=caller, destination=leaf))
                 ac.require(read(leaf, len(body)) == body, f"{path}: {prefix}{fork} bytes differ")
                 bias = 0
                 if isa == "riscv64":

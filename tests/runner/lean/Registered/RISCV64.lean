@@ -694,6 +694,8 @@ import Registered.RISCV64.lantern_process_participation_flag_updates.Statement
 import Registered.RISCV64.lantern_process_participation_flag_updates.Axioms
 import Registered.RISCV64.lantern_get_ptc.Statement
 import Registered.RISCV64.lantern_get_ptc.Axioms
+import Registered.RISCV64.lantern_get_indexed_payload_attestation.Statement
+import Registered.RISCV64.lantern_get_indexed_payload_attestation.Axioms
 import Registered.RISCV64.lantern_is_execution_enabled.Statement
 import Registered.RISCV64.lantern_is_execution_enabled.Axioms
 import Registered.RISCV64.lantern_is_merge_transition_block.Statement

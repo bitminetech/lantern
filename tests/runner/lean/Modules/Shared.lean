@@ -163,6 +163,7 @@ import LanternReference.GetExitChurnLimit
 import LanternReference.GetFinalityDelay
 import LanternReference.GetIndexForNewBuilder
 import LanternReference.GetIndexForNewValidator
+import LanternReference.GetIndexedPayloadAttestation
 import LanternReference.GetMatchingHeadAttestations
 import LanternReference.GetMatchingSourceAttestations
 import LanternReference.GetMatchingTargetAttestations
@@ -591,6 +592,13 @@ import LanternProofs.ParticipationMatching
 import LanternProofs.ParticipationMemory
 import LanternProofs.ParticipationRecordUpdates
 import LanternProofs.ParticipationSchedule
+import LanternProofs.PayloadIndexAfter
+import LanternProofs.PayloadIndexAgreement
+import LanternProofs.PayloadIndexArithmetic
+import LanternProofs.PayloadIndexMemory
+import LanternProofs.PayloadIndexSample
+import LanternProofs.PayloadIndexSchedule
+import LanternProofs.PayloadIndexSpan
 import LanternProofs.PayloadVoteStores
 import LanternProofs.ProcessDepositRequest
 import LanternProofs.ProcessEffectiveBalanceUpdates

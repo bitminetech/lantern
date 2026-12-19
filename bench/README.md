@@ -217,3 +217,17 @@ Each sample uses `CLOCK_MONOTONIC_RAW` around 512 calls with 4,096 active valida
 | RISC-V QEMU | 35751.84 / 36610.92 / 37812.65 | 23742.26 / 24502.34 / 25605.55 | 338 / 400 |
 
 Sizes exclude callees. QEMU timings describe this host and workload only.
+
+## Indexed payload attestations
+
+Compare the Linux mainnet Gloas scalar body at `694a27528` with the direct PTC scan and tail sort. Compile `bench/get_indexed_payload_attestation.c` for each ISA with Clang at `-O2 -static -fuse-ld=lld`. Pass the baseline executable and hexadecimal `lantern_gloas_get_indexed_payload_attestation` address from `llvm-nm -n`, then the new executable and address. On an AMD EPYC 4345P, pin native x86-64 to CPU 10, QEMU ARM64 to CPU 11 and QEMU RISC-V to CPU 12.
+
+Each sample times 8,192 calls with `CLOCK_MONOTONIC_RAW`. The slot is 256 and every eighth seat signs, yielding 64 entries with 32 distinct indices. Each call checks the status, array offset and count, the two endpoint indices and the final signature word. Discard the warmup pair and alternate order over nine timed pairs.
+
+| Linux execution | Baseline ns/call (min / median / max) | Direct scan ns/call (min / median / max) | Baseline / new bytes |
+|---|---:|---:|---:|
+| x86-64 native | 633.96 / 638.86 / 641.22 | 432.39 / 436.35 / 451.93 | 283 / 265 |
+| ARM64 QEMU | 2889.90 / 2902.12 / 2909.30 | 2411.16 / 2414.20 / 2431.26 | 328 / 256 |
+| RISC-V QEMU | 1574.05 / 1593.47 / 1671.31 | 1362.57 / 1388.55 / 1482.99 | 300 / 252 |
+
+Sizes exclude callees. The emulated timings apply only to this host and workload.

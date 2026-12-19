@@ -4410,30 +4410,35 @@ lantern_get_indexed_payload_attestation(state, payload_attestation, config, out)
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the value.
-- `LANTERN_BUFFER_TOO_SMALL`: `out` has fewer than the fixed bytes plus 8 * PTC_SIZE bytes.
-- `LANTERN_INVALID_PTC_SLOT`: as lantern_get_ptc.
+- `LANTERN_OK` writes the offset 168 at byte 8 and the signer count at byte 16. The 48 bytes of attestation data and 96 signature bytes follow. Byte 168 starts the array of ascending u64 validator indices. The sort retains repeated indices. The size word and bytes beyond the indices stay unchanged.
+- `LANTERN_BUFFER_TOO_SMALL` leaves the output unchanged when its size is below `168 + 8 * PTC_SIZE`. This check runs first, even when no bits are set.
+- `LANTERN_INVALID_PTC_SLOT` leaves the output unchanged when the requested epoch precedes the configured Gloas fork or is outside the previous, current and next epochs.
+
+### Function does
+
+- Selects the cached PTC for the vote slot, scans the aggregation bits in seat order and sorts the selected validator indices in the output. It copies the attestation data and signature verbatim.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
-- Each block, body and operation argument is a valid asm-ssz Value of its type.
+- Supply a valid Gloas state with the cached PTC rows, an attestation and a configuration for the same preset. The bit for seat `i` is bit `i % 8` of byte `i / 8`, counting from the low bit.
+- Use eight-byte aligned pointers. Keep the output disjoint from all three inputs and initialize its size in the first eight bytes. Full capacity is 4,264 bytes on mainnet or 296 bytes on minimal.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Changes an input, performs an OS call or retains a pointer.
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- The function and its tail call share the eight-byte x86-64 return slot. Neither uses stack space on ARM64 or RISC-V.
 
 ### ABI
 
-- Role: L1.
-- Symbol: `lantern_<fork>_get_indexed_payload_attestation` in the object of gloas, with `_` before it on macOS; `lantern_get_indexed_payload_attestation` inside the object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
-- Argument order: `state`, `payload_attestation`, `config`, `out`.
+- Role L1. Gloas exports `lantern_gloas_get_indexed_payload_attestation` with the platform symbol prefix. The object-local name is `lantern_get_indexed_payload_attestation`.
+- All four arguments are pointers in signature order under the section 6 core ABI. The function passes the index array and count pointers to `lantern_sort_u64` by tail jump.
+
+### Verification
+
+The reference relates the cached row to ETHLIB’s `getPtc` and the selected entries, data and signature to `getIndexedPayloadAttestation`. Each ISA proof follows the bit scan, output writes and transfer into the verified sorter. The linked-code check binds the incoming call from `lantern_process_payload_attestation` and the outgoing jump to the sorter in the same profile.
 
 ## Function `lantern_is_valid_indexed_payload_attestation`
 

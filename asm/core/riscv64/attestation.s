@@ -2565,57 +2565,83 @@ SPEC_LEAF get_ptc
     .option pop
 SPEC_END get_ptc
 
-/* s1 payload attestation, s2 out, s3 the committee, s4 index, s5 the cursor of attesting_indices. */
-SPEC_FUNCTION get_indexed_payload_attestation
-    ENTER 80
-    mv      s1, a1
-    mv      s2, a3
-    li      t0, IndexedPayloadAttestation__fixed + 8 * PTC_SIZE
-    ld      t1, 0(s2)
-    bltu    t1, t0, 9f
-    ld      a1, (PayloadAttestation_data + PayloadAttestationData_slot)(s1)
-    PTC_ADDRESS 16
-    bnez    a0, 7f
-    mv      s3, a1
+/* Read one aggregation word at a time. The minimal preset uses only its low
+ * 16 bits. The input cursor then points to the data and signature, which are
+ * contiguous in both layouts. Tail-call the sort on the selected seats. */
+.set IPA_WORDS, (PTC_SIZE + 63) / 64
+.set IPA_BITS, PTC_SIZE / IPA_WORDS
+.if PayloadAttestation_data != 8 * IPA_WORDS || PayloadAttestation_signature != 8 * IPA_WORDS + 48
+.error "unexpected payload attestation layout"
+.endif
+.if IndexedPayloadAttestation_data != 24 || IndexedPayloadAttestation_signature != 72 || IndexedPayloadAttestation__fixed != 168
+.error "unexpected indexed payload attestation layout"
+.endif
+SPEC_LEAF get_indexed_payload_attestation
+    .option push
+    .option norvc
+    ld      a4, 0(a3)
+    lui     a5, (PTC_SIZE >> 9)
+    addi    a5, a5, IndexedPayloadAttestation__fixed + ((8 * PTC_SIZE) & 4095)
+    bltu    a4, a5, 8f
+    ld      a4, (PayloadAttestation_data + PayloadAttestationData_slot)(a1)
+    ld      a5, BeaconState_slot(a0)
+    ld      a6, CONFIG_GLOAS_FORK_EPOCH(a2)
+    srli    a7, a4, LOG2_SLOTS_PER_EPOCH
+    srli    a5, a5, LOG2_SLOTS_PER_EPOCH
+    bltu    a7, a6, 9f
+    addi    a7, a7, 1
+    sub     a7, a7, a5
+    li      t0, 3
+    bgeu    a7, t0, 9f
+    slli    a7, a7, LOG2_SLOTS_PER_EPOCH
+    andi    a4, a4, (SLOTS_PER_EPOCH - 1)
+    add     a7, a7, a4
+    slli    a7, a7, PTC_ROW_SHIFT
+    li      a5, BeaconState_ptc_window
+    add     a5, a0, a5
+    add     a5, a5, a7
+    mv      a0, a5
+    addi    a2, a3, IndexedPayloadAttestation__fixed
+    li      a6, IPA_WORDS
+1:  ld      a4, 0(a1)
+    li      a5, IPA_BITS
+2:  andi    a7, a4, 1
+    beqz    a7, 3f
+    ld      a7, 0(a0)
+    sd      a7, 0(a2)
+    addi    a2, a2, 8
+3:  addi    a0, a0, 8
+    srli    a4, a4, 1
+    addi    a5, a5, -1
+    bnez    a5, 2b
+    addi    a1, a1, 8
+    addi    a6, a6, -1
+    bnez    a6, 1b
     li      t0, IndexedPayloadAttestation__fixed
-    add     s5, s2, t0
-    li      s4, 0
-1:  li      t0, PTC_SIZE                    # validator_index for index, validator_index in enumerate(ptc) if bits[index]
-    bgeu    s4, t0, 2f
-    srli    t0, s4, 3
-    add     t0, s1, t0
-    lbu     t0, PayloadAttestation_aggregation_bits(t0)
-    andi    t1, s4, 7
-    srl     t0, t0, t1
-    andi    t0, t0, 1
-    beqz    t0, 11f
-    slli    t0, s4, 3
-    add     t0, s3, t0
-    ld      t0, 0(t0)
-    sd      t0, 0(s5)
-    addi    s5, s5, 8
-11: addi    s4, s4, 1
-    j       1b
-2:  li      t0, IndexedPayloadAttestation__fixed
-    add     a0, s2, t0
-    sub     a1, s5, a0
-    srli    a1, a1, 3
-    sd      t0, IndexedPayloadAttestation_attesting_indices(s2)
-    sd      a1, (IndexedPayloadAttestation_attesting_indices + 8)(s2)
-    addi    a1, s2, (IndexedPayloadAttestation_attesting_indices + 8)
-    call    lantern_sort_u64                # sorted(attesting_indices)
-    addi    a0, s2, IndexedPayloadAttestation_data
-    addi    a1, s1, PayloadAttestation_data
-    li      a2, PayloadAttestationData__mem
-    call    lantern_copy
-    addi    a0, s2, IndexedPayloadAttestation_signature
-    addi    a1, s1, PayloadAttestation_signature
-    li      a2, 96
-    call    lantern_copy
-    li      a0, LANTERN_OK
-7:  LEAVE 80
-9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 80
+    sd      t0, 8(a3)
+    addi    a0, a3, IndexedPayloadAttestation__fixed
+    sub     a2, a2, a0
+    srli    a2, a2, 3
+    sd      a2, 16(a3)
+    addi    a2, a3, 24
+    li      a6, 6
+4:  ld      a4, 0(a1)
+    ld      a5, 8(a1)
+    ld      a7, 16(a1)
+    sd      a4, 0(a2)
+    sd      a5, 8(a2)
+    sd      a7, 16(a2)
+    addi    a1, a1, 24
+    addi    a2, a2, 24
+    addi    a6, a6, -1
+    bnez    a6, 4b
+    addi    a1, a3, 16
+    j       lantern_sort_u64
+8:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    ret
+9:  li      a0, LANTERN_INVALID_PTC_SLOT
+    ret
+    .option pop
 SPEC_END get_indexed_payload_attestation
 
 /*
