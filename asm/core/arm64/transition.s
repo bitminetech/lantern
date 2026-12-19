@@ -1223,101 +1223,127 @@ SPEC_FUNCTION process_slot
 7:  LEAVE 64
 SPEC_END process_slot
 
-/*
- * x0 = LANTERN_OK when state x0 has the room and scratch x2 the bytes to reach slot x1
- * (a value), plus x3 more scratch bytes; else LANTERN_BUFFER_TOO_SMALL. Also x1 = the epochs
- * crossed. A leaf.
- */
-LOCAL_FUNCTION lantern_slots_room
-    UNWIND_END_PROLOGUE
-    LDQ     x4, x0, BeaconState_slot
-    lsr     x5, x1, #LOG2_SLOTS_PER_EPOCH
-    lsr     x6, x4, #LOG2_SLOTS_PER_EPOCH
-    subs    x5, x5, x6                      /* epochs crossed */
-    csel    x5, x5, xzr, hs
+/* Each budget row gives the part, its end, the bytes per entry,
+ * the growth in bytes per boundary and the largest safe multiplier.
+ * The first row counts historical batches. All others count epochs. */
+SSZ_DEPTH SLOTS_ROOM_BATCH_SHIFT, SLOTS_PER_HISTORICAL_ROOT
+.macro SLOTS_ROOM_VAL label, ref, next, stride
+    .quad \ref, \next, \stride, ((\stride) * MAX_PENDING_DEPOSITS_PER_EPOCH)
+    SIZE_LIMIT ((\stride) * MAX_PENDING_DEPOSITS_PER_EPOCH)
+.endm
+    RODATA
+    .p2align 3
+slots_room_parts:
+    .quad LOG2_SLOTS_PER_EPOCH, SLOTS_ROOM_BATCH_SHIFT
+.if FORK >= FORK_CAPELLA
+    .quad BeaconState_historical_summaries
 .if FORK >= FORK_ELECTRA
-    mov     x6, #MAX_PENDING_DEPOSITS_PER_EPOCH     /* room for the validators those epochs may add */
-    umulh   x7, x5, x6
-    cbnz    x7, 9f
-    mul     x7, x5, x6
-    mov     x9, #-1
-    VALIDATOR_LISTS LIST_ROOM
-    cmp     x9, x7
-    b.lo    9f
+    .quad BeaconState_pending_deposits
 .else
-    mov     x7, #0                          /* epochs add no validators */
+    .quad 0
+.endif
+    .quad 64, 64
+    SIZE_LIMIT 64
+.else
+    .quad BeaconState_historical_roots, BeaconState_eth1_data_votes, 32, 32
+    SIZE_LIMIT 32
+.endif
+.if FORK >= FORK_ELECTRA
+    VALIDATOR_LISTS SLOTS_ROOM_VAL
 .endif
 .if FORK >= FORK_GLOAS
-    lsl     x10, x5, #LOG2_SLOTS_PER_EPOCH  /* and a builder pending withdrawal of each payment of each epoch */
-    LDQ     x11, x0, BeaconState_builder_pending_withdrawals
-    LDQ     x12, x0, BeaconState_builder_pending_withdrawals + 8
-    LDQ     x13, x0, BeaconState_latest_execution_payload_bid
-    sub     x13, x13, x11
-    mov     x14, #BuilderPendingWithdrawal__mem
-    udiv    x13, x13, x14
-    sub     x13, x13, x12
-    cmp     x13, x10
-    b.lo    9f
+    .quad BeaconState_builder_pending_withdrawals, BeaconState_latest_execution_payload_bid
+    .quad BuilderPendingWithdrawal__mem, (BuilderPendingWithdrawal__mem * SLOTS_PER_EPOCH)
+    SIZE_LIMIT (BuilderPendingWithdrawal__mem * SLOTS_PER_EPOCH)
 .endif
-.if FORK == FORK_PHASE0
-    cbz     x5, 4f                          /* the current epoch's attestations move to the previous list once */
-    LDQ     x10, x0, BeaconState_current_epoch_attestations
-    LDQ     x11, x0, BeaconState_current_epoch_attestations + 8
-    add     x12, x0, x10
-    mov     x13, #0
-2:  cbz     x11, 3f
-    ldr     x14, [x12]
-    add     x13, x13, x14
-    add     x12, x12, x14
-    sub     x11, x11, #1
-    b       2b
-3:  LDQ     x11, x0, BeaconState_previous_epoch_attestations
-    sub     x10, x10, x11
-    cmp     x13, x10
-    b.hi    9f
-4:
-.endif
-    lsr     x8, x1, #(LOG2_SLOTS_PER_EPOCH)         /* and for a historical root or summary per batch boundary */
-    lsr     x9, x4, #(LOG2_SLOTS_PER_EPOCH)
-    mov     x10, #(SLOTS_PER_HISTORICAL_ROOT / SLOTS_PER_EPOCH)
-    udiv    x8, x8, x10
-    udiv    x9, x9, x10
-    subs    x8, x8, x9                      /* none when the slot is before the state's batch */
-    csel    x8, x8, xzr, hs
-.if FORK >= FORK_CAPELLA
-    LDQ     x10, x0, BeaconState_historical_summaries
-    LDQ     x11, x0, BeaconState_historical_summaries + 8
+    .quad 0, (BeaconState_validators + 8)
 .if FORK >= FORK_ELECTRA
-    LDQ     x12, x0, BeaconState_pending_deposits
+    .quad MAX_PENDING_DEPOSITS_PER_EPOCH
 .else
-    ldr     x12, [x0]                       /* the last part ends at the end of the value */
+    .quad 0
 .endif
-    sub     x12, x12, x10
-    lsr     x12, x12, #6
+    .quad (8 * EPOCH_LISTS), (LANTERN_SCRATCH_FIXED + EPOCH_EXTRA + LIST_FIXED * EPOCH_LISTS)
+.if FORK == FORK_PHASE0
+    .quad BeaconState_previous_epoch_attestations
 .else
-    LDQ     x10, x0, BeaconState_historical_roots
-    LDQ     x11, x0, BeaconState_historical_roots + 8
-    LDQ     x12, x0, BeaconState_eth1_data_votes
-    sub     x12, x12, x10
-    lsr     x12, x12, #5
+    .quad 0
 .endif
-    sub     x12, x12, x11
-    cmp     x12, x8
+    .text
+
+/* (state, slot, scratch, extra, epochs). All arguments are pointers.
+ * Finish every capacity check before writing the number of epochs. */
+LOCAL_FUNCTION lantern_slots_room
+    UNWIND_END_PROLOGUE
+    ADDRESS x5, slots_room_parts
+    ldr     x9, [x2]
+    ldr     x10, [x3]
+    cmp     x9, x10
     b.lo    9f
-    LDQ     x9, x0, BeaconState_validators + 8      /* scratch: process_epoch with every validator the epochs may add */
-    add     x9, x9, x7
-    lsl     x9, x9, #3
-    add     x9, x9, #LIST_FIXED
-    mov     x10, #EPOCH_LISTS
-    mul     x9, x9, x10
-    MOVQ    x10, LANTERN_SCRATCH_FIXED + EPOCH_EXTRA
-    add     x9, x9, x10
-    cmp     x3, x9
-    csel    x9, x3, x9, hi
-    ldr     x10, [x2]
-    cmp     x10, x9
+    ldr     x1, [x1]
+    ldr     x2, [x0, #BeaconState_slot]
+    ldr     x3, [x5]
+    lsr     x6, x1, x3
+    lsr     x7, x2, x3
+    subs    x6, x6, x7
+    csel    x6, x6, xzr, hs
+    ldr     x3, [x5, #8]
+    lsr     x1, x1, x3
+    lsr     x2, x2, x3
+    subs    x1, x1, x2
+    csel    x1, x1, xzr, hs
+    add     x5, x5, #16
+3:  ldr     x7, [x5]
+    cbz     x7, 4f
+    ldr     x10, [x5, #32]
+    cmp     x10, x1
     b.lo    9f
-    mov     x1, x5
+    ldr     x8, [x5, #8]
+    add     x8, x0, x8
+    ldr     x8, [x8]
+    add     x7, x0, x7
+    ldr     x10, [x7]
+    sub     x8, x8, x10
+    ldr     x10, [x7, #8]
+    ldr     x11, [x5, #16]
+    mul     x10, x10, x11
+    sub     x8, x8, x10
+    ldr     x11, [x5, #24]
+    mul     x11, x11, x1
+    cmp     x8, x11
+    b.lo    9f
+    mov     x1, x6
+    add     x5, x5, #40
+    b       3b
+4:  ldr     x7, [x5, #8]
+    add     x7, x0, x7
+    ldr     x7, [x7]
+    ldr     x8, [x5, #16]
+    mul     x8, x8, x6
+    add     x8, x8, x7
+    ldr     x7, [x5, #24]
+    mul     x8, x8, x7
+    ldr     x7, [x5, #32]
+    add     x8, x8, x7
+    cmp     x9, x8
+    b.lo    9f
+    cbz     x6, 8f
+    ldr     x7, [x5, #40]
+    cbz     x7, 8f
+    add     x7, x0, x7
+    ldr     x8, [x7]
+    ldr     x1, [x7, #16]
+    ldr     x2, [x7, #24]
+    sub     x9, x1, x8
+    add     x1, x0, x1
+5:  cbz     x2, 8f
+    ldr     x7, [x1]
+    cmp     x9, x7
+    b.lo    9f
+    sub     x9, x9, x7
+    add     x1, x1, x7
+    sub     x2, x2, #1
+    b       5b
+8:  str     x6, [x4]
     mov     x0, #LANTERN_OK
     ret
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
@@ -1340,9 +1366,10 @@ SPEC_FUNCTION process_slots
     str     x9, [x23]
     b       8f
 1:  mov     x0, x19
-    mov     x1, x20
     mov     x2, x22
-    mov     x3, #0
+    str     xzr, [sp, #L]
+    add     x3, sp, #L
+    add     x4, sp, #(L + 8)
     bl      lantern_slots_room
     cbnz    x0, 7f
     ldr     x24, [x22]
@@ -1446,12 +1473,15 @@ SPEC_FUNCTION state_transition
     bl      lantern_block_room
     cbnz    x0, 7f
     mov     x0, x19                         /* the epochs the slots cross */
-    ldr     x1, [x25, #BeaconBlock_slot]
+    add     x1, x25, #BeaconBlock_slot
     mov     x2, x23
-    mov     x3, #0
+    str     xzr, [sp, #L]
+    add     x3, sp, #L
+    add     x4, sp, #(L + 8)
     bl      lantern_slots_room
     cbnz    x0, 7f
 .if FORK >= FORK_ELECTRA
+    ldr     x1, [sp, #(L + 8)]
     mov     x9, #MAX_PENDING_DEPOSITS_PER_EPOCH    /* the block's scratch, with every validator they may add */
     LDQ     x2, x19, BeaconState_validators + 8
     madd    x2, x1, x9, x2

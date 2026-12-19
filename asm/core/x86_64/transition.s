@@ -1235,116 +1235,140 @@ SPEC_FUNCTION process_slot
 7:  LEAVE 64
 SPEC_END process_slot
 
-/*
- * rax = LANTERN_OK when state rdi has the room and scratch rdx the bytes to reach slot rsi
- * (a value), plus rcx more scratch bytes; else LANTERN_BUFFER_TOO_SMALL. Also rdx = the epochs
- * crossed. Locals: rsp+0 the slot, rsp+8 scratch, rsp+16 the extra bytes, rsp+24 the validators
- * the epochs may add.
- */
-LOCAL_FUNCTION lantern_slots_room
-    FRAME 32
-    mov     %rsi, 0(%rsp)
-    mov     %rdx, 8(%rsp)
-    mov     %rcx, 16(%rsp)
-    mov     BeaconState_slot(%rdi), %r8
-    mov     %rsi, %rax
-    shr     $LOG2_SLOTS_PER_EPOCH, %rax
-    mov     %r8, %rcx
-    shr     $LOG2_SLOTS_PER_EPOCH, %rcx
-    sub     %rcx, %rax                      # epochs crossed
-    jae     1f
-    xor     %eax, %eax
-1:  mov     %rax, %rsi
+/* Each budget row gives the part, its end, the bytes per entry,
+ * the growth in bytes per boundary and the largest safe multiplier.
+ * The first row counts historical batches. All others count epochs. */
+SSZ_DEPTH SLOTS_ROOM_BATCH_SHIFT, SLOTS_PER_HISTORICAL_ROOT
+.macro SLOTS_ROOM_VAL label, ref, next, stride
+    .quad \ref, \next, \stride, ((\stride) * MAX_PENDING_DEPOSITS_PER_EPOCH)
+    SIZE_LIMIT ((\stride) * MAX_PENDING_DEPOSITS_PER_EPOCH)
+.endm
+    RODATA
+    .p2align 3
+slots_room_parts:
+    .quad LOG2_SLOTS_PER_EPOCH, SLOTS_ROOM_BATCH_SHIFT
+.if FORK >= FORK_CAPELLA
+    .quad BeaconState_historical_summaries
 .if FORK >= FORK_ELECTRA
-    mov     $MAX_PENDING_DEPOSITS_PER_EPOCH, %ecx   # room for the validators those epochs may add
-    mul     %rcx
-    test    %rdx, %rdx
-    jnz     9f
-    mov     %rax, 24(%rsp)
-    mov     $-1, %r9
-    VALIDATOR_LISTS LIST_ROOM
-    cmp     24(%rsp), %r9
-    jb      9f
+    .quad BeaconState_pending_deposits
 .else
-    movq    $0, 24(%rsp)                    # epochs add no validators
+    .quad 0
+.endif
+    .quad 64, 64
+    SIZE_LIMIT 64
+.else
+    .quad BeaconState_historical_roots, BeaconState_eth1_data_votes, 32, 32
+    SIZE_LIMIT 32
+.endif
+.if FORK >= FORK_ELECTRA
+    VALIDATOR_LISTS SLOTS_ROOM_VAL
 .endif
 .if FORK >= FORK_GLOAS
-    mov     %rsi, %r9                       # and a builder pending withdrawal of each payment of each epoch
-    shl     $LOG2_SLOTS_PER_EPOCH, %r9
-    mov     BeaconState_latest_execution_payload_bid(%rdi), %rax
-    sub     BeaconState_builder_pending_withdrawals(%rdi), %rax
-    xor     %edx, %edx
-    mov     $BuilderPendingWithdrawal__mem, %ecx
-    div     %rcx
-    sub     (BeaconState_builder_pending_withdrawals + 8)(%rdi), %rax
-    cmp     %r9, %rax
-    jb      9f
+    .quad BeaconState_builder_pending_withdrawals, BeaconState_latest_execution_payload_bid
+    .quad BuilderPendingWithdrawal__mem, (BuilderPendingWithdrawal__mem * SLOTS_PER_EPOCH)
+    SIZE_LIMIT (BuilderPendingWithdrawal__mem * SLOTS_PER_EPOCH)
 .endif
-.if FORK == FORK_PHASE0
-    test    %rsi, %rsi                      # the current epoch's attestations move to the previous list once
-    jz      4f
-    mov     BeaconState_current_epoch_attestations(%rdi), %rcx
-    mov     (BeaconState_current_epoch_attestations + 8)(%rdi), %rdx
-    lea     (%rdi,%rcx), %r9
-    xor     %eax, %eax
-3:  test    %rdx, %rdx
-    jz      31f
-    add     (%r9), %rax
-    add     (%r9), %r9
-    dec     %rdx
-    jmp     3b
-31: sub     BeaconState_previous_epoch_attestations(%rdi), %rcx
-    cmp     %rcx, %rax
-    ja      9f
-4:
-.endif
-    mov     0(%rsp), %rax                   # and for a historical root or summary per batch boundary
-    shr     $LOG2_SLOTS_PER_EPOCH, %rax
-    xor     %edx, %edx
-    mov     $(SLOTS_PER_HISTORICAL_ROOT / SLOTS_PER_EPOCH), %ecx
-    div     %rcx
-    mov     %rax, %r9
-    mov     %r8, %rax
-    shr     $LOG2_SLOTS_PER_EPOCH, %rax
-    xor     %edx, %edx
-    div     %rcx
-    sub     %rax, %r9
-    jae     2f
-    xor     %r9d, %r9d
-2:
-.if FORK >= FORK_CAPELLA
+    .quad 0, (BeaconState_validators + 8)
 .if FORK >= FORK_ELECTRA
-    mov     BeaconState_pending_deposits(%rdi), %rax
+    .quad MAX_PENDING_DEPOSITS_PER_EPOCH
 .else
-    mov     (%rdi), %rax                    # the last part ends at the end of the value
+    .quad 0
 .endif
-    sub     BeaconState_historical_summaries(%rdi), %rax
-    shr     $6, %rax
-    sub     (BeaconState_historical_summaries + 8)(%rdi), %rax
+    .quad (8 * EPOCH_LISTS), (LANTERN_SCRATCH_FIXED + EPOCH_EXTRA + LIST_FIXED * EPOCH_LISTS)
+.if FORK == FORK_PHASE0
+    .quad BeaconState_previous_epoch_attestations
 .else
-    mov     BeaconState_eth1_data_votes(%rdi), %rax
-    sub     BeaconState_historical_roots(%rdi), %rax
-    shr     $5, %rax
-    sub     (BeaconState_historical_roots + 8)(%rdi), %rax
+    .quad 0
 .endif
-    cmp     %r9, %rax
+    .text
+
+/* (state, slot, scratch, extra, epochs). All arguments are pointers.
+ * Finish every capacity check before writing the number of epochs. */
+LOCAL_FUNCTION lantern_slots_room
+    UNWIND_END_PROLOGUE
+    ADDRESS %r10, slots_room_parts
+    mov     (%rdx), %r9
+    mov     (%rcx), %rax
+    cmp     %rax, %r9
     jb      9f
-    mov     (BeaconState_validators + 8)(%rdi), %rax    # scratch: process_epoch with every validator the epochs may add
-    add     24(%rsp), %rax
-    lea     LIST_FIXED(,%rax,8), %rax
-    imul    $EPOCH_LISTS, %rax, %rax
-    add     $(LANTERN_SCRATCH_FIXED + EPOCH_EXTRA), %rax
-    mov     16(%rsp), %rcx
-    cmp     %rax, %rcx
-    cmova   %rcx, %rax
-    mov     8(%rsp), %rcx
-    cmp     %rax, (%rcx)
+    mov     (%rsi), %rsi
+    mov     BeaconState_slot(%rdi), %rdx
+    mov     (%r10), %rcx
+    mov     %rsi, %r11
+    mov     %rdx, %rax
+    shr     %cl, %r11
+    shr     %cl, %rax
+    sub     %rax, %r11
+    jae     1f
+    xor     %r11d, %r11d
+1:  mov     8(%r10), %rcx
+    shr     %cl, %rsi
+    shr     %cl, %rdx
+    sub     %rdx, %rsi
+    jae     2f
+    xor     %esi, %esi
+2:  add     $16, %r10
+3:  mov     (%r10), %rcx
+    test    %rcx, %rcx
+    jz      4f
+    mov     32(%r10), %rax
+    cmp     %rsi, %rax
     jb      9f
-    mov     %rsi, %rdx
+    mov     8(%r10), %rdx
+    add     %rdi, %rdx
+    mov     (%rdx), %rax
+    add     %rdi, %rcx
+    mov     (%rcx), %rdx
+    sub     %rdx, %rax
+    mov     8(%rcx), %rdx
+    mov     16(%r10), %rcx
+    imul    %rcx, %rdx
+    sub     %rdx, %rax
+    mov     24(%r10), %rcx
+    imul    %rsi, %rcx
+    cmp     %rcx, %rax
+    jb      9f
+    mov     %r11, %rsi
+    add     $40, %r10
+    jmp     3b
+4:  mov     8(%r10), %rcx
+    add     %rdi, %rcx
+    mov     (%rcx), %rcx
+    mov     16(%r10), %rax
+    imul    %r11, %rax
+    add     %rcx, %rax
+    mov     24(%r10), %rcx
+    imul    %rcx, %rax
+    mov     32(%r10), %rcx
+    add     %rcx, %rax
+    cmp     %rax, %r9
+    jb      9f
+    test    %r11, %r11
+    jz      8f
+    mov     40(%r10), %rcx
+    test    %rcx, %rcx
+    jz      8f
+    add     %rdi, %rcx
+    mov     (%rcx), %rdx
+    mov     16(%rcx), %rsi
+    mov     24(%rcx), %rax
+    mov     %rsi, %r9
+    sub     %rdx, %r9
+    add     %rdi, %rsi
+5:  test    %rax, %rax
+    jz      8f
+    mov     (%rsi), %rcx
+    cmp     %rcx, %r9
+    jb      9f
+    sub     %rcx, %r9
+    add     %rcx, %rsi
+    sub     $1, %rax
+    jmp     5b
+8:  mov     %r11, (%r8)
     xor     %eax, %eax
-    UNFRAME 32
+    ret
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    UNFRAME 32
+    ret
 END_FUNCTION lantern_slots_room
 
 /* rbx state, rbp slot, r12 config, r13 scratch, r14 result, r15 scratch size. */
@@ -1361,9 +1385,10 @@ SPEC_FUNCTION process_slots
     movq    $LANTERN_INVALID_SLOT, (%r14)
     jmp     8f
 1:  mov     %rbx, %rdi
-    mov     %rbp, %rsi
     mov     %r13, %rdx
-    xor     %ecx, %ecx
+    movq    $0, L(%rsp)
+    lea     L(%rsp), %rcx
+    lea     (L + 8)(%rsp), %r8
     call    lantern_slots_room
     test    %rax, %rax
     jnz     7f
@@ -1472,13 +1497,16 @@ SPEC_FUNCTION state_transition
     jnz     7f
     mov     %rbx, %rdi                      # the epochs the slots cross
     mov     S7(%rsp), %rax
-    mov     BeaconBlock_slot(%rax), %rsi
+    lea     BeaconBlock_slot(%rax), %rsi
     mov     %r14, %rdx
-    xor     %ecx, %ecx
+    movq    $0, L(%rsp)
+    lea     L(%rsp), %rcx
+    lea     (L + 8)(%rsp), %r8
     call    lantern_slots_room
     test    %rax, %rax
     jnz     7f
 .if FORK >= FORK_ELECTRA
+    mov     (L + 8)(%rsp), %rdx
     imul    $MAX_PENDING_DEPOSITS_PER_EPOCH, %rdx, %rdx # the block's scratch, with every validator they may add
     add     (BeaconState_validators + 8)(%rbx), %rdx
 .else

@@ -231,56 +231,64 @@ lantern_process_slot(state, config, scratch) -> status
 
 ## Function `lantern_slots_room`
 
-Whether a state has the room, and a scratch the bytes, to process slots up to a slot.
+Checks whether the state and scratch buffers have enough room to advance to a target slot.
 
 ### Signature
 
 ```
-lantern_slots_room(state, slot, scratch, extra) -> (status, epochs)
+lantern_slots_room(state, slot, scratch, extra, epochs) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState` |
-| `slot` | input | u64 in a register: the slot to reach |
-| `scratch` | input | [`Scratch`](helpers.md#type-scratch) |
-| `extra` | input | u64 in a register: more scratch bytes the caller needs |
+| `state` | input | `BeaconState` for the selected preset and fork |
+| `slot` | input | Target slot as a little-endian u64 |
+| `scratch` | input | [Scratch](helpers.md#type-scratch) with its byte capacity in the first word |
+| `extra` | input | Caller’s minimum scratch capacity in bytes as a little-endian u64 |
+| `epochs` | output | Number of epoch boundaries crossed as a little-endian u64 |
 
 ### Returns
 
-- `LANTERN_OK`: the room and the bytes are there.
-- `LANTERN_BUFFER_TOO_SMALL`: they are not.
+- `LANTERN_OK` means the capacity checks passed and the function wrote `epochs`.
+- `LANTERN_BUFFER_TOO_SMALL` leaves `epochs` unchanged.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Supply aligned pointers to valid buffers. Reserve eight bytes for each u64. The output must be disjoint from all inputs.
+- Supply a valid state with ordered, in-range part offsets and list lengths. Phase 0 pending attestations have aligned, size-prefixed entries.
+- Set the scratch header to its available byte count, including the header itself. All inputs are public.
 
 ### Function does
 
-- Returns the epochs that reaching `slot` crosses as its second value.
-- Gloas: the room also holds SLOTS_PER_EPOCH builder pending withdrawals for each epoch crossed (lantern_process_builder_pending_payments).
+- Counts epoch and historical batch boundaries separately. Each count is zero when the target precedes the current slot.
+- Checks space for historical roots or summaries. From Electra onward, it budgets for registry growth from pending deposits. Gloas also reserves space for builder pending withdrawals for every epoch crossed.
+- Checks the greater of the caller’s minimum and the slot-processing scratch requirement. In Phase 0, crossing an epoch also requires space to copy current pending attestations into the previous list.
 
 ### Function never
 
-- Calls another function.
-- Writes memory but its own stack.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Calls another function or makes an OS call.
+- Writes outside `epochs` or retains a pointer after returning.
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack usage is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
+- The instruction bound is 96 plus 32 per capacity row and 12 per current Phase 0 pending attestation.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_slots_room`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Argument order: `state`, `slot`, `scratch`, `extra`.
+- Local L0 symbol `lantern_slots_room` uses the core convention in section 6 of ARCHITECTURE.md.
+- Pass pointers in the order `state`, `slot`, `scratch`, `extra`, `epochs`. The status is returned in rax, x0 or a0.
+
+### Reference
+
+- The [capacity reference](../../lean/Reference/LanternReference/SlotsRoom.lean) uses ETHLIB’s epoch calculation and preset bounds with Lantern’s state layout. The [reference vectors](../../tests/runner/lean/SlotsRoomVectors.lean) cover both presets and all eight forks.
+- The [linked checks](../../tests/runner/check_slots_room_linked.py) bind the code, table and calls from `lantern_process_slots` and `lantern_state_transition` on all seven targets.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_slots_room/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_slots_room/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_slots_room/Statement.lean) cover the result, failure behavior, ABI, frame, access and control traces, bounds, effects and non-vacuity.
 
 ## Function `lantern_block_room`
 

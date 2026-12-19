@@ -417,6 +417,7 @@ import LanternReference.SidecarCall
 import LanternReference.SidecarTime
 import LanternReference.SigFind
 import LanternReference.SigFindIndexed
+import LanternReference.SlotsRoom
 import LanternReference.SortByEligibility
 import LanternReference.SortU64
 import LanternReference.SrClean
@@ -649,6 +650,12 @@ import LanternProofs.SlashingPenaltySchedule
 import LanternProofs.SlashingPenaltySpan
 import LanternProofs.SlashingPenaltyStake
 import LanternProofs.SlashingPenaltyStep
+import LanternProofs.SlotsRoom
+import LanternProofs.SlotsRoom.Access
+import LanternProofs.SlotsRoom.Backend
+import LanternProofs.SlotsRoom.Math
+import LanternProofs.SlotsRoom.Path
+import LanternProofs.SlotsRoom.Safety
 import LanternProofs.SmokeCheck
 import LanternProofs.SortByEligibility
 import LanternProofs.SortU64
