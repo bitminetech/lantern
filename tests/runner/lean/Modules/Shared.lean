@@ -67,6 +67,8 @@ import LanternReference.AttestationSameSlot
 import LanternReference.BalanceCall
 import LanternReference.BalanceChurn
 import LanternReference.Base64Url
+import LanternReference.BeaconStateCopy
+import LanternReference.BeaconStateCopyTrace
 import LanternReference.BlockBodyOperationLimits
 import LanternReference.BlockLookup
 import LanternReference.BlockScratch
@@ -667,6 +669,15 @@ import LanternProofs.StateCopySize.Backend
 import LanternProofs.StateCopySize.Math
 import LanternProofs.StateCopySize.Path
 import LanternProofs.StateCopySize.Safety
+import LanternProofs.StateRelocationAccess
+import LanternProofs.StateRelocationBackend
+import LanternProofs.StateRelocationChunk
+import LanternProofs.StateRelocationFootprint
+import LanternProofs.StateRelocationMemory
+import LanternProofs.StateRelocationPath
+import LanternProofs.StateRelocationRun
+import LanternProofs.StateRelocationSafety
+import LanternProofs.StateRelocationSpan
 import LanternProofs.StoreJustifiedCheckpointState
 import LanternProofs.StorePayloadStatus
 import LanternProofs.StoreResizeAfter

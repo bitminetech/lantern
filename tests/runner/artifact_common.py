@@ -796,7 +796,7 @@ def normalize_slice(obj, fn_name, ref_reloc_offsets=None, expected_len=None):
             target = "state_cache_trees"
         # On AArch64 the ELF mapping symbol at the state copy table can win
         # symbol lookup. Require the section addend to equal the table offset.
-        if (fn_name == "lantern_beacon_state_copy_size"
+        if (fn_name in {"lantern_beacon_state_copy_size", "lantern_beacon_state_copy"}
                 and obj.isa == "arm64" and obj.os_name == "linux" and target == "$d"
                 and r.section_target == ".rodata" and r.kind in ("ADR_PG_HI21", "ADD_LO12")):
             require(obj.rodata_by_name.get("state_copy_parts") == r.addend,
@@ -2473,6 +2473,15 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
                 record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
         if fn_name == "lantern_beacon_state_copy_size":
             from check_beacon_state_copy_size_linked import check_target
+
+            for target in targets:
+                linked = check_target(build_dir / target, target, _find_llvm_nm())
+                bindings = [binding for row in linked for binding in row["bindings"]
+                            if binding["name"] == fn_name]
+                record.setdefault("linked_bodies", {})[target] = len(bindings)
+                record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
+        if fn_name == "lantern_beacon_state_copy":
+            from check_beacon_state_copy_linked import check_target
 
             for target in targets:
                 linked = check_target(build_dir / target, target, _find_llvm_nm())

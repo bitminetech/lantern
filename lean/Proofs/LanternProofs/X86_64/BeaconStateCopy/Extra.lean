@@ -1,0 +1,4 @@
+import LanternProofs.X86_64.BeaconStateCopy.Extra0
+import LanternProofs.X86_64.BeaconStateCopy.Extra1
+import LanternProofs.X86_64.BeaconStateCopy.Extra2
+import LanternProofs.X86_64.BeaconStateCopy.Extra3

@@ -245,3 +245,17 @@ Each sample times 8,192 calls with `CLOCK_MONOTONIC_RAW`. A store with 16 blocks
 | RISC-V QEMU | 818.50 / 833.91 / 842.14 | 695.09 / 701.95 / 705.29 |
 
 The emulated timings apply only to this host and workload.
+
+## Beacon state relocation
+
+Compare the Linux minimal scalar Gloas body at `370a36fea` with the single-pass copy. Compile `bench/beacon_state_copy.c` for each ISA with Clang at `-O2 -static -fuse-ld=lld`. Pass each executable followed by the hexadecimal address of `lantern_gloas_beacon_state_copy` from `llvm-nm -n`, baseline first. On an AMD EPYC 4345P, pin native x86-64 to CPU 10, QEMU ARM64 to CPU 11 and QEMU RISC-V to CPU 12.
+
+The 15-part state has 64 validators, eight extra validator slots requested and a 248-byte bid. Each of 8,192 calls per sample checks status, offsets, the last validator and inactivity words and the bid header. Discard a warmup pair, then alternate order for nine timed pairs using `CLOCK_MONOTONIC_RAW`.
+
+| Linux execution | Baseline ns/call (min / median / max) | Single pass ns/call (min / median / max) |
+|---|---:|---:|
+| x86-64 native | 174.35 / 175.04 / 176.69 | 164.87 / 165.75 / 167.43 |
+| ARM64 QEMU | 1927.68 / 1937.22 / 1967.77 | 1671.88 / 1676.82 / 1687.00 |
+| RISC-V QEMU | 1474.75 / 1497.90 / 1513.53 | 1176.08 / 1201.75 / 1209.31 |
+
+The leaf removes the 112-byte frame and separate sizing pass. On failure it can write part of the output before detecting the size error. The emulated timings apply only to this host and workload.

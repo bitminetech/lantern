@@ -65,53 +65,7 @@
 .endm
 STATE_PARTS STATE_PART_ORDER
 
-/*
- * x9 = the capacity a copy gives one part of state x0 with room x1: its entry
- * bytes plus room, at least its least entries, rounded up to 8. Also x10 = its entry
- * bytes, x11 = its count. Uses x12-x15.
- */
-.macro PART_CAPACITY ref, stride, room, least=0
-    PART    x12, x11, x0, \ref
-    .if (\stride) == STATE_NESTED
-    mov     x10, #0                         /* the entry bytes: the sum of the nested values' sizes */
-    mov     x13, x12
-    mov     x14, x11
-93: cbz     x14, 94f
-    ldr     x15, [x13]
-    add     x10, x10, x15
-    add     x13, x13, x15
-    sub     x14, x14, #1
-    b       93b
-94: ldr     x9, [x1, #\room]
-    MOVQ    x15, PENDING_ATTESTATION_ROOM
-    madd    x9, x9, x15, x10
-    .elseif \stride
-    mov     x13, #\stride
-    mul     x10, x11, x13
-    .if (\room) >= 0
-    ldr     x9, [x1, #\room]
-    madd    x9, x9, x13, x10
-    .else
-    mov     x9, x10
-    .endif
-    .if \least
-    MOVQ    x15, (\least) * (\stride)
-    cmp     x9, x15
-    csel    x9, x9, x15, hi
-    .endif
-    .else
-    mov     x10, #0                         /* a nested value: its size, when present */
-    cbz     x11, 91f
-    ldr     x10, [x12]
-91: MOVQ    x9, \room
-    cmp     x10, x9
-    csel    x9, x10, x9, hi
-    .endif
-    add     x9, x9, #7
-    and     x9, x9, #-8
-.endm
-
-/* Checked size plan, generated from the same field list as COPY_PART.
+/* Checked layout shared by sizing and copying.
  * The first word is the fixed size. Each row holds PartRef offset, element
  * stride (zero for nested values), room offset, room stride, minimum bytes
  * and the largest room count that can be multiplied without overflow.
@@ -192,41 +146,107 @@ SPEC_LEAF beacon_state_copy_size
     ret
 SPEC_END beacon_state_copy_size
 
-/* x19 state, x20 room, x21 out, x22 cursor. */
-.macro COPY_PART ref, stride, room, least=0
-    mov     x0, x19
-    mov     x1, x20
-    PART_CAPACITY \ref, \stride, \room, \least
-    STQ     x22, x21, \ref                  /* out's PartRef: offset and count */
-    STQ     x11, x21, (\ref) + 8
-    add     x0, x21, x22
-    mov     x1, x12
-    mov     x2, x10
-    add     x22, x22, x9
-    bl      lantern_copy
-.endm
-
-SPEC_FUNCTION beacon_state_copy
-    ENTER 16
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-    add     x2, sp, #L
-    bl      lantern_beacon_state_copy_size
-    cbnz    x0, 8f
-    ldr     x9, [sp, #L]
-    ldr     x10, [x21]
-    cmp     x10, x9
+/* Visit the checked plan once. Relocate only complete parts that fit.
+ * Continue the size calculation on shortage so overflow has priority.
+ * The size word is never overwritten. Discard incomplete output on error. */
+SPEC_LEAF beacon_state_copy
+    ADDRESS x3, state_copy_parts
+    ldr     x4, [x3]
+    add     x3, x3, #8
+    ldr     x9, [x2]
+    cmp     x9, x4
+    b.lo    1f
+    mov     x8, #0
+    add     x10, x0, #8
+    add     x11, x2, #8
+    sub     x12, x4, #8
+    b       20f
+1:  ldr     x5, [x3]
+    cbz     x5, 8f
+    add     x5, x0, x5
+    ldr     x6, [x5, #8]
+    ldr     x7, [x3, #8]
+    cbz     x7, 2f
+    mul     x8, x6, x7
+    b       4f
+2:  ldr     x5, [x5]
+    add     x5, x0, x5
+    mov     x8, #0
+3:  cbz     x6, 4f
+    ldr     x7, [x5]
+    add     x8, x8, x7
+    add     x5, x5, x7
+    sub     x6, x6, #1
+    b       3b
+4:  ldr     x9, [x2]
+    subs    x9, x9, x4
+    b.lo    6f
+    cmp     x9, x8
+    b.lo    6f
+    ldr     x5, [x3]
+    add     x6, x2, x5
+    str     x4, [x6]
+    cbz     x8, 6f
+    add     x5, x0, x5
+    ldr     x10, [x5]
+    add     x10, x0, x10
+    add     x11, x2, x4
+    mov     x12, x8
+20: cmp     x12, #64
+    b.lo    22f
+21: ldp     q0, q1, [x10]
+    ldp     q2, q3, [x10, #32]
+    add     x10, x10, #64
+    stp     q0, q1, [x11]
+    stp     q2, q3, [x11, #32]
+    add     x11, x11, #64
+    sub     x12, x12, #64
+    cmp     x12, #64
+    b.hs    21b
+22: cmp     x12, #8
+    b.lo    24f
+23: ldr     x13, [x10]
+    str     x13, [x11]
+    add     x10, x10, #8
+    add     x11, x11, #8
+    sub     x12, x12, #8
+    cmp     x12, #8
+    b.hs    23b
+24: cbz     x12, 26f
+25: ldrb    w13, [x10]
+    strb    w13, [x11]
+    add     x10, x10, #1
+    add     x11, x11, #1
+    sub     x12, x12, #1
+    cbnz    x12, 25b
+26: cbz     x8, 1b
+6:  ldr     x5, [x3, #16]
+    add     x5, x1, x5
+    ldr     x6, [x5]
+    ldr     x7, [x3, #40]
+    cmp     x7, x6
     b.lo    9f
-    add     x0, x21, #8                     /* the fixed part, after out's own size */
-    add     x1, x19, #8
-    MOVQ    x2, BeaconState__fixed - 8
-    bl      lantern_copy
-    MOVQ    x22, BeaconState__fixed
-    STATE_PARTS COPY_PART
-    mov     x0, #LANTERN_OK
-    LEAVE 16
-8:  LEAVE 16
-9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    ldr     x7, [x3, #24]
+    mul     x6, x6, x7
+    adds    x8, x8, x6
+    b.cs    9f
+    ldr     x5, [x3, #32]
+    cmp     x8, x5
+    csel    x8, x5, x8, lo
+    adds    x8, x8, #7
+    b.cs    9f
+    lsr     x8, x8, #3
+    lsl     x8, x8, #3
+    adds    x4, x4, x8
+    b.cs    9f
+    add     x3, x3, #48
+    b       1b
+8:  ldr     x9, [x2]
+    cmp     x9, x4
+    b.lo    7f
+    RETURN_OK
+7:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    ret
+9:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
 SPEC_END beacon_state_copy

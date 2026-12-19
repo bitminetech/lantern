@@ -122,30 +122,30 @@ lantern_beacon_state_copy(state, room, out) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the copy.
-- `LANTERN_BUFFER_TOO_SMALL`: the `size` of `out` is below what lantern_beacon_state_copy_size gives.
-- `LANTERN_INVALID_OVERFLOW` if the required state copy size exceeds the largest u64.
+- `LANTERN_OK` means the copy is complete.
+- `LANTERN_INVALID_OVERFLOW` means the requested layout exceeds the largest u64. This takes precedence over a short destination.
+- `LANTERN_BUFFER_TOO_SMALL` means the destination cannot hold the required layout.
 
 ### Caller must
 
-- Pass a valid `BeaconState` value in `state`.
-- Set the `size` field of `out` to its buffer size.
-- Keep `state` and `out` apart.
+- Pass a valid, aligned `BeaconState` for the selected preset and fork, with the parts in field order. The accessible source extent must match the size word and cover all live entries and nested headers.
+- Supply an aligned 80-byte `StateRoom`. Set the first word of the aligned destination to its accessible size, at least eight bytes.
+- Keep the entire destination separate from the state, room and linked descriptor table.
 
 ### Function does
 
-- Writes a valid `BeaconState` that holds the same value as `state`.
-- Gives each part the room of lantern_beacon_state_copy_size, and the last part the rest of the buffer.
-- Keeps the `size` of `out`.
+- On success, copies the fixed fields and live entries, replacing the part offsets with those from `lantern_beacon_state_copy_size`. The last part has the remaining capacity.
+- Keeps the destination size word on every return. On failure the rest of the output can be partially written and must be discarded.
+- Reads the linked layout once. Flat lists use the count and stride. Nested lists use the sum of their live entry sizes.
 
 ### Function never
 
-- Writes outside `out` and its own stack.
+- Changes either input or writes outside the output payload.
 - Makes an OS call.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- The stack bound is eight bytes on x86-64 for the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
@@ -153,6 +153,15 @@ lantern_beacon_state_copy(state, room, out) -> status
 - Symbol: `lantern_<fork>_beacon_state_copy` in the object of every fork, with `_` before it on macOS; `lantern_beacon_state_copy` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `state`, `room`, `out`.
+
+### Reference
+
+- The [copy reference](../../lean/Reference/LanternReference/BeaconStateCopy.lean) uses the [portable layout and ETHLIB bounds](../../lean/Reference/LanternReference/StateCopySize.lean). The [reference vectors](../../tests/runner/lean/BeaconStateCopyVectors.lean) check both presets and all eight forks.
+- The [linked checks](../../tests/runner/check_beacon_state_copy_linked.py) bind the relocated instructions, descriptor table, caller destinations and status checks. Callers and the loading environment establish the input, ownership, layout, mapping and ABI preconditions above.
+
+### Proofs
+
+- The registered `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_beacon_state_copy/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_beacon_state_copy/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_beacon_state_copy/Statement.lean).
 
 ## Function `lantern_copy`
 

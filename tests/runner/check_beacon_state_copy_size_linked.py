@@ -83,8 +83,8 @@ def address(isa, read, pc):
 
 
 @cache
-def image(target, preset, fork):
-    raw, relocs = function_image(target, preset, fork, LEAF)
+def image(target, preset, fork, symbol=LEAF):
+    raw, relocs = function_image(target, preset, fork, symbol)
     isa = target.split("-")[1]
     expected = {
         "x86_64": [(3, "state_copy_parts", "rel32")],
@@ -137,7 +137,9 @@ def check_status(isa, data):
     return op & 0x1fff07f == 0x51063 or op & 0xe383 == 0xe101
 
 
-def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=False):
+def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=False, *, copying=False):
+    symbol = "lantern_beacon_state_copy" if copying else LEAF
+    suffix = symbol.removeprefix("lantern_")
     os_name, isa = target.split("-")
     reports = []
     objects = cache(archive_object)
@@ -163,12 +165,12 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
             for fork in FORKS:
                 stem = (prefix if app else "") + "lantern_" + fork + "_"
                 obj = objects(directory, preset, prefix, fork, os_name, isa)
-                leaf = named(stem + "beacon_state_copy_size")
-                body = image(target, preset, fork)
+                leaf = named(stem + suffix)
+                body = image(target, preset, fork, symbol)
                 code = read(leaf, len(body))
                 addr = address(isa, read, leaf)
                 start = 7 if isa == "x86_64" else 8
-                ac.require(code[start:] == body[start:], f"{path}: {stem}beacon_state_copy_size bytes")
+                ac.require(code[start:] == body[start:], f"{path}: {stem}{suffix} bytes")
                 ac.require(isa == "x86_64" or leaf % 4 == 0, f"{path}: code alignment")
                 ac.require(isa != "x86_64" or 0 < leaf < 2**47 - len(code), f"{path}: noncanonical PC")
                 table = table_bytes(preset, fork)
@@ -183,7 +185,12 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     ac.require(hi >> 12 == ((delta+2048) >> 12) & 0xfffff and lo >> 20 == delta & 4095,
                                f"{path}: noncanonical PC-relative relocation")
                 calls = []
-                callers = ("beacon_state_copy", "node_anchor", "node_archive_state", "node_anchor_block")
+                if not copying:
+                    copier = named(stem + "beacon_state_copy")
+                    copier_bytes = read(copier, obj.functions["lantern_beacon_state_copy"].size)
+                    ac.require(not slot.decoded_calls(isa, copier_bytes, copier, leaf),
+                               f"{path}: unexpected call to sizing in inline copy")
+                callers = ("node_anchor", "node_archive_state", "node_anchor_block")
                 for name in callers + (("app_regrow",) if app else ()):
                     if name == "app_regrow":
                         app_obj = objects(directory, preset, prefix, "app", os_name, isa)
@@ -201,7 +208,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     site = entry + sites[0]
                     dest, disp, operand = signed_call(isa, read, site, int(isa == "x86_64"))
                     ac.require(dest == leaf and (isa != "riscv64" or (site+disp) % 2 == 0),
-                               f"{path}: wrong sizing target")
+                               f"{path}: wrong {suffix} target")
                     resume = site + slot.CALL_BYTES[isa]
                     check = after_dispatch(isa, read, resume) if name == "app_regrow" else resume
                     ac.require(resume <= check < entry + fn.size and check_status(isa, read(check, 6)),
@@ -209,15 +216,16 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     calls.append(dict(caller=label, entry=entry, site=site, target=dest, resume=resume, check=check,
                                       displacement=disp, operand=operand.hex(),
                                       caller_sha256=hashlib.sha256(caller).hexdigest()))
-                entries.append(dict(name=LEAF, fork=fork, profile=profile, address=leaf, bias=bias,
+                entries.append(dict(name=symbol, fork=fork, profile=profile, address=leaf, bias=bias,
                                     table=addr, table_sha256=hashlib.sha256(table).hexdigest(),
                                     calls=calls, code_bytes=len(body), fetch_bytes=len(code),
                                     body_sha256=hashlib.sha256(code).hexdigest()))
                 if bodies and app:
                     blob += struct.pack("<4Q", leaf, addr, len(code), len(table)) + code + table
             if bodies and app:
-                (directory / f"beacon-state-copy-size-{preset}-{profile}.bin").write_bytes(blob)
-        for name in (LEAF,):
+                stem = suffix.replace("_", "-")
+                (directory / f"{stem}-{preset}-{profile}.bin").write_bytes(blob)
+        for name in (symbol,):
             if name in syms:
                 ac.require({x["address"] for x in entries if x["name"] == name} == syms[name],
                            f"{path}: unbound {name}")
