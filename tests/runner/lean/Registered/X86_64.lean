@@ -644,6 +644,8 @@ import Registered.X86_64.lantern_upgrade_bid.Statement
 import Registered.X86_64.lantern_upgrade_bid.Axioms
 import Registered.X86_64.lantern_add_builder_to_registry.Statement
 import Registered.X86_64.lantern_add_builder_to_registry.Axioms
+import Registered.X86_64.lantern_get_builder_withdrawals.Statement
+import Registered.X86_64.lantern_get_builder_withdrawals.Axioms
 import Registered.X86_64.lantern_compute_exit_epoch_and_update_churn.Statement
 import Registered.X86_64.lantern_compute_exit_epoch_and_update_churn.Axioms
 import Registered.X86_64.lantern_compute_committee.Statement

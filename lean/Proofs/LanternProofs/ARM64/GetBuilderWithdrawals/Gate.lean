@@ -1,0 +1,82 @@
+import LanternProofs.GetBuilderWithdrawals
+import LanternProofs.ARM64.GetBuilderWithdrawals.Branches
+
+namespace Lantern.Proofs.ARM64.GetBuilderWithdrawals
+
+open Arm64 Lantern.Contract Lantern.Models Lantern.Models.ARM64
+open Lantern.Reference
+open Lantern.Reference.GetBuilderWithdrawals
+open Lantern.Proofs.GetBuilderWithdrawals
+open Lantern.Proofs.ARM64.lantern_get_total_active_balance (mkEvent)
+open Lantern.Proofs.ARM64.Contract Lantern.Proofs.ARM64.Helpers Lantern.Proofs.ARM64.Helpers.Mem
+open Lantern.Proofs.ARM64.lantern_app_store_slot
+  (r get put load movZ regOp retInst event loadStep movZStep immOp subResult cmpStep conditionLo subC subZ addRegStep subRegStep retStep
+    getPutSame getPutOther getNext getPc pcAt advancePcAt pcForward)
+
+set_option linter.unusedSimpArgs false
+set_option maxHeartbeats 3800000
+set_option maxRecDepth 16000
+
+variable {e : Env} {m : Lantern.Reference.Memory} {a : Args} {s t : State}
+  {i p k n : Nat}
+
+open Lantern.ARM64.ForkDataRoot (Stable platform store)
+open Lantern.Reference.ForkDataRoot (Wrote)
+open Lantern.ARM64
+
+
+
+variable {idx : Nat}
+
+def gateLog (e : Env) (a : Args) : List Event := [
+    ev e 0 (rd (a.prior+16) 8),
+    ev e 1,
+    ev e 2,
+    ev e 3]
+
+
+theorem runGate (ha : admitted e m a) (he : Entry m a)
+    (h : Ready e 0 s) (orig : s.mem.read8 = m)
+    (g0 : get s 0 = addr (a.state))
+    (g1 : get s 1 = addr (a.number))
+    (g2 : get s 2 = addr (a.prior))
+    (g3 : get s 3 = addr (a.out)) :
+    ∃ t, Ready e (if limit a < a.used then 47 else 4) t ∧
+      Segment e s t (gateLog e a) ∧
+      t.mem.read8 = m ∧
+      get t 0 = addr (a.state) ∧
+      get t 1 = addr (a.number) ∧
+      get t 2 = addr (limit a) ∧
+      get t 3 = addr (a.out) ∧
+      get t 4 = addr (a.used) := by
+  let s0 := s
+  have h0 : Ready e 0 s0 := h
+  have b0 : s0.mem.read8 = m := orig
+  obtain ⟨s1,h1,p0,x0,r0,m0⟩ := readAt ha h0 (by decide) 4 2 16 (by decide) rfl
+    (inRead ha h0 (priorSpan he).fit (priorSpan he).rd)
+    (by rw [g2];exact (BitVec.ofNat_add (a.prior) 16).symm) (a.used) (by rw [b0];exact he.priorSize)
+  have b1 : s1.mem.read8 = m := by rw [m0];exact b0
+  have cpu1 : e.prog.evalInst (movZ 2 (if a.preset = .mainnet then 0xf else 3)) s1 = (put s1 2 (addr (limit a))).advancePC := by
+    rw [movZStep];unfold limit maxCount;cases a.preset <;> rfl
+  obtain ⟨s2,h2,p1,x1,r1,m1⟩ := register ha h1 (by decide)
+    (op:=movZ 2 (if a.preset = .mainnet then 0xf else 3)) rfl rfl rfl 2 (by decide) _ cpu1 [] (Event.mk.injEq .. |>.mpr ⟨h1.pc,h1.sp,rfl,rfl⟩)
+  have b2 : s2.mem.read8 = m := by rw [m1];exact b1
+  obtain ⟨s3,h3,p2,flags2,m2,r2⟩ := compareStep ha h2 (by decide) 2 4 rfl
+  have b3 : s3.mem.read8 = m := by rw [m2];exact b2
+  obtain ⟨s4,h4,p3,m3,r3⟩ := branch ha h3 (by decide) (j:=47) .CC 176
+    (by unfold atPC;rw [BitVec.add_assoc];rfl) rfl (limit a < a.used)
+    (by
+      rw [flags2,subZero (get s2 2) (get s2 4)]
+      rw [x1,r1 4 (by decide) (by decide),x0,AddBuilderToRegistry.addrVal (limitLt a),AddBuilderToRegistry.addrVal (he.usedLt)])
+  have b4 : s4.mem.read8 = m := by rw [m3];exact b3
+  exact ⟨_,
+    h4,
+    (((p0.join p1).join p2).join p3),
+    b4,
+    (by rw [r3 0, r2 0, r1 0 (by decide) (by decide), r0 0 (by decide) (by decide), g0]),
+    (by rw [r3 1, r2 1, r1 1 (by decide) (by decide), r0 1 (by decide) (by decide), g1]),
+    (by rw [r3 2, r2 2, x1]),
+    (by rw [r3 3, r2 3, r1 3 (by decide) (by decide), r0 3 (by decide) (by decide), g3]),
+    (by rw [r3 4, r2 4, r1 4 (by decide) (by decide), x0])⟩
+
+end Lantern.Proofs.ARM64.GetBuilderWithdrawals

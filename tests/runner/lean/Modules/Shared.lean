@@ -149,6 +149,7 @@ import LanternReference.GetBlockRoot
 import LanternReference.GetBlockRootAtSlot
 import LanternReference.GetBuilderBalanceAfterWithdrawals
 import LanternReference.GetBuilderBidLimit
+import LanternReference.GetBuilderWithdrawals
 import LanternReference.GetCheckpointBlock
 import LanternReference.GetCommitteeIndices
 import LanternReference.GetConsolidationChurnLimit
@@ -485,6 +486,7 @@ import LanternProofs.ExecutionEnabled
 import LanternProofs.ForkDataRoot
 import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public
+import LanternProofs.GetBuilderWithdrawals
 import LanternProofs.GetCheckpointBlock
 import LanternProofs.GetDomain
 import LanternProofs.GetEligibleValidatorIndices

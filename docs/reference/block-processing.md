@@ -815,9 +815,12 @@ lantern_get_builder_withdrawals(state, withdrawal_index, prior_withdrawals, out)
 ### Caller must
 
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Supply eight-byte-aligned arguments. Reserve a disjoint output of 808 bytes on mainnet or 232 bytes on minimal.
 
 ### Function does
 
+- Check the prior count first. Take the queue prefix that fits the remaining limit, preserving order. Check that the next index fits before writing anything.
+- On success, write the next index, processed count and list header followed by the selected records. Zero the four padding bytes after each address and leave unused records untouched. Both failure statuses leave the entire output unchanged.
 - Each withdrawal has the builder index with BUILDER_INDEX_FLAG as its validator index, the fee recipient as its address and the pending withdrawal's amount.
 
 ### Function never
@@ -827,7 +830,7 @@ lantern_get_builder_withdrawals(state, withdrawal_index, prior_withdrawals, out)
 
 ### Limits
 
-- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), zero on ARM64 and RISC-V.
 
 ### ABI
 

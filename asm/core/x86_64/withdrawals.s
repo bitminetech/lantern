@@ -310,56 +310,65 @@ LOCAL_FUNCTION lantern_append_address_withdrawal
     ret
 END_FUNCTION lantern_append_address_withdrawal
 
-/*
- * (state, withdrawal_index, prior_withdrawals, out): out a WithdrawalsSweep. rbx state, rbp withdrawal
- * index, r12 prior, r13 out, r14 entry, r15 entries left, S9 processed.
- */
-SPEC_FUNCTION get_builder_withdrawals
-    ENTER 48
-    mov     %rdi, %rbx
-    mov     (%rsi), %rbp
-    mov     %rdx, %r12
-    mov     %rcx, %r13
-    cmpq    $(MAX_WITHDRAWALS_PER_PAYLOAD - 1), LIST_COUNT(%r12)   # assert len(prior_withdrawals) <= withdrawals_limit
-    ja      8f
-    movq    $WLIST_BYTES, (16 + LIST_SIZE)(%r13)    # withdrawals = []
-    movq    $LIST_FIXED, (16 + LIST_OFFSET)(%r13)
-    movq    $0, (16 + LIST_COUNT)(%r13)
-    movq    $0, S9(%rsp)
-    PART    %r14, %r15, %rbx, BeaconState_builder_pending_withdrawals
-1:  test    %r15, %r15                      # for withdrawal in state.builder_pending_withdrawals
-    jz      5f
-    mov     LIST_COUNT(%r12), %rax
-    add     (16 + LIST_COUNT)(%r13), %rax   # len(list(prior_withdrawals) + withdrawals)
-    cmp     $(MAX_WITHDRAWALS_PER_PAYLOAD - 1), %rax
-    jae     5f                              # has_reached_limit
-    lea     16(%r13), %rdi
-    mov     %rbp, %rsi
-    mov     BuilderPendingWithdrawal_builder_index(%r14), %rdx
-    bts     $40, %rdx                       # convert_builder_index_to_validator_index(builder_index)
-    lea     BuilderPendingWithdrawal_fee_recipient(%r14), %rcx
-    mov     BuilderPendingWithdrawal_amount(%r14), %r8
-    mov     %rsi, (L + 16)(%rsp)
-    mov     %rdx, (L + 24)(%rsp)
-    mov     %r8, (L + 32)(%rsp)
-    lea     (L + 16)(%rsp), %rsi
-    lea     (L + 24)(%rsp), %rdx
-    lea     (L + 32)(%rsp), %r8
-    call    lantern_append_address_withdrawal
-    test    %rax, %rax
-    jnz     77f
-    inc     %rbp
-    incq    S9(%rsp)
-    add     $BuilderPendingWithdrawal__mem, %r14
-    dec     %r15
-    jmp     1b
-5:  mov     %rbp, (%r13)
-    mov     S9(%rsp), %rax
-    mov     %rax, 8(%r13)
-    xor     %eax, %eax
-77: LEAVE 48
+/* (state, withdrawal_index, prior_withdrawals, out). Check the limit and the
+ * final index before publishing. Emit only the 20 fee recipient bytes and
+ * clear the four padding bytes in each Withdrawal. */
+.if (BuilderPendingWithdrawal_fee_recipient != 0) || (BuilderPendingWithdrawal_amount != 24) || (BuilderPendingWithdrawal_builder_index != 32) || (BuilderPendingWithdrawal__mem != 40)
+.error "recheck the pending builder withdrawal layout"
+.endif
+.if (Withdrawal_index != 0) || (Withdrawal_validator_index != 8) || (Withdrawal_address != 16) || (Withdrawal_amount != 40) || (Withdrawal__mem != 48) || (LIST_FIXED != 24)
+.error "recheck the withdrawal list layout"
+.endif
+SPEC_LEAF get_builder_withdrawals
+    mov     LIST_COUNT(%rdx), %r8
+    mov     $(MAX_WITHDRAWALS_PER_PAYLOAD - 1), %rdx
+    cmp     %r8, %rdx
+    jb      8f
+    sub     %r8, %rdx
+    mov     (BeaconState_builder_pending_withdrawals + 8)(%rdi), %r8
+    cmp     %r8, %rdx
+    jb      1f
+    mov     %r8, %rdx
+1:  mov     (%rsi), %rsi
+    mov     $-1, %r8
+    sub     %rsi, %r8
+    cmp     %rdx, %r8
+    jb      9f
+    mov     BeaconState_builder_pending_withdrawals(%rdi), %r8
+    add     %r8, %rdi
+    mov     %rsi, %r8
+    add     %rdx, %r8
+    mov     %r8, (%rcx)
+    mov     %rdx, 8(%rcx)
+    movq    $WLIST_BYTES, 16(%rcx)
+    movq    $LIST_FIXED, 24(%rcx)
+    mov     %rdx, 32(%rcx)
+    movabs  $BUILDER_INDEX_FLAG, %r9
+2:  test    %rdx, %rdx
+    jz      3f
+    mov     %rsi, 40(%rcx)
+    mov     32(%rdi), %r8
+    or      %r9, %r8
+    mov     %r8, 48(%rcx)
+    mov     (%rdi), %r8
+    mov     %r8, 56(%rcx)
+    mov     8(%rdi), %r8
+    mov     %r8, 64(%rcx)
+    mov     16(%rdi), %r8d
+    mov     %r8, 72(%rcx)
+    mov     24(%rdi), %r8
+    mov     %r8, 80(%rcx)
+    add     $40, %rdi
+    add     $48, %rcx
+    add     $1, %rsi
+    sub     $1, %rdx
+    jmp     2b
+3:  xor     %eax, %eax
+    ret
 8:  mov     $LANTERN_INVALID_WITHDRAWALS_LIMIT, %eax
-    LEAVE 48
+    ret
+9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
 SPEC_END get_builder_withdrawals
 
 /* (state, builder_index, withdrawals, out). */

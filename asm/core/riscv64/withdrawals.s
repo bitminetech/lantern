@@ -347,52 +347,69 @@ END_FUNCTION lantern_append_address_withdrawal
     sd      zero, LIST_COUNT(\reg)
 .endm
 
-/* (state, withdrawal_index, prior_withdrawals, out): out a WithdrawalsSweep. s1 state, s2 withdrawal index, s3 prior, s5 out, s7 entry, s8 entries left, s10 processed. */
-SPEC_FUNCTION get_builder_withdrawals
-    ENTER 48
-    mv      s1, a0
-    ld      s2, 0(a1)
-    mv      s3, a2
-    mv      s5, a3
-    ld      t0, LIST_COUNT(s3)
-    li      t1, (MAX_WITHDRAWALS_PER_PAYLOAD - 1)
-    bgtu    t0, t1, 8f                      # assert len(prior_withdrawals) <= withdrawals_limit
-    addi    t0, s5, 16                      # withdrawals = []
-    EMPTY_WLIST t0
-    li      s10, 0
-    PART    s7, s8, s1, BeaconState_builder_pending_withdrawals
-1:  beqz    s8, 5f                          # for withdrawal in state.builder_pending_withdrawals
-    ld      t0, LIST_COUNT(s3)
-    ld      t1, (16 + LIST_COUNT)(s5)
-    add     t0, t0, t1                      # len(list(prior_withdrawals) + withdrawals)
-    li      t1, (MAX_WITHDRAWALS_PER_PAYLOAD - 1)
-    bgeu    t0, t1, 5f                      # has_reached_limit
-    addi    a0, s5, 16
-    mv      a1, s2
-    ld      a2, BuilderPendingWithdrawal_builder_index(s7)
-    li      t0, BUILDER_INDEX_FLAG
-    or      a2, a2, t0                      # convert_builder_index_to_validator_index(builder_index)
-    addi    a3, s7, BuilderPendingWithdrawal_fee_recipient
-    ld      a4, BuilderPendingWithdrawal_amount(s7)
-    sd      a1, (L + 16)(sp)
-    sd      a2, (L + 24)(sp)
-    sd      a4, (L + 32)(sp)
-    addi    a1, sp, (L + 16)
-    addi    a2, sp, (L + 24)
-    addi    a4, sp, (L + 32)
-    call    lantern_append_address_withdrawal
-    bnez    a0, 77f
-    addi    s2, s2, 1
-    addi    s10, s10, 1
-    addi    s7, s7, BuilderPendingWithdrawal__mem
-    addi    s8, s8, -1
-    j       1b
-5:  sd      s2, 0(s5)
-    sd      s10, 8(s5)
-    li      a0, LANTERN_OK
-77: LEAVE 48
+/* (state, withdrawal_index, prior_withdrawals, out). Check the limit and the
+ * final index before publishing. Emit only the 20 fee recipient bytes and
+ * clear the four padding bytes in each Withdrawal. */
+.if (BuilderPendingWithdrawal_fee_recipient != 0) || (BuilderPendingWithdrawal_amount != 24) || (BuilderPendingWithdrawal_builder_index != 32) || (BuilderPendingWithdrawal__mem != 40)
+.error "recheck the pending builder withdrawal layout"
+.endif
+.if (Withdrawal_index != 0) || (Withdrawal_validator_index != 8) || (Withdrawal_address != 16) || (Withdrawal_amount != 40) || (Withdrawal__mem != 48) || (LIST_FIXED != 24)
+.error "recheck the withdrawal list layout"
+.endif
+SPEC_LEAF get_builder_withdrawals
+    .option push
+    .option norvc
+    ld      a4, LIST_COUNT(a2)
+    addi    a2, zero, (MAX_WITHDRAWALS_PER_PAYLOAD - 1)
+    bltu    a2, a4, 8f
+    sub     a2, a2, a4
+    lui     a5, ((BeaconState_builder_pending_withdrawals + 2048) >> 12)
+    addi    a5, a5, (((BeaconState_builder_pending_withdrawals + 2048) & 4095) - 2048)
+    add     a5, a0, a5
+    ld      a4, 8(a5)
+    bltu    a2, a4, 1f
+    addi    a2, a4, 0
+1:  ld      a1, 0(a1)
+    addi    a4, zero, -1
+    sub     a4, a4, a1
+    bltu    a4, a2, 9f
+    ld      a4, 0(a5)
+    add     a0, a0, a4
+    add     a4, a1, a2
+    sd      a4, 0(a3)
+    sd      a2, 8(a3)
+    addi    a4, zero, WLIST_BYTES
+    sd      a4, 16(a3)
+    addi    a4, zero, LIST_FIXED
+    sd      a4, 24(a3)
+    sd      a2, 32(a3)
+    addi    a5, zero, 1
+    slli    a5, a5, 40
+2:  beqz    a2, 3f
+    sd      a1, 40(a3)
+    ld      a4, 32(a0)
+    or      a4, a4, a5
+    sd      a4, 48(a3)
+    ld      a4, 0(a0)
+    sd      a4, 56(a3)
+    ld      a4, 8(a0)
+    sd      a4, 64(a3)
+    lwu     a4, 16(a0)
+    sd      a4, 72(a3)
+    ld      a4, 24(a0)
+    sd      a4, 80(a3)
+    addi    a0, a0, 40
+    addi    a3, a3, 48
+    addi    a1, a1, 1
+    addi    a2, a2, -1
+    j       2b
+3:  li      a0, 0
+    ret
 8:  li      a0, LANTERN_INVALID_WITHDRAWALS_LIMIT
-    LEAVE 48
+    ret
+9:  li      a0, LANTERN_INVALID_OVERFLOW
+    ret
+    .option pop
 SPEC_END get_builder_withdrawals
 
 /* (state, builder_index, withdrawals, out). */

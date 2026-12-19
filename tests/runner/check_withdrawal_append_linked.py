@@ -25,7 +25,7 @@ FORKS = ("capella", "deneb", "electra", "fulu", "gloas")
 
 def callers(fork, name):
     if name == ADDRESS:
-        return {"get_builder_withdrawals": 16, "get_builders_sweep_withdrawals": 32}
+        return {"get_builders_sweep_withdrawals": 32}
     result = {"get_validators_sweep_withdrawals": 48}
     if fork in FORKS[2:]:
         result["get_pending_partial_withdrawals"] = 32

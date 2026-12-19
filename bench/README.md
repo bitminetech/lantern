@@ -75,3 +75,17 @@ Compile `bench/add_builder_to_registry.c` for each Linux target with Clang at `-
 | RISC-V QEMU | 146.71 / 149.63 / 187.31 | 24.43 / 25.92 / 28.63 | 176 / 372 |
 
 Baseline sizes include padding through the next symbol and exclude callees. Leaf sizes use linked body lengths. The measurements cover only this workload on this host. Long scans and native ARM64 or RISC-V hardware may give different results.
+
+## Pending builder withdrawals
+
+The mainnet scalar benchmark uses an AMD EPYC 4345P with x86-64 pinned to CPU 10, QEMU ARM64 to CPU 11 and QEMU RISC-V to CPU 12. The baseline at `a253bdc41` calls the address append helper once per record. The leaf calculates the count and checks overflow once before copying the prefix. Own stack use falls from 144 bytes to eight on x86-64 and zero on ARM64 and RISC-V.
+
+Compile `bench/get_builder_withdrawals.c` for each Linux target with Clang at `-O2 -static -fuse-ld=lld`. Pass each executable followed by the first hexadecimal address of `lantern_get_builder_withdrawals` from `llvm-nm -n`, baseline first. Each sample times 32,768 calls with `CLOCK_MONOTONIC_RAW`. Cycle through queue lengths 0, 1, 6 and 16 and prior counts 0 through 2. Vary the starting index and check status, both counts, next index and last emitted index in the timed loop. Discard the first pair and alternate order over nine pairs.
+
+| Linux execution | Baseline ns/call (min / median / max) | Leaf ns/call (min / median / max) | Baseline / leaf bytes |
+|---|---:|---:|---:|
+| x86-64 native | 9.04 / 9.17 / 9.21 | 4.67 / 4.89 / 4.93 | 240 / 197 |
+| ARM64 QEMU | 94.26 / 94.35 / 94.57 | 41.83 / 41.98 / 42.54 | 288 / 204 |
+| RISC-V QEMU | 138.04 / 141.38 / 182.86 | 31.79 / 33.06 / 36.64 | 240 / 200 |
+
+Baseline sizes include padding through the next symbol and exclude callees. Leaf sizes use linked body lengths. Timing applies to this workload and host. Native ARM64 and RISC-V timing may differ.
