@@ -1246,7 +1246,7 @@ The section 9 candidate inlines the slot-to-epoch calculation and removes the te
 
 ## Function `lantern_process_pending_consolidations`
 
-Moves the balance of each pending consolidation whose source is withdrawable to its target, skips slashed sources, and drops the processed entries.
+Transfers eligible balances in queue order and removes the processed entries on success.
 
 ### Signature
 
@@ -1265,16 +1265,19 @@ lantern_process_pending_consolidations(state, config, scratch, result) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `result` is `LANTERN_VALID`.
+- `LANTERN_OK` with `LANTERN_VALID` or `LANTERN_INVALID_OVERFLOW` in `result`.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Pass disjoint, eight-byte-aligned buffers. The state must contain a valid validator registry, one balance per validator and a queue of consolidations with valid source and target indices.
+- Provide a scratch buffer with at least the capacity header. The function needs no additional workspace.
 
 ### Function does
 
-- Checks the scratch, and the room of each list it may append to, before it changes `state`; when either is short, returns `LANTERN_BUFFER_TOO_SMALL` with `state` unchanged.
+- Process the queue in order. Skip a slashed source and stop before the first unslashed source whose withdrawable epoch is later than the next epoch.
+- Transfer the smaller of the source balance and its effective balance. A transfer to the same validator leaves balances unchanged.
+- If a credit would overflow, set the result to `LANTERN_INVALID_OVERFLOW`. Keep the earlier transfers, leave the failing transfer unapplied and retain the entire queue.
+- On success, remove the processed prefix and compact the remaining queue in order. Leave scratch unchanged.
 
 ### Function never
 
@@ -1283,7 +1286,7 @@ lantern_process_pending_consolidations(state, config, scratch, result) -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), zero on ARM64 and RISC-V.
 
 ### ABI
 

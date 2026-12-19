@@ -159,3 +159,17 @@ Compile `bench/process_inactivity_updates.c` for each Linux ISA with Clang at `-
 | RISC-V QEMU | 279.09 / 293.72 / 361.75 | 94.80 / 108.48 / 127.17 | 400 / 308 |
 
 Baseline sizes include padding through the next symbol and exclude callees. Leaf sizes use linked body lengths. QEMU timings describe this host and workload only.
+
+## Pending consolidations
+
+On an AMD EPYC 4345P, compare the Gloas mainnet scalar version at `b3248941d` with the leaf that checks target balance overflow before transferring funds.
+
+Compile `bench/process_pending_consolidations.c` for each Linux ISA with Clang at `-O2 -static -fuse-ld=lld`. Pass each executable followed by its hexadecimal `lantern_gloas_process_pending_consolidations` address from `llvm-nm -n`, baseline first. Pin native x86-64 to CPU 10, QEMU ARM64 to CPU 11 and QEMU RISC-V to CPU 12. Each sample times 8,192 calls with `CLOCK_MONOTONIC_RAW`. Cycle through queues of 0, 1, 16 and 64 entries with odd sources slashed. Check status, result, queue length and the first two balances inside the timed loop. Discard the first pair and alternate order over nine pairs.
+
+| Linux execution | Baseline ns/call (min / median / max) | Leaf ns/call (min / median / max) | Baseline / leaf bytes |
+|---|---:|---:|---:|
+| x86-64 native | 30.72 / 31.15 / 31.39 | 13.10 / 13.20 / 13.37 | 288 / 236 |
+| ARM64 QEMU | 421.41 / 423.71 / 425.51 | 126.90 / 127.17 / 129.39 | 352 / 280 |
+| RISC-V QEMU | 522.20 / 539.43 / 542.88 | 81.07 / 81.43 / 83.99 | 336 / 260 |
+
+Baseline sizes include padding through the next symbol and exclude callees. Leaf sizes use linked body lengths. QEMU timings describe this host and workload only.

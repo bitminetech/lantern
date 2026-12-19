@@ -1419,61 +1419,83 @@ SPEC_LEAF process_eth1_data_reset
 SPEC_END process_eth1_data_reset
 
 .if FORK >= FORK_ELECTRA
-/*
- * x19 state, x20 result, x21 next epoch, x22 consolidation, x23 consolidations left,
- * x24 processed. Locals: L epoch, L+8 source index, L+16 target index, L+24 balance.
- */
-SPEC_FUNCTION process_pending_consolidations
-    ENTER 32
-    mov     x19, x0
-    mov     x20, x3
-    mov     x0, x19
-    add     x1, sp, #L
-    bl      lantern_get_current_epoch
-    ldr     x21, [sp, #L]
-    add     x21, x21, #1
-    PART    x22, x23, x19, BeaconState_pending_consolidations
-    mov     x24, #0
-1:  cbz     x23, 4f
-    ldr     x9, [x22, #PendingConsolidation_source_index]
-    PART    x10, x11, x19, BeaconState_validators
-    add     x10, x10, x9, lsl #7            /* source_validator */
-    ldrb    w11, [x10, #Validator_slashed]
-    cbnz    w11, 3f
-    ldr     x11, [x10, #Validator_withdrawable_epoch]
-    cmp     x11, x21
-    b.hi    4f
-    PART    x12, x13, x19, BeaconState_balances
-    ldr     x12, [x12, x9, lsl #3]
-    ldr     x11, [x10, #Validator_effective_balance]
-    cmp     x12, x11
-    csel    x12, x12, x11, lo               /* source_effective_balance */
-    str     x12, [sp, #(L + 24)]
-    str     x9, [sp, #(L + 8)]
-    ldr     x9, [x22, #PendingConsolidation_target_index]
-    str     x9, [sp, #(L + 16)]
-    mov     x0, x19
-    add     x1, sp, #(L + 8)
-    add     x2, sp, #(L + 24)
-    bl      lantern_decrease_balance
-    mov     x0, x19
-    add     x1, sp, #(L + 16)
-    add     x2, sp, #(L + 24)
-    bl      lantern_increase_balance
-3:  add     x24, x24, #1
-    add     x22, x22, #PendingConsolidation__mem
-    sub     x23, x23, #1
+/* Process the queue in order. A self-transfer leaves the balance intact.
+ * For distinct indices check the credit before changing either balance.
+ * Move the remaining entries forward only after completing the pass. */
+.if BeaconState_balances != BeaconState_validators + 16 || PendingConsolidation__mem != 16 || Validator__mem != 128
+.error "check consolidation layout"
+.endif
+SPEC_LEAF process_pending_consolidations
+    ldr     x4, [x0, #BeaconState_slot]
+    lsr     x4, x4, #LOG2_SLOTS_PER_EPOCH
+    add     x4, x4, #1
+    movz    x11, #(BeaconState_pending_consolidations & 0xffff)
+    movk    x11, #((BeaconState_pending_consolidations >> 16) & 0xffff), lsl #16
+    add     x11, x0, x11
+    ldr     x1, [x11]
+    add     x1, x0, x1
+    ldr     x2, [x11, #8]
+    movz    x10, #(BeaconState_validators & 0xffff)
+    movk    x10, #((BeaconState_validators >> 16) & 0xffff), lsl #16
+    add     x10, x0, x10
+1:  cbz     x2, 4f
+    ldr     x7, [x1]
+    lsl     x8, x7, #7
+    ldr     x6, [x10]
+    add     x6, x0, x6
+    add     x8, x6, x8
+    ldrb    w6, [x8, #Validator_slashed]
+    cbnz    x6, 3f
+    ldr     x6, [x8, #Validator_withdrawable_epoch]
+    cmp     x4, x6
+    b.lo    4f
+    ldr     x5, [x1, #8]
+    cmp     x7, x5
+    b.eq    3f
+    ldr     x8, [x8, #Validator_effective_balance]
+    ldr     x6, [x10, #16]
+    add     x6, x0, x6
+    lsl     x7, x7, #3
+    add     x7, x6, x7
+    lsl     x5, x5, #3
+    add     x5, x6, x5
+    ldr     x6, [x7]
+    cmp     x6, x8
+    b.hs    2f
+    add     x8, x6, #0
+2:  ldr     x6, [x5]
+    add     x6, x6, x8
+    cmp     x6, x8
+    b.lo    9f
+    str     x6, [x5]
+    ldr     x6, [x7]
+    sub     x6, x6, x8
+    str     x6, [x7]
+3:  add     x1, x1, #PendingConsolidation__mem
+    sub     x2, x2, #1
     b       1b
-4:  cbz     x24, 5f                         /* pending_consolidations = pending_consolidations[processed:] */
-    PART    x0, x9, x19, BeaconState_pending_consolidations
-    sub     x9, x9, x24
-    STQ     x9, x19, BeaconState_pending_consolidations + 8
-    add     x1, x0, x24, lsl #4             /* PendingConsolidation__mem is 16 */
-    lsl     x2, x9, #4
-    bl      lantern_copy
-5:  str     xzr, [x20]
+4:  ldr     x8, [x11, #8]
+    cmp     x2, x8
+    b.eq    8f
+    str     x2, [x11, #8]
+    ldr     x8, [x11]
+    add     x0, x0, x8
+5:  cbz     x2, 8f
+    ldr     x8, [x1]
+    str     x8, [x0]
+    ldr     x8, [x1, #8]
+    str     x8, [x0, #8]
+    add     x1, x1, #16
+    add     x0, x0, #16
+    sub     x2, x2, #1
+    b       5b
+8:  str     xzr, [x3]
     mov     x0, #LANTERN_OK
-    LEAVE 32
+    ret
+9:  mov     x8, #LANTERN_INVALID_OVERFLOW
+    str     x8, [x3]
+    mov     x0, #LANTERN_OK
+    ret
 SPEC_END process_pending_consolidations
 .endif
 

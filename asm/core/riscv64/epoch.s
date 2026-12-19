@@ -1461,64 +1461,81 @@ SPEC_LEAF process_eth1_data_reset
 SPEC_END process_eth1_data_reset
 
 .if FORK >= FORK_ELECTRA
-/*
- * s1 state, s2 result, s3 next epoch, s4 consolidation, s5 consolidations left, s6 processed.
- * Locals: L epoch, L+8 source index, L+16 target index, L+24 balance.
- */
-SPEC_FUNCTION process_pending_consolidations
-    ENTER 32
-    mv      s1, a0
-    mv      s2, a3
-    mv      a0, s1
-    addi    a1, sp, L
-    call    lantern_get_current_epoch
-    ld      s3, L(sp)
-    addi    s3, s3, 1
-    PART    s4, s5, s1, BeaconState_pending_consolidations
-    li      s6, 0
-1:  beqz    s5, 4f
-    ld      t0, PendingConsolidation_source_index(s4)
-    PART    t1, t2, s1, BeaconState_validators
-    slli    t2, t0, 7
-    add     t1, t1, t2                      # source_validator
-    lbu     t2, Validator_slashed(t1)
-    bnez    t2, 3f
-    ld      t2, Validator_withdrawable_epoch(t1)
-    bgtu    t2, s3, 4f
-    PART    t3, t4, s1, BeaconState_balances
-    slli    t4, t0, 3
-    add     t3, t3, t4
-    ld      t3, 0(t3)
-    ld      t2, Validator_effective_balance(t1)
-    bltu    t3, t2, 2f                      # source_effective_balance
-    mv      t3, t2
-2:  sd      t3, (L + 24)(sp)
-    sd      t0, (L + 8)(sp)
-    ld      t0, PendingConsolidation_target_index(s4)
-    sd      t0, (L + 16)(sp)
-    mv      a0, s1
-    addi    a1, sp, (L + 8)
-    addi    a2, sp, (L + 24)
-    call    lantern_decrease_balance
-    mv      a0, s1
-    addi    a1, sp, (L + 16)
-    addi    a2, sp, (L + 24)
-    call    lantern_increase_balance
-3:  addi    s6, s6, 1
-    addi    s4, s4, PendingConsolidation__mem
-    addi    s5, s5, -1
+/* Process the queue in order. A self-transfer leaves the balance intact.
+ * For distinct indices check the credit before changing either balance.
+ * Move the remaining entries forward only after completing the pass. */
+.if BeaconState_balances != BeaconState_validators + 16 || PendingConsolidation__mem != 16 || Validator__mem != 128
+.error "check consolidation layout"
+.endif
+SPEC_LEAF process_pending_consolidations
+    .option push
+    .option norvc
+    ld      a4, BeaconState_slot(a0)
+    srli    a4, a4, LOG2_SLOTS_PER_EPOCH
+    addi    a4, a4, 1
+    lui     t3, ((BeaconState_pending_consolidations + 2048) >> 12)
+    addi    t3, t3, (((BeaconState_pending_consolidations + 2048) & 4095) - 2048)
+    add     t3, a0, t3
+    ld      a1, 0(t3)
+    add     a1, a0, a1
+    ld      a2, 8(t3)
+    lui     t2, ((BeaconState_validators + 2048) >> 12)
+    addi    t2, t2, (((BeaconState_validators + 2048) & 4095) - 2048)
+    add     t2, a0, t2
+1:  beqz    a2, 4f
+    ld      a7, 0(a1)
+    slli    t0, a7, 7
+    ld      a6, 0(t2)
+    add     a6, a0, a6
+    add     t0, a6, t0
+    lbu     a6, Validator_slashed(t0)
+    bnez    a6, 3f
+    ld      a6, Validator_withdrawable_epoch(t0)
+    bltu    a4, a6, 4f
+    ld      a5, 8(a1)
+    beq     a7, a5, 3f
+    ld      t0, Validator_effective_balance(t0)
+    ld      a6, 16(t2)
+    add     a6, a0, a6
+    slli    a7, a7, 3
+    add     a7, a6, a7
+    slli    a5, a5, 3
+    add     a5, a6, a5
+    ld      a6, 0(a7)
+    bgeu    a6, t0, 2f
+    mv      t0, a6
+2:  ld      a6, 0(a5)
+    add     a6, a6, t0
+    bltu    a6, t0, 9f
+    sd      a6, 0(a5)
+    ld      a6, 0(a7)
+    sub     a6, a6, t0
+    sd      a6, 0(a7)
+3:  addi    a1, a1, PendingConsolidation__mem
+    addi    a2, a2, -1
     j       1b
-4:  beqz    s6, 5f                          # pending_consolidations = pending_consolidations[processed:]
-    PART    a0, t0, s1, BeaconState_pending_consolidations
-    sub     t0, t0, s6
-    STQ     t0, s1, BeaconState_pending_consolidations + 8
-    slli    t1, s6, 4                       # PendingConsolidation__mem is 16
-    add     a1, a0, t1
-    slli    a2, t0, 4
-    call    lantern_copy
-5:  sd      zero, 0(s2)
+4:  ld      t0, 8(t3)
+    beq     a2, t0, 8f
+    sd      a2, 8(t3)
+    ld      t0, 0(t3)
+    add     a0, a0, t0
+5:  beqz    a2, 8f
+    ld      t0, 0(a1)
+    sd      t0, 0(a0)
+    ld      t0, 8(a1)
+    sd      t0, 8(a0)
+    addi    a1, a1, 16
+    addi    a0, a0, 16
+    addi    a2, a2, -1
+    j       5b
+8:  sd      zero, 0(a3)
     li      a0, LANTERN_OK
-    LEAVE 32
+    ret
+9:  li      t0, LANTERN_INVALID_OVERFLOW
+    sd      t0, 0(a3)
+    li      a0, LANTERN_OK
+    ret
+    .option pop
 SPEC_END process_pending_consolidations
 .endif
 

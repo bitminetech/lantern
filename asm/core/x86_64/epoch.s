@@ -1505,68 +1505,79 @@ SPEC_LEAF process_eth1_data_reset
 SPEC_END process_eth1_data_reset
 
 .if FORK >= FORK_ELECTRA
-/*
- * rbx state, rbp result, r12 next epoch, r13 consolidation, r14 consolidations left, r15 processed.
- * Locals: L epoch, L+8 source index, L+16 target index, L+24 balance.
- */
-SPEC_FUNCTION process_pending_consolidations
-    ENTER 32
-    mov     %rdi, %rbx
-    mov     %rcx, %rbp
-    lea     L(%rsp), %rsi
-    call    lantern_get_current_epoch
-    mov     L(%rsp), %r12
-    inc     %r12
-    PART    %r13, %r14, %rbx, BeaconState_pending_consolidations
-    xor     %r15d, %r15d
-1:  test    %r14, %r14
-    jz      4f
-    mov     PendingConsolidation_source_index(%r13), %rax
-    mov     BeaconState_validators(%rbx), %rcx
-    add     %rbx, %rcx
-    mov     %rax, %rdx
-    shl     $7, %rdx
-    add     %rdx, %rcx                      # source_validator
-    cmpb    $0, Validator_slashed(%rcx)
-    jne     3f
-    cmp     %r12, Validator_withdrawable_epoch(%rcx)
-    ja      4f
-    mov     BeaconState_balances(%rbx), %rdx
-    add     %rbx, %rdx
-    mov     (%rdx,%rax,8), %rdx
-    mov     Validator_effective_balance(%rcx), %rcx
-    cmp     %rcx, %rdx                      # source_effective_balance
-    cmovae  %rcx, %rdx
-    mov     %rdx, (L + 24)(%rsp)
-    mov     %rax, (L + 8)(%rsp)
-    mov     PendingConsolidation_target_index(%r13), %rax
-    mov     %rax, (L + 16)(%rsp)
-    mov     %rbx, %rdi
-    lea     (L + 8)(%rsp), %rsi
-    lea     (L + 24)(%rsp), %rdx
-    call    lantern_decrease_balance
-    mov     %rbx, %rdi
-    lea     (L + 16)(%rsp), %rsi
-    lea     (L + 24)(%rsp), %rdx
-    call    lantern_increase_balance
-3:  inc     %r15
-    add     $PendingConsolidation__mem, %r13
-    dec     %r14
-    jmp     1b
-4:  test    %r15, %r15                      # pending_consolidations = pending_consolidations[processed:]
-    jz      5f
-    PART    %rdi, %rcx, %rbx, BeaconState_pending_consolidations
-    sub     %r15, %rcx
-    mov     %rcx, (BeaconState_pending_consolidations + 8)(%rbx)
-    mov     %r15, %rsi
-    shl     $4, %rsi                        # PendingConsolidation__mem is 16
+/* Process the queue in order. A self-transfer leaves the balance intact.
+ * For distinct indices check the credit before changing either balance.
+ * Move the remaining entries forward only after completing the pass. */
+.if BeaconState_balances != BeaconState_validators + 16 || PendingConsolidation__mem != 16 || Validator__mem != 128
+.error "check consolidation layout"
+.endif
+SPEC_LEAF process_pending_consolidations
+    mov     BeaconState_slot(%rdi), %r8
+    shr     $LOG2_SLOTS_PER_EPOCH, %r8
+    add     $1, %r8
+    mov     BeaconState_pending_consolidations(%rdi), %rsi
     add     %rdi, %rsi
-    mov     %rcx, %rdx
-    shl     $4, %rdx
-    call    lantern_copy
-5:  movq    $0, (%rbp)
+    mov     (BeaconState_pending_consolidations+8)(%rdi), %rdx
+1:  test    %rdx, %rdx
+    je      4f
+    mov     (%rsi), %r11
+    mov     %r11, %rax
+    shl     $7, %rax
+    mov     BeaconState_validators(%rdi), %r10
+    add     %rdi, %r10
+    add     %r10, %rax
+    movzbl  Validator_slashed(%rax), %r10d
+    test    %r10, %r10
+    jne     3f
+    mov     Validator_withdrawable_epoch(%rax), %r10
+    cmp     %r10, %r8
+    jb      4f
+    mov     8(%rsi), %r9
+    cmp     %r9, %r11
+    je      3f
+    mov     Validator_effective_balance(%rax), %rax
+    mov     BeaconState_balances(%rdi), %r10
+    add     %rdi, %r10
+    shl     $3, %r11
+    add     %r10, %r11
+    shl     $3, %r9
+    add     %r10, %r9
+    mov     (%r11), %r10
+    cmp     %rax, %r10
+    jae     2f
+    mov     %r10, %rax
+2:  mov     (%r9), %r10
+    add     %rax, %r10
+    jb      9f
+    mov     %r10, (%r9)
+    mov     (%r11), %r10
+    sub     %rax, %r10
+    mov     %r10, (%r11)
+3:  add     $PendingConsolidation__mem, %rsi
+    sub     $1, %rdx
+    jmp     1b
+4:  mov     (BeaconState_pending_consolidations+8)(%rdi), %rax
+    cmp     %rax, %rdx
+    je      8f
+    mov     %rdx, (BeaconState_pending_consolidations+8)(%rdi)
+    mov     BeaconState_pending_consolidations(%rdi), %rax
+    add     %rax, %rdi
+5:  test    %rdx, %rdx
+    je      8f
+    mov     (%rsi), %rax
+    mov     %rax, (%rdi)
+    mov     8(%rsi), %rax
+    mov     %rax, 8(%rdi)
+    add     $16, %rsi
+    add     $16, %rdi
+    sub     $1, %rdx
+    jmp     5b
+8:  movq    $LANTERN_VALID, (%rcx)
     xor     %eax, %eax
-    LEAVE 32
+    ret
+9:  movq    $LANTERN_INVALID_OVERFLOW, (%rcx)
+    xor     %eax, %eax
+    ret
 SPEC_END process_pending_consolidations
 .endif
 

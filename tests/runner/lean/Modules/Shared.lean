@@ -349,6 +349,7 @@ import LanternReference.ProcessEffectiveBalanceUpdates
 import LanternReference.ProcessEth1Data
 import LanternReference.ProcessEth1DataReset
 import LanternReference.ProcessInactivityUpdates
+import LanternReference.ProcessPendingConsolidations
 import LanternReference.ProcessRandaoMixesReset
 import LanternReference.ProcessSlashingsReset
 import LanternReference.ProduceAttBits
@@ -490,6 +491,16 @@ import LanternProofs.ComputeCommitteeMemory
 import LanternProofs.ComputeCommitteePublic
 import LanternProofs.ComputeDomain
 import LanternProofs.ConsolidationCall
+import LanternProofs.ConsolidationsAgreement
+import LanternProofs.ConsolidationsArithmetic
+import LanternProofs.ConsolidationsBalances
+import LanternProofs.ConsolidationsBounds
+import LanternProofs.ConsolidationsFold
+import LanternProofs.ConsolidationsMemory
+import LanternProofs.ConsolidationsPass
+import LanternProofs.ConsolidationsQueue
+import LanternProofs.ConsolidationsSchedule
+import LanternProofs.ConsolidationsSpan
 import LanternProofs.DbInit
 import LanternProofs.DbLayout.Memory
 import LanternProofs.DbSize.Arithmetic
