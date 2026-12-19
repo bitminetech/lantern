@@ -461,83 +461,77 @@ SPEC_LEAF get_eligible_validator_indices
 SPEC_END get_eligible_validator_indices
 
 .if FORK >= FORK_ALTAIR
-/*
- * s1 state, s2 flag_index, s3 epoch, s4 scratch, s5 out,
- * s7 epoch_participation, s8 active list entries, s9 entries left, s10 out entries.
- * Locals: previous epoch at L, current epoch at L + 8, has_flag result at L + 16, index at L + 24.
- */
-SPEC_FUNCTION get_unslashed_participating_indices
-    ENTER 32
-    mv      s1, a0
-    mv      s2, a1
-    mv      s3, a2
-    mv      s4, a3
-    mv      s5, a4
-    PART    t0, t1, s1, BeaconState_validators
-    ld      t2, LIST_SIZE(s5)               # out and scratch need room for every validator
-    slli    t3, t1, 3
-    addi    t3, t3, LIST_FIXED
-    bltu    t2, t3, 9f
-    ld      t2, 0(s4)
-    addi    t3, t3, 8
-    bltu    t2, t3, 9f
-    mv      a0, s1
-    addi    a1, sp, L
-    call    lantern_get_previous_epoch
-    mv      a0, s1
-    addi    a1, sp, (L + 8)
-    call    lantern_get_current_epoch
-    ld      t0, 0(s3)
-    ld      t1, L(sp)                       # previous
-    ld      t2, (L + 8)(sp)                 # current
-    beq     t0, t2, 1f                      # assert epoch in (previous, current)
-    beq     t0, t1, 2f
-    li      a0, LANTERN_INVALID_PARTICIPATION_EPOCH
-    LEAVE 32
-1:  PART    s7, t0, s1, BeaconState_current_epoch_participation
-    j       3f
-2:  PART    s7, t0, s1, BeaconState_previous_epoch_participation
-3:  ld      t0, 0(s4)                       # active_validator_indices: the scratch after its size
-    addi    t0, t0, -8
-    sd      t0, 8(s4)
-    mv      a0, s1
-    mv      a1, s3
-    addi    a2, s4, 8
-    call    lantern_get_active_validator_indices
-    bnez    a0, 8f
-    ld      s9, (8 + LIST_COUNT)(s4)
-    addi    s8, s4, (8 + LIST_FIXED)
+/* (state, flag_index, epoch, scratch, out). Check both capacities, then
+ * filter active, unslashed participants in a single registry pass. */
+.if (BeaconState_current_epoch_participation != BeaconState_previous_epoch_participation + 16) || (BeaconState_slot != 48)
+.error "check participation layout"
+.endif
+.if (Validator__mem != 128) || (Validator_activation_epoch != 104) || (Validator_exit_epoch != 112) || (Validator_slashed != 88)
+.error "check participation validator layout"
+.endif
+SPEC_LEAF get_unslashed_participating_indices
+    .option push
+    .option norvc
+    lui     t1, ((BeaconState_validators + 2048) >> 12)
+    addi    t1, t1, (((BeaconState_validators + 2048) & 4095) - 2048)
+    add     t1, a0, t1
+    ld      a5, 8(t1)
+    slli    t0, a5, 3
+    addi    t0, t0, LIST_FIXED
+    ld      t2, 0(a4)
+    bltu    t2, t0, 91f
+    lui     t2, (LANTERN_SCRATCH_FIXED >> 12)
+    add     t0, t0, t2
+    ld      t2, 0(a3)
+    bltu    t2, t0, 91f
+    ld      a3, 0(a1)
+    ld      a2, 0(a2)
+    lui     t2, ((BeaconState_previous_epoch_participation + 2048) >> 12)
+    addi    t2, t2, (((BeaconState_previous_epoch_participation + 2048) & 4095) - 2048)
+    add     t2, a0, t2
+    ld      t0, BeaconState_slot(a0)
+    srli    t0, t0, LOG2_SLOTS_PER_EPOCH
+    beq     a2, t0, 1f
+    beqz    t0, 92f
+    addi    t0, t0, -1
+    bne     a2, t0, 92f
+    ld      a1, 0(t2)
+    j       2f
+1:  ld      a1, 16(t2)
+2:  add     a1, a0, a1
+    ld      t0, 0(t1)
+    add     a0, a0, t0
     li      t0, LIST_FIXED
-    sd      t0, LIST_OFFSET(s5)
-    addi    s10, s5, LIST_FIXED
-4:  beqz    s9, 6f
-    ld      t0, 0(s8)                       # index
-    addi    s8, s8, 8
-    sd      t0, (L + 24)(sp)
-    add     a0, s7, t0
-    mv      a1, s2
-    addi    a2, sp, (L + 16)
-    call    lantern_has_flag
-    ld      t0, (L + 16)(sp)
-    beqz    t0, 5f
-    ld      t0, (L + 24)(sp)                # and not state.validators[index].slashed
-    PART    t1, t2, s1, BeaconState_validators
-    slli    t2, t0, 7
-    add     t1, t1, t2
-    lbu     t1, Validator_slashed(t1)
-    bnez    t1, 5f
-    sd      t0, 0(s10)
-    addi    s10, s10, 8
-5:  addi    s9, s9, -1
-    j       4b
-6:  addi    t0, s5, LIST_FIXED
-    sub     t0, s10, t0
-    srli    t0, t0, 3
-    sd      t0, LIST_COUNT(s5)
-    li      a0, LANTERN_OK
-8:  LEAVE 32
-9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+    sd      t0, LIST_OFFSET(a4)
+    li      a6, 0
+    li      a7, 0
+3:  bgeu    a6, a5, 90f
+    ld      t0, Validator_activation_epoch(a0)
+    bltu    a2, t0, 7f
+    ld      t0, Validator_exit_epoch(a0)
+    bgeu    a2, t0, 7f
+    lbu     t0, Validator_slashed(a0)
+    bnez    t0, 7f
+    lbu     t0, 0(a1)
+    srl     t0, t0, a3
+    andi    t0, t0, 1
+    beqz    t0, 7f
+    slli    t0, a7, 3
+    add     t0, a4, t0
+    sd      a6, LIST_FIXED(t0)
+    addi    a7, a7, 1
+7:  addi    a0, a0, Validator__mem
+    addi    a1, a1, 1
+    addi    a6, a6, 1
+    j       3b
+90: sd      a7, LIST_COUNT(a4)
+    li      a0, 0
+    ret
+91: li      a0, LANTERN_BUFFER_TOO_SMALL
+    ret
+92: li      a0, LANTERN_INVALID_PARTICIPATION_EPOCH
+    ret
+    .option pop
 SPEC_END get_unslashed_participating_indices
 .endif
 

@@ -11671,6 +11671,42 @@
           ]
         }
       },
+      "lantern_get_unslashed_participating_indices": {
+        "contract": "Lantern.Reference.GetUnslashedParticipatingIndices",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_get_unslashed_participating_indices.equal",
+          "step_bound": "Lantern.X86_64.lantern_get_unslashed_participating_indices.stepBound",
+          "machine": "Lantern.X86_64.lantern_get_unslashed_participating_indices.machine",
+          "public_trace": "Lantern.X86_64.lantern_get_unslashed_participating_indices.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_get_unslashed_participating_indices.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_get_unslashed_participating_indices.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_get_unslashed_participating_indices.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_get_unslashed_participating_indices.equal",
+          "step_bound": "Lantern.ARM64.lantern_get_unslashed_participating_indices.stepBound",
+          "machine": "Lantern.ARM64.lantern_get_unslashed_participating_indices.machine",
+          "public_trace": "Lantern.ARM64.lantern_get_unslashed_participating_indices.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_get_unslashed_participating_indices.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_get_unslashed_participating_indices.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_get_unslashed_participating_indices.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_get_unslashed_participating_indices.equal",
+          "step_bound": "Lantern.RISCV64.lantern_get_unslashed_participating_indices.stepBound",
+          "machine": "Lantern.RISCV64.lantern_get_unslashed_participating_indices.machine",
+          "public_trace": "Lantern.RISCV64.lantern_get_unslashed_participating_indices.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_get_unslashed_participating_indices.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_get_unslashed_participating_indices.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_get_unslashed_participating_indices.Equal"
+          ]
+        }
+      },
       "lantern_compute_exit_epoch_and_update_churn": {
         "contract": "Lantern.Reference.ComputeExitEpochAndUpdateChurn",
         "x86_64": {

@@ -179,6 +179,7 @@ import LanternReference.GetSeed
 import LanternReference.GetSetBitCount
 import LanternReference.GetTotalActiveBalance
 import LanternReference.GetTotalBalance
+import LanternReference.GetUnslashedParticipatingIndices
 import LanternReference.GetValidatorActivationChurnLimit
 import LanternReference.GetValidatorChurnLimit
 import LanternReference.GetValidatorFromDeposit
@@ -508,6 +509,7 @@ import LanternProofs.GetMatchingSourceAttestations
 import LanternProofs.GetMatchingTargetAttestations
 import LanternProofs.GetPendingPartialWithdrawals
 import LanternProofs.GetPtc
+import LanternProofs.GetUnslashedParticipatingIndices
 import LanternProofs.GetValidatorFromDeposit
 import LanternProofs.GetValidatorsSweepWithdrawals
 import LanternProofs.IsBidCompatibleWithHead
@@ -548,7 +550,10 @@ import LanternProofs.PartialSweepMatching
 import LanternProofs.PartialSweepSchedule
 import LanternProofs.PartialSweepTraversal
 import LanternProofs.ParticipationFlagUpdates
+import LanternProofs.ParticipationMatching
+import LanternProofs.ParticipationMemory
 import LanternProofs.ParticipationRecordUpdates
+import LanternProofs.ParticipationSchedule
 import LanternProofs.PayloadVoteStores
 import LanternProofs.ProcessDepositRequest
 import LanternProofs.ProcessEffectiveBalanceUpdates

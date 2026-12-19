@@ -131,3 +131,17 @@ Compile `bench/get_pending_partial_withdrawals.c` for each Linux target with Cla
 | RISC-V QEMU | 390.33 / 393.78 / 396.33 | 85.70 / 86.91 / 87.36 | 512 / 628 |
 
 Baseline sizes include padding through the next symbol and exclude callees. Leaf sizes use linked body lengths. Timing applies to this workload and host. Native ARM64 and RISC-V timing may differ.
+
+## Unslashed participation indices
+
+On an AMD EPYC 4345P, compare the Gloas mainnet scalar baseline at `c52aa2dfe` with a single scan that reads each validator and its participation byte directly. The leaf uses eight bytes of stack on x86-64 and zero on ARM64 and RISC-V. The baseline used 128 bytes on each ISA plus callee frames.
+
+Compile `bench/get_unslashed_participating_indices.c` for each Linux ISA with Clang at `-O2 -static -fuse-ld=lld`. Pass the baseline executable and hexadecimal address of `lantern_gloas_get_unslashed_participating_indices` from `llvm-nm -n`, then the candidate executable and address. Pin native x86-64 to CPU 10, QEMU ARM64 to CPU 11 and QEMU RISC-V to CPU 12. Each sample times 8,192 calls with `CLOCK_MONOTONIC_RAW`. Cycle through 0, 1, 16 and 64 active validators, slash odd indices, set all flags and vary the requested bit and epoch. Check the status, offset, count and last index inside the timed loop. Discard the first pair and alternate order over nine pairs.
+
+| Linux execution | Baseline ns/call (min / median / max) | Leaf ns/call (min / median / max) | Baseline / leaf bytes |
+|---|---:|---:|---:|
+| x86-64 native | 80.86 / 81.62 / 83.31 | 18.37 / 18.84 / 19.53 | 384 / 225 |
+| ARM64 QEMU | 549.62 / 554.22 / 576.33 | 134.02 / 135.10 / 136.12 | 480 / 260 |
+| RISC-V QEMU | 809.36 / 833.00 / 1028.76 | 77.13 / 78.82 / 96.43 | 432 / 236 |
+
+Baseline sizes include padding through the next symbol and exclude callees. Leaf sizes use linked body lengths. QEMU timings describe this host and workload only.

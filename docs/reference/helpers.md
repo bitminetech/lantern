@@ -1763,6 +1763,14 @@ lantern_get_unslashed_participating_indices(state, flag_index, epoch, scratch, o
 ### Caller must
 
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Pass eight-byte-aligned arguments. Set the scratch and output byte capacities in their first words. Keep output storage disjoint from inputs and scratch.
+
+### Function does
+
+- Check output capacity for a 24-byte header and one eight-byte index per validator. Require S(1) bytes of scratch, equal to 1,048,576 plus the list size. Leave scratch unchanged.
+- Select the current flags if the requested epoch is current, including epoch zero at genesis. Otherwise accept only the previous epoch.
+- Visit validators in ascending order. Emit an index when activation has occurred, exit has not occurred, the validator is unslashed and the requested bit is set.
+- Write the data offset (24) and count in the second and third output words. Preserve the capacity word, unused entries and the whole output on error.
 
 ### Function never
 
@@ -1771,7 +1779,7 @@ lantern_get_unslashed_participating_indices(state, flag_index, epoch, scratch, o
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), zero on ARM64 and RISC-V.
 
 ### ABI
 
