@@ -644,7 +644,6 @@ import LanternProofs.RISCV64.BaseReward.Trace
 import LanternProofs.RISCV64.BaseReward.Transfers
 import LanternProofs.RISCV64.BaseReward.Witness
 import LanternProofs.RISCV64.BeaconStateCopy
-import LanternProofs.RISCV64.BeaconStateCopy.Add
 import LanternProofs.RISCV64.BeaconStateCopy.Blocks
 import LanternProofs.RISCV64.BeaconStateCopy.Byte
 import LanternProofs.RISCV64.BeaconStateCopy.Copy
@@ -661,12 +660,9 @@ import LanternProofs.RISCV64.BeaconStateCopy.Decode9
 import LanternProofs.RISCV64.BeaconStateCopy.Equal
 import LanternProofs.RISCV64.BeaconStateCopy.Init
 import LanternProofs.RISCV64.BeaconStateCopy.Loop
-import LanternProofs.RISCV64.BeaconStateCopy.Minimum
 import LanternProofs.RISCV64.BeaconStateCopy.Move
-import LanternProofs.RISCV64.BeaconStateCopy.Multiply
 import LanternProofs.RISCV64.BeaconStateCopy.Pairs
 import LanternProofs.RISCV64.BeaconStateCopy.Program
-import LanternProofs.RISCV64.BeaconStateCopy.Query
 import LanternProofs.RISCV64.BeaconStateCopy.Report
 import LanternProofs.RISCV64.BeaconStateCopy.SingleWord
 import LanternProofs.RISCV64.BeaconStateCopy.Start
@@ -676,7 +672,6 @@ import LanternProofs.RISCV64.BeaconStateCopy.Step8
 import LanternProofs.RISCV64.BeaconStateCopy.Steps
 import LanternProofs.RISCV64.BeaconStateCopy.Store
 import LanternProofs.RISCV64.BeaconStateCopy.Tail
-import LanternProofs.RISCV64.BeaconStateCopy.Turn
 import LanternProofs.RISCV64.BeaconStateCopy.Walk1
 import LanternProofs.RISCV64.BeaconStateCopy.Walk32
 import LanternProofs.RISCV64.BeaconStateCopy.Walk8
