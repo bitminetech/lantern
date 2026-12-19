@@ -117,3 +117,17 @@ Compile `bench/get_validators_sweep_withdrawals.c` for each Linux target with Cl
 | RISC-V QEMU | 853.66 / 906.11 / 914.79 | 133.29 / 135.45 / 136.19 | 576 / 652 |
 
 Baseline sizes include padding through the next symbol and exclude callees. Leaf sizes use linked body lengths. Timing applies to this workload and host. Native ARM64 and RISC-V timing may differ.
+
+## Pending partial withdrawals
+
+The Gloas mainnet scalar benchmark uses an AMD EPYC 4345P with native x86-64 on CPU 10, QEMU ARM64 on CPU 11 and QEMU RISC-V on CPU 12. The baseline at the previous validator sweep commit concatenates the prior and new withdrawal lists. The leaf scans both in place and reduces own stack use from 160 bytes to eight on x86-64 and zero on ARM64 and RISC-V.
+
+Compile `bench/get_pending_partial_withdrawals.c` for each Linux target with Clang at `-O2 -static -fuse-ld=lld`. Pass each executable followed by the hexadecimal address of `lantern_gloas_get_pending_partial_withdrawals` from `llvm-nm -n`, baseline first. Each sample times 8,192 calls with `CLOCK_MONOTONIC_RAW`. Cycle through queue lengths 0, 1, 6 and 16 and prior counts 0 through 2. Use one eligible validator per entry and exercise both requested and balance-limited amounts. Vary the first withdrawal index. Check status, both counts, next index and last emitted index in the timed loop. Discard the first pair and alternate order over nine pairs.
+
+| Linux execution | Baseline ns/call (min / median / max) | Leaf ns/call (min / median / max) | Baseline / leaf bytes |
+|---|---:|---:|---:|
+| x86-64 native | 30.54 / 30.88 / 31.72 | 14.09 / 14.31 / 14.87 | 528 / 483 |
+| ARM64 QEMU | 299.20 / 300.35 / 303.27 | 152.09 / 152.84 / 154.84 | 592 / 680 |
+| RISC-V QEMU | 390.33 / 393.78 / 396.33 | 85.70 / 86.91 / 87.36 | 512 / 628 |
+
+Baseline sizes include padding through the next symbol and exclude callees. Leaf sizes use linked body lengths. Timing applies to this workload and host. Native ARM64 and RISC-V timing may differ.

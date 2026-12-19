@@ -170,6 +170,7 @@ import LanternReference.GetMaxEffectiveBalance
 import LanternReference.GetMaxPayloadGasLimit
 import LanternReference.GetPendingBalanceToWithdraw
 import LanternReference.GetPendingBalanceToWithdrawForBuilder
+import LanternReference.GetPendingPartialWithdrawals
 import LanternReference.GetPreviousEpoch
 import LanternReference.GetProposerReward
 import LanternReference.GetPtc
@@ -505,6 +506,7 @@ import LanternProofs.GetEligibleValidatorIndices
 import LanternProofs.GetMatchingHeadAttestations
 import LanternProofs.GetMatchingSourceAttestations
 import LanternProofs.GetMatchingTargetAttestations
+import LanternProofs.GetPendingPartialWithdrawals
 import LanternProofs.GetPtc
 import LanternProofs.GetValidatorFromDeposit
 import LanternProofs.GetValidatorsSweepWithdrawals
@@ -535,6 +537,16 @@ import LanternProofs.NodeSyncValues
 import LanternProofs.OnTick
 import LanternProofs.OnTickCalc
 import LanternProofs.ParentRoomMath
+import LanternProofs.PartialSweepAmounts
+import LanternProofs.PartialSweepArithmetic
+import LanternProofs.PartialSweepBank
+import LanternProofs.PartialSweepBytes
+import LanternProofs.PartialSweepDecision
+import LanternProofs.PartialSweepFinish
+import LanternProofs.PartialSweepFold
+import LanternProofs.PartialSweepMatching
+import LanternProofs.PartialSweepSchedule
+import LanternProofs.PartialSweepTraversal
 import LanternProofs.ParticipationFlagUpdates
 import LanternProofs.ParticipationRecordUpdates
 import LanternProofs.PayloadVoteStores

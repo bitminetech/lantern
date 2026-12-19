@@ -381,12 +381,12 @@ lantern_get_pending_partial_withdrawals(state, withdrawal_index, prior_withdrawa
 | `state` | input | `BeaconState` |
 | `withdrawal_index` | input | u64 |
 | `prior_withdrawals` | input | `Withdrawals` value |
-| `scratch` | scratch | `Scratch`: 8 + the bytes of a `Withdrawals` value, for the spec's all_withdrawals |
+| `scratch` | scratch | `Scratch`: 8 + the bytes of a `Withdrawals` value, capacity checked on entry |
 | `out` | output | `WithdrawalsSweep` |
 
 ### Returns
 
-- `LANTERN_INVALID_OVERFLOW` if the next withdrawal index would exceed the u64 range.
+- `LANTERN_INVALID_OVERFLOW` if the next withdrawal index or a withdrawal sum would overflow, or if earlier withdrawals exceed the balance.
 - `LANTERN_OK`: `out` holds the result.
 - `LANTERN_BUFFER_TOO_SMALL`: scratch is short.
 - `LANTERN_INVALID_VALIDATOR_INDEX`: a pending withdrawal names no validator.
@@ -396,10 +396,14 @@ lantern_get_pending_partial_withdrawals(state, withdrawal_index, prior_withdrawa
 
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
 - `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Supply eight-byte-aligned arguments and a disjoint output of 808 bytes on mainnet or 232 on minimal.
 
 ### Function does
 
-- Processes eligible pending partial withdrawals in order and reports the sweep result in `out`.
+- Check scratch capacity first (800 bytes on mainnet, 224 on minimal). Reject a prior count above the payload limit minus one. Leave scratch unchanged and scan prior and newly emitted withdrawals in place.
+- Process the queue in order. Stop at the first future entry, at the sweep limit of eight new withdrawals on mainnet or two on minimal, or when only one payload slot remains.
+- Deduct earlier withdrawals for each validator. Pay at most the requested amount from the balance above 32 ETH when the validator has no scheduled exit and an effective balance of at least 32 ETH.
+- Return the next withdrawal index, the count of processed entries including skipped validators, and the emitted list with zero padding after each address. Discard partial output on index or arithmetic errors.
 
 ### Function never
 
@@ -408,7 +412,7 @@ lantern_get_pending_partial_withdrawals(state, withdrawal_index, prior_withdrawa
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), zero on ARM64 and RISC-V.
 
 ### ABI
 

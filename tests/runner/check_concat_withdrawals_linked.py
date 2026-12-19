@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check linked concatenation code and every sweep caller’s three pointer arguments."""
+"""Bind each linked helper and check that inlined withdrawal paths make no transfers to it."""
 import argparse
 from functools import cache
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import artifact_common as ac
 import check_node_store_slot_linked as slot
 from check_sha256_at_linked import patch_local
-from check_get_seed_linked import function_image, profiles, signed_call
+from check_get_seed_linked import function_image, profiles
 from check_active_validator_indices_link import executable_mappings
 from check_metrics_observe_linked import mapped_reader
 from check_seen_size_linked import archive_object
@@ -20,18 +20,6 @@ from check_sha256_short_linked import symbol_addresses
 
 LEAF = "lantern_concat_withdrawals"
 FORKS = ("capella", "deneb", "electra", "fulu", "gloas")
-
-
-SETUP = {
-    "x86_64": "4c89e7498d7510488b1424",
-    "arm64": "e00315aae1420091e20318aa",
-    "riscv64": "4e8593850a015a86",
-}
-
-
-def callers(fork):
-    if fork in FORKS[2:]:
-        yield "get_pending_partial_withdrawals"
 
 
 @cache
@@ -97,22 +85,12 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                         ac.require(not slot.decoded_calls(isa, text, start, leaf),
                                    f"{path}: unexpected {caller} transfer to {name}")
                 sites = []
-                for operation in callers(member):
-                    caller = f"lantern_{member}_{operation}"
+                if member in FORKS[2:]:
+                    caller = f"lantern_{member}_get_pending_partial_withdrawals"
                     start = named(prefix + caller)
                     text = read(start, obj.functions[caller].size)
-                    positions = slot.decoded_calls(isa, text, start, leaf)
-                    ac.require(len(positions) == 1, f"{path}: wrong {caller} sites {positions}")
-                    for off in positions:
-                        before = bytes.fromhex(SETUP[isa])
-                        site = start + off
-                        resume = site + slot.CALL_BYTES[isa]
-                        dest, disp, operand = signed_call(isa, read, site, int(isa == "x86_64"))
-                        ac.require(dest == leaf and (isa != "riscv64" or (site + disp) % 2 == 0),
-                                   f"{path}: wrong transfer to {name}")
-                        ac.require(off >= len(before) and text[off-len(before):off] == before, f"{path}: wrong {caller} setup")
-                        sites.append(dict(caller=caller, entry=start, site=site, resume=resume,
-                                          displacement=disp, operand=operand.hex()))
+                    ac.require(not slot.decoded_calls(isa, text, start, leaf),
+                               f"{path}: unexpected {caller} transfer to {name}")
                 body = image(target, preset, member, name)
                 ac.require(read(leaf, len(body)) == body, f"{path}: {prefix}{name} bytes differ")
                 bias = 0

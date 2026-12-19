@@ -570,105 +570,146 @@ SPEC_END get_builders_sweep_withdrawals
 .endif
 
 .if FORK >= FORK_ELECTRA
-/*
- * s1 state, s2 withdrawal index, s3 prior, s4 scratch, s5 out, s6 all,
- * s7 limit, s8 entry, s9 entries left, s10 processed.
- * Locals: L epoch, L+8 validator index, L+16 balance, L+24 eligible.
- */
-SPEC_FUNCTION get_pending_partial_withdrawals
-    ENTER 64
-    mv      s1, a0
-    ld      s2, 0(a1)
-    mv      s3, a2
-    mv      s4, a3
-    mv      s5, a4
-    ld      t0, 0(s4)
-    li      t1, SWEEP_SCRATCH
-    bltu    t0, t1, 9f
-    li      t1, WLIST_BYTES
-    sub     t0, t0, t1
-    add     s6, s4, t0                      # all_withdrawals, at the end of scratch
-    mv      a0, s1
-    addi    a1, sp, L
-    call    lantern_get_current_epoch
-    ld      t0, LIST_COUNT(s3)              # withdrawals_limit
-    addi    s7, t0, MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP
-    li      t1, (MAX_WITHDRAWALS_PER_PAYLOAD - 1)
-    bltu    s7, t1, 1f
-    mv      s7, t1
-1:  bgtu    t0, s7, 8f                      # assert len(prior_withdrawals) <= withdrawals_limit
-    addi    t0, s5, 16                      # withdrawals = []
-    li      t1, WLIST_BYTES
-    sd      t1, LIST_SIZE(t0)
-    li      t1, LIST_FIXED
-    sd      t1, LIST_OFFSET(t0)
-    sd      zero, LIST_COUNT(t0)
-    li      s10, 0
-    PART    s8, s9, s1, BeaconState_pending_partial_withdrawals
-2:  beqz    s9, 5f
-    mv      a0, s3
-    addi    a1, s5, 16
-    mv      a2, s6
-    call    lantern_concat_withdrawals
-    ld      t0, PendingPartialWithdrawal_withdrawable_epoch(s8)
-    ld      t1, L(sp)
-    bgtu    t0, t1, 5f                      # not is_withdrawable
-    ld      t0, LIST_COUNT(s6)
-    bgeu    t0, s7, 5f                      # or has_reached_limit
-    ld      t0, PendingPartialWithdrawal_validator_index(s8)
-    LDQ     t1, s1, BeaconState_validators + 8
-    bgeu    t0, t1, 6f                      # validator = state.validators[validator_index]
-    sd      t0, (L + 8)(sp)
-    mv      a0, s1
-    addi    a1, sp, (L + 8)
-    mv      a2, s6
-    addi    a3, sp, (L + 16)
-    call    lantern_get_balance_after_withdrawals
-    bnez    a0, 7f
-    ld      t0, (L + 8)(sp)
-    PART    a0, t1, s1, BeaconState_validators
-    slli    t0, t0, 7
-    add     a0, a0, t0
-    addi    a1, sp, (L + 16)
-    addi    a2, sp, (L + 24)
-    call    lantern_is_eligible_for_partial_withdrawals
-    ld      t0, (L + 24)(sp)
-    beqz    t0, 3f
-    ld      a4, (L + 16)(sp)                # min(balance - MIN_ACTIVATION_BALANCE, withdrawal.amount)
-    li      t0, MIN_ACTIVATION_BALANCE
-    sub     a4, a4, t0
-    ld      t0, PendingPartialWithdrawal_amount(s8)
-    bltu    a4, t0, 21f
-    mv      a4, t0
-21: ld      a2, (L + 8)(sp)
-    PART    a3, t1, s1, BeaconState_validators
-    slli    t0, a2, 7
-    add     a3, a3, t0
-    addi    a0, s5, 16
-    mv      a1, s2
-    sd      a1, (L + 32)(sp)
-    sd      a2, (L + 40)(sp)
-    sd      a4, (L + 48)(sp)
-    addi    a1, sp, (L + 32)
-    addi    a2, sp, (L + 40)
-    addi    a4, sp, (L + 48)
-    call    lantern_append_withdrawal
-    bnez    a0, 7f
-    addi    s2, s2, 1
-3:  addi    s10, s10, 1
-    addi    s8, s8, PendingPartialWithdrawal__mem
-    addi    s9, s9, -1
+/* (state, withdrawal_index, prior_withdrawals, scratch, out).
+ * Walk the pending queue in order. Check both withdrawal lists in place
+ * before testing eligibility and capping the payment by the requested amount. */
+.if (PendingPartialWithdrawal__mem != 24) || (PendingPartialWithdrawal_validator_index != 0) || (PendingPartialWithdrawal_amount != 8) || (PendingPartialWithdrawal_withdrawable_epoch != 16)
+.error "recheck pending partial withdrawal layout"
+.endif
+.if (Validator__mem != 128) || (Validator_withdrawal_credentials != 48) || (Validator_effective_balance != 80) || (Validator_exit_epoch != 112)
+.error "recheck validator sweep fields"
+.endif
+.if (BeaconState_balances != BeaconState_validators + 16) || (BeaconState_slot != 48)
+.error "recheck validator sweep state layout"
+.endif
+.if MIN_ACTIVATION_BALANCE != 32000000000
+.error "recheck pending withdrawal minimum"
+.endif
+SPEC_LEAF get_pending_partial_withdrawals
+    .option push
+    .option norvc
+    ld      t0, 0(a3)
+    addi    t6, zero, SWEEP_SCRATCH
+    bltu    t0, t6, 91f
+    ld      t3, LIST_COUNT(a2)
+    addi    t6, zero, (MAX_WITHDRAWALS_PER_PAYLOAD - 1)
+    bltu    t6, t3, 92f
+    ld      t0, 0(a1)
+    sd      t0, 0(a4)
+    sd      zero, 8(a4)
+    addi    t0, zero, WLIST_BYTES
+    sd      t0, 16(a4)
+    addi    t0, zero, LIST_FIXED
+    sd      t0, 24(a4)
+    sd      zero, 32(a4)
+    lui     t1, ((BeaconState_validators + 2048) >> 12)
+    addi    t1, t1, (((BeaconState_validators + 2048) & 4095) - 2048)
+    add     t1, a0, t1
+    lui     a5, ((BeaconState_pending_partial_withdrawals + 2048) >> 12)
+    addi    a5, a5, (((BeaconState_pending_partial_withdrawals + 2048) & 4095) - 2048)
+    add     a5, a0, a5
+    ld      t4, 8(a5)
+    ld      a5, 0(a5)
+    add     a5, a0, a5
+    ld      t2, 8(t1)
+    ld      t5, BeaconState_slot(a0)
+    srli    t5, t5, LOG2_SLOTS_PER_EPOCH
+1:  ld      t0, 8(a4)
+    bgeu    t0, t4, 90f
+    ld      t0, 32(a4)
+    li      a6, MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP
+    bgeu    t0, a6, 90f
+    add     t0, t0, t3
+    bgeu    t0, t6, 90f
+    ld      t0, PendingPartialWithdrawal_withdrawable_epoch(a5)
+    bltu    t5, t0, 90f
+    ld      a7, PendingPartialWithdrawal_validator_index(a5)
+    bgeu    a7, t2, 93f
+    li      a1, 0
+    mv      a3, a2
+    mv      a6, t3
+2:  beqz    a6, 3f
+    ld      t0, 32(a3)
+    bne     t0, a7, 21f
+    ld      t0, 64(a3)
+    add     a1, a1, t0
+    bltu    a1, t0, 94f
+21: addi    a3, a3, 48
+    addi    a6, a6, -1
     j       2b
-5:  sd      s2, 0(s5)
-    sd      s10, 8(s5)
-    li      a0, LANTERN_OK
-7:  LEAVE 64
-6:  li      a0, LANTERN_INVALID_VALIDATOR_INDEX
-    LEAVE 64
-8:  li      a0, LANTERN_INVALID_WITHDRAWALS_LIMIT
-    LEAVE 64
-9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 64
+3:  ld      a6, 32(a4)
+    mv      a3, a4
+4:  beqz    a6, 5f
+    ld      t0, 48(a3)
+    bne     t0, a7, 41f
+    ld      t0, 80(a3)
+    add     a1, a1, t0
+    bltu    a1, t0, 94f
+41: addi    a3, a3, 48
+    addi    a6, a6, -1
+    j       4b
+5:  ld      a3, 16(t1)
+    add     a3, a0, a3
+    slli    t0, a7, 3
+    add     a3, a3, t0
+    ld      t0, 0(a3)
+    bltu    t0, a1, 94f
+    sub     a1, t0, a1
+    ld      a3, 0(t1)
+    add     a3, a0, a3
+    slli    t0, a7, 7
+    add     a3, a3, t0
+    ld      t0, Validator_exit_epoch(a3)
+    li      a6, -1
+    bne     t0, a6, 7f
+    lui     a6, 477
+    addi    a6, a6, -667
+    slli    a6, a6, 14
+    ld      t0, Validator_effective_balance(a3)
+    bltu    t0, a6, 7f
+    bgeu    a6, a1, 7f
+    sub     a1, a1, a6
+    ld      t0, PendingPartialWithdrawal_amount(a5)
+    bgeu    t0, a1, 53f
+    mv      a1, t0
+53: ld      t0, 32(a4)
+    slli    t0, t0, 4
+    add     a6, a4, t0
+    add     t0, t0, t0
+    add     a6, a6, t0
+    ld      t0, 0(a4)
+    addi    t0, t0, 1
+    beqz    t0, 94f
+    addi    t0, t0, -1
+    sd      t0, 40(a6)
+    addi    t0, t0, 1
+    sd      t0, 0(a4)
+    sd      a7, 48(a6)
+    sd      a1, 80(a6)
+    sd      zero, 72(a6)
+    .irp b, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+    lbu     t0, (60 + \b)(a3)
+    sb      t0, (56 + \b)(a6)
+    .endr
+    ld      t0, 32(a4)
+    addi    t0, t0, 1
+    sd      t0, 32(a4)
+7:  addi    a5, a5, 24
+    ld      t0, 8(a4)
+    addi    t0, t0, 1
+    sd      t0, 8(a4)
+    j       1b
+90: li      a0, 0
+    ret
+91: li      a0, LANTERN_BUFFER_TOO_SMALL
+    ret
+92: li      a0, LANTERN_INVALID_WITHDRAWALS_LIMIT
+    ret
+93: li      a0, LANTERN_INVALID_VALIDATOR_INDEX
+    ret
+94: li      a0, LANTERN_INVALID_OVERFLOW
+    ret
+    .option pop
 SPEC_END get_pending_partial_withdrawals
 .endif
 
