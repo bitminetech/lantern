@@ -2927,19 +2927,20 @@ lantern_process_builder_pending_payments(state, config, scratch, result) -> stat
 
 ### Returns
 
-- `LANTERN_OK`: `result` is `LANTERN_VALID`, or the failed check of a callee.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short, or state.builder_pending_withdrawals has room for fewer than SLOTS_PER_EPOCH new entries.
+- `LANTERN_OK` with `LANTERN_VALID` in `result` on success. If the active balance sum overflows, return `LANTERN_OK` with `LANTERN_INVALID_OVERFLOW` in `result` and leave state unchanged.
+- `LANTERN_BUFFER_TOO_SMALL` if scratch is short or the withdrawal queue has room for fewer than SLOTS_PER_EPOCH new entries. State and result stay unchanged.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Pass disjoint, eight-byte-aligned buffers. The Gloas state must have a valid validator registry, two epochs of pending payments, and a withdrawal queue whose current entries fit before the latest execution payload bid.
+- Provide a scratch buffer with its actual size header. See [Type Scratch](helpers.md#type-scratch) for S(1).
 
 ### Function does
 
-- The quorum: lantern_get_builder_payment_quorum_threshold.
-- builder_pending_payments[:SLOTS_PER_EPOCH] takes [SLOTS_PER_EPOCH:], and [SLOTS_PER_EPOCH:] takes empty payments.
-- Checks the scratch, and the room of each list it may append to, before it changes `state`; when either is short, returns `LANTERN_BUFFER_TOO_SMALL` with `state` unchanged.
+- Check withdrawal capacity and S(1) scratch before any writes. Leave scratch unchanged.
+- Sum the effective balances of validators active in the current epoch, checking each addition for overflow. Apply the minimum balance increment, divide by SLOTS_PER_EPOCH, multiply by six and divide by ten, rounding down at each division.
+- Append the previous epoch's qualifying withdrawals in order. A payment qualifies if its weight is at least the quorum.
+- Move the current epoch's payments into the first half of the window and clear the second half.
 
 ### Function never
 
@@ -2948,7 +2949,7 @@ lantern_process_builder_pending_payments(state, config, scratch, result) -> stat
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 176 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), zero on ARM64 and RISC-V.
 - Scratch: S(1).
 - Room: SLOTS_PER_EPOCH more entries in state.builder_pending_withdrawals.
 

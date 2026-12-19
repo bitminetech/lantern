@@ -548,59 +548,107 @@ SPEC_END process_builder_exit_request
 
 /* ---------------------------------------------------------------- Epoch processing */
 
-/* x19 state, x20 config, x21 scratch, x22 result, x23 quorum, x24 payment, x25 payments left. Locals: L quorum. */
-SPEC_FUNCTION process_builder_pending_payments
-    ENTER 80
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-    mov     x22, x3
-    str     xzr, [x22]
-    LDQ     x10, x19, BeaconState_builder_pending_withdrawals   /* room for SLOTS_PER_EPOCH appends, before any change */
-    LDQ     x11, x19, BeaconState_builder_pending_withdrawals + 8
-    LDQ     x12, x19, BeaconState_latest_execution_payload_bid
-    sub     x12, x12, x10
-    mov     x13, #BuilderPendingWithdrawal__mem
-    udiv    x12, x12, x13
-    sub     x12, x12, x11
-    cmp     x12, #SLOTS_PER_EPOCH
-    b.lt    9f
-    mov     x0, x19                         /* quorum = get_builder_payment_quorum_threshold(state) */
-    mov     x1, x21
-    add     x2, sp, #L
-    bl      lantern_get_builder_payment_quorum_threshold
-    CHECK_STATUS x22, 7f, 8f
-    ldr     x23, [sp, #L]
-    ADDQ    x24, x19, BeaconState_builder_pending_payments
-    mov     x25, #SLOTS_PER_EPOCH
-1:  ldr     x9, [x24, #BuilderPendingPayment_weight]    /* for payment in state.builder_pending_payments[:SLOTS_PER_EPOCH] */
-    cmp     x9, x23
+/* Test room before updating state. Sum active balances with carry checks,
+ * then release qualifying withdrawals in order. Rotate the two payment
+ * windows one word at a time, clearing each consumed word. */
+.if BeaconState_latest_execution_payload_bid != BeaconState_builder_pending_withdrawals + 16
+.error "builder withdrawal bounds"
+.endif
+.if BuilderPendingPayment__mem != 56 || BuilderPendingPayment_withdrawal != 8 || BuilderPendingWithdrawal__mem != 40 || Validator__mem != 128
+.error "builder payment layout"
+.endif
+.if BUILDER_PAYMENT_THRESHOLD_NUMERATOR != 6 || BUILDER_PAYMENT_THRESHOLD_DENOMINATOR != 10
+.error "builder payment quorum"
+.endif
+SPEC_LEAF process_builder_pending_payments
+    movz    x11, #(BeaconState_builder_pending_withdrawals & 0xffff)
+    movk    x11, #((BeaconState_builder_pending_withdrawals >> 16) & 0xffff), lsl #16
+    add     x11, x0, x11
+    ldr     x5, [x11]
+    ldr     x6, [x11, #8]
+    ldr     x4, [x11, #16]
+    lsl     x8, x6, #5
+    add     x5, x5, x8
+    lsl     x8, x6, #3
+    add     x5, x5, x8
+    sub     x4, x4, x5
+    movz    x8, #(SLOTS_PER_EPOCH * 40)
+    cmp     x4, x8
+    b.lo    9f
+    add     x5, x0, x5
+    movz    x10, #(BeaconState_validators & 0xffff)
+    movk    x10, #((BeaconState_validators >> 16) & 0xffff), lsl #16
+    add     x10, x0, x10
+    ldr     x4, [x10, #8]
+    lsl     x8, x4, #3
+    add     x8, x8, #32
+    ldr     x7, [x2]
+    cmp     x7, x8
+    b.lo    9f
+    ldr     x1, [x10]
+    add     x1, x0, x1
+    ldr     x2, [x0, #BeaconState_slot]
+    lsr     x2, x2, #LOG2_SLOTS_PER_EPOCH
+    movz    x7, #0
+1:  cbz     x4, 3f
+    ldr     x8, [x1, #Validator_activation_epoch]
+    cmp     x2, x8
     b.lo    2f
-    mov     x0, x19                         /* if payment.weight >= quorum: append(payment.withdrawal) */
-    ADDRESS x1, part_builder_pending_withdrawals
-    /* Keep the index and value disjoint from the writable state. */
-    LDQ     x9, x19, BeaconState_builder_pending_withdrawals + 8
-    str     x9, [sp, #(L + 16)]
-    add     x2, sp, #(L + 16)
-    add     x3, sp, #(L + 24)
+    ldr     x8, [x1, #Validator_exit_epoch]
+    cmp     x2, x8
+    b.hs    2f
+    ldr     x8, [x1, #Validator_effective_balance]
+    adds    x7, x7, x8
+    b.hs    8f
+2:  add     x1, x1, #128
+    sub     x4, x4, #1
+    b       1b
+3:  movz    x8, #(EFFECTIVE_BALANCE_INCREMENT & 0xffff)
+    movk    x8, #(EFFECTIVE_BALANCE_INCREMENT >> 16), lsl #16
+    cmp     x7, x8
+    b.hs    31f
+    mov     x7, x8
+31: lsr     x7, x7, #LOG2_SLOTS_PER_EPOCH
+    lsl     x8, x7, #1
+    lsl     x7, x7, #2
+    add     x8, x8, x7
+    movz    x4, #10
+    udiv    x4, x8, x4
+    movz    x1, #(BeaconState_builder_pending_payments & 0xffff)
+    movk    x1, #((BeaconState_builder_pending_payments >> 16) & 0xffff), lsl #16
+    add     x1, x0, x1
+    movz    x2, #SLOTS_PER_EPOCH
+4:  ldr     x8, [x1]
+    cmp     x8, x4
+    b.lo    5f
     .irp k, 0, 8, 16, 24, 32
-    ldr     x9, [x24, #(BuilderPendingPayment_withdrawal + \k)]
-    str     x9, [x3, #\k]
+    ldr     x8, [x1, #(8+\k)]
+    str     x8, [x5, #\k]
     .endr
-    bl      lantern_set_or_append_list
-    cbnz    x0, 7f
-2:  add     x24, x24, #BuilderPendingPayment__mem
-    subs    x25, x25, #1
-    b.ne    1b
-    ADDQ    x0, x19, BeaconState_builder_pending_payments   /* [:SLOTS_PER_EPOCH] = [SLOTS_PER_EPOCH:] */
-    ADDQ    x1, x19, BeaconState_builder_pending_payments + SLOTS_PER_EPOCH * BuilderPendingPayment__mem
-    MOVQ    x2, SLOTS_PER_EPOCH * BuilderPendingPayment__mem
-    bl      lantern_copy
-    ADDQ    x0, x19, BeaconState_builder_pending_payments + SLOTS_PER_EPOCH * BuilderPendingPayment__mem
-    MOVQ    x1, SLOTS_PER_EPOCH * BuilderPendingPayment__mem    /* [SLOTS_PER_EPOCH:]: empty payments */
-    ZERO_ALIGNED x0, x1, (L + 64)
-8:  mov     x0, #LANTERN_OK
-7:  LEAVE 80
-9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 80
+    add     x5, x5, #40
+    add     x6, x6, #1
+5:  add     x1, x1, #56
+    sub     x2, x2, #1
+    cbnz    x2, 4b
+    str     x6, [x11, #8]
+    movz    x8, #(BeaconState_builder_pending_payments & 0xffff)
+    movk    x8, #((BeaconState_builder_pending_payments >> 16) & 0xffff), lsl #16
+    add     x0, x0, x8
+    movz    x2, #(SLOTS_PER_EPOCH * 7)
+6:  ldr     x8, [x1]
+    str     x8, [x0]
+    str     xzr, [x1]
+    add     x1, x1, #8
+    add     x0, x0, #8
+    sub     x2, x2, #1
+    cbnz    x2, 6b
+    str     xzr, [x3]
+    movz    x0, #LANTERN_OK
+    ret
+8:  movz    x8, #LANTERN_INVALID_OVERFLOW
+    str     x8, [x3]
+    movz    x0, #LANTERN_OK
+    ret
+9:  movz    x0, #LANTERN_BUFFER_TOO_SMALL
+    ret
 SPEC_END process_builder_pending_payments

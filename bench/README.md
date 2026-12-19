@@ -173,3 +173,17 @@ Compile `bench/process_pending_consolidations.c` for each Linux ISA with Clang a
 | RISC-V QEMU | 522.20 / 539.43 / 542.88 | 81.07 / 81.43 / 83.99 | 336 / 260 |
 
 Baseline sizes include padding through the next symbol and exclude callees. Leaf sizes use linked body lengths. QEMU timings describe this host and workload only.
+
+## Builder payment rotation
+
+On an AMD EPYC 4345P, compare Gloas mainnet scalar code at `db931334d` with the leaf that accumulates active balance and releases payments directly.
+
+Compile `bench/process_builder_pending_payments.c` for each Linux ISA with Clang at `-O2 -static -fuse-ld=lld`. Pass each executable followed by its hexadecimal `lantern_gloas_process_builder_pending_payments` address from `llvm-nm -n`, baseline first. Pin native x86-64 to CPU 10, QEMU ARM64 to CPU 11 and QEMU RISC-V to CPU 12. Each sample times 8,192 calls with `CLOCK_MONOTONIC_RAW`. Cycle through 0, 1, 16 and 64 active validators. Reset the queue, alternate zero and maximum weights for the first 32 payments and seed the next 32 weights. Check status, result, withdrawal count, first amount and both halves of the payment window inside the timed loop. Discard the first pair and alternate order over nine pairs.
+
+| Linux execution | Baseline ns/call (min / median / max) | Leaf ns/call (min / median / max) | Baseline / leaf bytes |
+|---|---:|---:|---:|
+| x86-64 native | 185.94 / 187.36 / 189.29 | 176.64 / 178.24 / 180.55 | 336 / 358 |
+| ARM64 QEMU | 1071.83 / 1219.26 / 1521.27 | 477.97 / 506.31 / 532.50 | 400 / 384 |
+| RISC-V QEMU | 1569.00 / 1603.52 / 1633.71 | 560.09 / 570.72 / 579.28 | 368 / 364 |
+
+Baseline sizes include padding through the next symbol and exclude callees. Leaf sizes use linked body lengths. QEMU timings describe this host and workload only.

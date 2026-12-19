@@ -1,0 +1,94 @@
+import LanternProofs.BuilderPaymentsArithmetic
+import LanternProofs.BuilderPaymentsRotation
+import LanternProofs.RISCV64.ProcessBuilderPendingPayments.Branches
+
+noncomputable section
+namespace Lantern.Proofs.RISCV64.ProcessBuilderPendingPayments
+
+open LeanRV64D LeanRV64D.Functions Sail.ConcurrencyInterfaceV1 Sail.ConcurrencyInterfaceV1.PreSail
+open Lantern.Models Lantern.Models.RISCV64
+open Lantern.Reference Lantern.Reference.ProcessBuilderPendingPayments
+open Lantern.Proofs.RISCV64.Contract Lantern.Proofs.RISCV64.Helpers
+open Lantern.Proofs.RISCV64.SailData Lantern.Proofs.RISCV64.SailData.Mem
+
+set_option maxHeartbeats 8000000
+set_option maxRecDepth 100000
+set_option linter.unusedSimpArgs false
+
+open lantern_store_size (cStatus returnInst addi bytePermissions alu shift loadRoom br)
+open ProduceInSlashing (readAt lwu jump)
+open Lantern.Proofs.RISCV64.StateCopySize (publish return32)
+open Lantern.Proofs.RISCV64.SeenIndex (store32Mem)
+open Lantern.Proofs.ProcessBuilderPendingPayments
+
+variable {e : Env} {s t r : CPU} {u v w : SailMachine} {i j p n k : Nat}
+  {m b : Lantern.Reference.Memory} {a : Args} {pr : Preset}
+
+
+variable {idx : Nat}
+
+
+open Lantern.Proofs.AddBuilderToRegistry (addrVal addrZero addrDiff)
+open Lantern.Reference.ForkDataRoot (Wrote)
+
+variable {acc : Nat}
+def take4Log (e : Env) (a : Args) (idx : Nat) : List Event := [
+    rwEvent e 252 false (pay a (7 * idx+1+4)) 8]
+
+
+theorem runTake4 (ha : admitted e m a) (he : Entry m a)
+    (load : u64At s.mem (pay a (7 * idx+1+4)) = (a.words (7 * idx+1+4)).toNat)
+    (_hi : idx < slots a)
+    (h : Ready e a.preset 252 u s)
+    (keep : Held e s)
+    (g10 : s.reg 10 = addr (a.state))
+    (g11 : s.reg 11 = addr (pay a (7 * idx)))
+    (g12 : s.reg 12 = addr (slots a - idx))
+    (g13 : s.reg 13 = addr (a.out))
+    (g14 : s.reg 14 = addr (quorum a))
+    (g15 : s.reg 15 = addr (entryAt a (a.count+k)))
+    (g16 : s.reg 16 = addr (a.count+k))
+    (g28 : s.reg 28 = addr (header a)) :
+    ∃ v t, Ready e a.preset 256 v t ∧
+      Segment e u s v t (take4Log e a idx) ∧
+      t.mem = s.mem ∧
+      Held e t ∧
+      t.reg 10 = addr (a.state) ∧
+      t.reg 11 = addr (pay a (7 * idx)) ∧
+      t.reg 12 = addr (slots a - idx) ∧
+      t.reg 13 = addr (a.out) ∧
+      t.reg 14 = addr (quorum a) ∧
+      t.reg 15 = addr (entryAt a (a.count+k)) ∧
+      t.reg 16 = addr (a.count+k) ∧
+      t.reg 28 = addr (header a) ∧
+      t.reg 5 = addr ((a.words (7 * idx+1+4)).toNat) := by
+  let s252 := s
+  have h252 : Ready e a.preset 252 u s252 := h
+  have k252 : Held e s252 := keep
+  have b252 : s252.mem = s.mem := rfl
+  obtain ⟨u256,s256,h256,p252,z252⟩ := load8 h252 (by decide) (by decide)
+    5 (by decide) 11 40 (by generalize a.preset = pr; cases pr <;> decide) (decode252 a.preset _ h252.board) (pay a (7 * idx+1+4)) (paySpan he (i:=7 * idx+1+4) (by omega)).fit (paySpan he (i:=7 * idx+1+4) (by omega)).aligned
+    (fun q hq => by rw [← ha.1.read]; exact ha.2.readPerm q ((paySpan he (i:=7 * idx+1+4) (by omega)).rd q hq))
+    (by rw [g11];apply plusAddr (y:=40);unfold pay;omega)
+  have x252 : s256.reg 5 = addr ((a.words (7 * idx+1+4)).toNat) :=
+    z252.value.trans (congrArg addr (show readLE s252.mem (pay a (7 * idx+1+4)) 8 = (a.words (7 * idx+1+4)).toNat from by rw [b252];exact load))
+  have m252 := z252.mem
+  have k256 := k252.put z252 (by unfold Guard;decide)
+  have b256 : s256.mem = s.mem := by rw [m252]
+  exact ⟨_,
+    _,
+    h256,
+    p252,
+    b256,
+    k256,
+    (by rw [z252.other 10 (by decide), g10]),
+    (by rw [z252.other 11 (by decide), g11]),
+    (by rw [z252.other 12 (by decide), g12]),
+    (by rw [z252.other 13 (by decide), g13]),
+    (by rw [z252.other 14 (by decide), g14]),
+    (by rw [z252.other 15 (by decide), g15]),
+    (by rw [z252.other 16 (by decide), g16]),
+    (by rw [z252.other 28 (by decide), g28]),
+    x252⟩
+
+end Lantern.Proofs.RISCV64.ProcessBuilderPendingPayments

@@ -344,6 +344,7 @@ import LanternReference.ParentRoom
 import LanternReference.ParticipationFlagUpdates
 import LanternReference.ParticipationRecordUpdates
 import LanternReference.PayloadVote
+import LanternReference.ProcessBuilderPendingPayments
 import LanternReference.ProcessDepositRequest
 import LanternReference.ProcessEffectiveBalanceUpdates
 import LanternReference.ProcessEth1Data
@@ -467,6 +468,13 @@ import LanternProofs.ApplyWithdrawals
 import LanternProofs.AttestationSameSlot
 import LanternProofs.Baseline
 import LanternProofs.BlockScratchStores
+import LanternProofs.BuilderPaymentsAgreement
+import LanternProofs.BuilderPaymentsArithmetic
+import LanternProofs.BuilderPaymentsMemory
+import LanternProofs.BuilderPaymentsQuorum
+import LanternProofs.BuilderPaymentsRotation
+import LanternProofs.BuilderPaymentsSchedule
+import LanternProofs.BuilderPaymentsSpan
 import LanternProofs.BuilderSweepArithmetic
 import LanternProofs.BuilderSweepBank
 import LanternProofs.BuilderSweepBytes

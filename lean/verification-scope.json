@@ -11779,6 +11779,42 @@
           ]
         }
       },
+      "lantern_process_builder_pending_payments": {
+        "contract": "Lantern.Reference.ProcessBuilderPendingPayments",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_process_builder_pending_payments.equal",
+          "step_bound": "Lantern.X86_64.lantern_process_builder_pending_payments.stepBound",
+          "machine": "Lantern.X86_64.lantern_process_builder_pending_payments.machine",
+          "public_trace": "Lantern.X86_64.lantern_process_builder_pending_payments.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_process_builder_pending_payments.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_process_builder_pending_payments.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_process_builder_pending_payments.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_process_builder_pending_payments.equal",
+          "step_bound": "Lantern.ARM64.lantern_process_builder_pending_payments.stepBound",
+          "machine": "Lantern.ARM64.lantern_process_builder_pending_payments.machine",
+          "public_trace": "Lantern.ARM64.lantern_process_builder_pending_payments.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_process_builder_pending_payments.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_process_builder_pending_payments.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_process_builder_pending_payments.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_process_builder_pending_payments.equal",
+          "step_bound": "Lantern.RISCV64.lantern_process_builder_pending_payments.stepBound",
+          "machine": "Lantern.RISCV64.lantern_process_builder_pending_payments.machine",
+          "public_trace": "Lantern.RISCV64.lantern_process_builder_pending_payments.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_process_builder_pending_payments.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_process_builder_pending_payments.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_process_builder_pending_payments.Equal"
+          ]
+        }
+      },
       "lantern_compute_exit_epoch_and_update_churn": {
         "contract": "Lantern.Reference.ComputeExitEpochAndUpdateChurn",
         "x86_64": {

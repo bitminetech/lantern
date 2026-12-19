@@ -64,26 +64,16 @@ def check_adapter(isa, caller, start, off, fork, name, seq, constants, path, pre
         resume = {"x86_64": "31c0", "arm64": "000080d2", "riscv64": "0145"}[isa] if done else state.hex()
     else:
         expected = (withdrawals, withdrawals+16, 40)
-        # Read the count from the state and pass separate stack inputs. The
-        # epoch caller stages all five words, the parent already has a copy.
-        idx = ("process_builder_pending_payments",
-               "apply_parent_execution_payload").index(name)
+        ac.require(name == "apply_parent_execution_payload", f"{path}: unexpected list caller {name}")
         if isa == "x86_64":
-            setup = "488b83" + struct.pack("<I", withdrawals+8).hex() + (
-                "4889442430488d542430488d4c2438498b4708488901498b471048894108498b471848894110498b472048894118498b472848894120",
-                "4889442428488d542428488d4c2430")[idx]
-            resume = "4885c00f85" if idx == 1 else "4885c075"
+            setup = "488b83" + struct.pack("<I", withdrawals+8).hex() + "4889442428488d542428488d4c2430"
+            resume = "4885c00f85"
         elif isa == "arm64":
-            setup = ("10e39ad23005a0f2696a70f8" if mainnet else "699256f9") + (
-                "e93b00f9e2c30191e3e30191090740f9690000f9090b40f9690400f9090f40f9690800f9091340f9690c00f9091740f9691000f9",
-                "e93700f9e2a30191e3c30191")[idx]
-            resume = (("a00200b5", "401500b5") if mainnet else
-                      ("400200b5", "001500b5"))[idx]
+            setup = ("10e39ad23005a0f2696a70f8" if mainnet else "699256f9") + "e93700f9e2a30191e3c30191"
+            resume = "401500b5" if mainnet else "001500b5"
         else:
-            setup = ("b7d8290093888871a69883b20800" if mainnet else "8d68938808d2a69883b20800") + (
-                "16e81008340883328b0023b0560083320b0123b4560083328b0123b8560083320b0223bc560083328b0223b05602",
-                "16e430001408")[idx]
-            resume = (("31e5", "63190522") if mainnet else ("29e5", "63170522"))[idx]
+            setup = ("b7d8290093888871a69883b20800" if mainnet else "8d68938808d2a69883b20800") + "16e430001408"
+            resume = "63190522" if mainnet else "63170522"
     ac.require(addr % 8 == 0 and spec == expected, f"{path}: {name} invalid PartSpec {spec}")
     ac.require(caller[at:off].hex() == setup, f"{path}: {name} wrong list arguments {seq}")
     ac.require(caller[after:].startswith(bytes.fromhex(resume)), f"{path}: {name} wrong continuation {seq}")
@@ -151,8 +141,8 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     sites = slot.decoded_calls(isa, caller, start, leaf)
                     if name == "add_validator_to_registry":
                         count = 2 if fork == "phase0" else 5
-                    elif name == "add_builder_to_registry":
-                        # Registry insertion now stores its own 96-byte record.
+                    elif name in ("add_builder_to_registry", "process_builder_pending_payments"):
+                        # Both leaf routines write the records directly.
                         count = 0
                     else:
                         count = 1
