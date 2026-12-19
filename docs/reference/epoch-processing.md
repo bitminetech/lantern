@@ -522,7 +522,7 @@ lantern_weigh_justification_and_finalization(state, total_active_balance, previo
 
 ## Function `lantern_process_inactivity_updates`
 
-In each epoch after the first, lowers the score of each eligible validator that hit the previous target and raises the others by INACTIVITY_SCORE_BIAS; outside a leak, also lowers each by INACTIVITY_SCORE_RECOVERY_RATE.
+After the genesis epoch, lower each eligible validator’s score by one for timely, unslashed target participation in the previous epoch. Otherwise add INACTIVITY_SCORE_BIAS. Outside an inactivity leak, also lower each eligible score by INACTIVITY_SCORE_RECOVERY_RATE. Both reductions stop at zero.
 
 ### Signature
 
@@ -541,18 +541,21 @@ lantern_process_inactivity_updates(state, config, scratch, result) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `result` is `LANTERN_VALID`.
+- `LANTERN_OK`: `result` is `LANTERN_VALID` on success or `LANTERN_INVALID_OVERFLOW` for an invalid finality delay or score overflow.
 - `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
 
 ### Caller must
 
 - `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
 - `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Pass disjoint, eight-byte-aligned buffers. The participation flags and inactivity scores each have one entry per validator.
 
 ### Function does
 
-- One pass over the validators, with get_eligible_validator_indices and get_unslashed_participating_indices of the target flag inline: each score changes only for its own validator, so the order of the spec's loop over the eligible indices gives the same scores.
-- Checks the scratch, and the room of each list it may append to, before it changes `state`; when either is short, returns `LANTERN_BUFFER_TOO_SMALL` with `state` unchanged.
+- Check S(3) before touching state or result. On a short buffer, leave both unchanged.
+- Leave scratch unchanged. At genesis, return a valid result without updating scores.
+- Visit validators in order. Use the previous participation flags and the matching inactivity scores in the state. Update only eligible scores.
+- Check the finality delay when there is an eligible validator. On an invalid delay or a bias addition that overflows, report the arithmetic error in the result. Earlier updates remain in state. The failing score and all later scores stay unchanged.
 
 ### Function never
 
@@ -561,7 +564,7 @@ lantern_process_inactivity_updates(state, config, scratch, result) -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), zero on ARM64 and RISC-V.
 - Scratch: S(3).
 
 ### ABI

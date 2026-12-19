@@ -219,71 +219,100 @@ SPEC_END weigh_justification_and_finalization
 /* ---------------------------------------------------------------- Inactivity */
 
 .if FORK >= FORK_ALTAIR
-/*
- * A candidate of ARCHITECTURE.md section 9: get_eligible_validator_indices and
- * get_unslashed_participating_indices inlined in one pass over the validators.
- * x19 state, x20 config, x21 scratch, x22 result. Locals: L current epoch, L+8 previous epoch, L+16 leak.
- */
-SPEC_FUNCTION process_inactivity_updates
-    ENTER 32
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-    mov     x22, x3
-    NEED_SCRATCH x21, x19, 3, 9f
-    mov     x0, x19
-    add     x1, sp, #L
-    bl      lantern_get_current_epoch
-    ldr     x9, [sp, #L]
-    cmp     x9, #GENESIS_EPOCH
-    b.eq    8f
-    mov     x0, x19
-    add     x1, sp, #(L + 8)
-    bl      lantern_get_previous_epoch
-    mov     x0, x19
-    add     x1, sp, #(L + 16)
-    bl      lantern_is_in_inactivity_leak
-    ldr     x4, [sp, #(L + 16)]             /* leak */
-    ldr     x5, [sp, #(L + 8)]              /* previous epoch, and it + 1 */
-    add     x6, x5, #1
-    ldr     x7, [x20, #CONFIG_INACTIVITY_SCORE_BIAS]
-    ldr     x8, [x20, #CONFIG_INACTIVITY_SCORE_RECOVERY_RATE]
-    PART    x0, x1, x19, BeaconState_validators
-    PART    x2, x9, x19, BeaconState_previous_epoch_participation
-    PART    x3, x9, x19, BeaconState_inactivity_scores
-    cbz     x1, 8f
-1:  ldr     x9, [x0, #Validator_activation_epoch]
-    ldr     x10, [x0, #Validator_exit_epoch]
-    ldrb    w11, [x2], #1                   /* previous_epoch_participation[index] */
-    ldrb    w12, [x0, #Validator_slashed]
-    cmp     x9, x5                          /* is_active_validator(validator, previous) */
-    ccmp    x5, x10, #2, ls
+/* The previous epoch is current - 1 after genesis. Compare against
+ * current directly. A zero bias pointer records an invalid finality
+ * delay until the first eligible validator. Recovery is zero in a leak. */
+.if BeaconState_finalized_checkpoint != BeaconState_previous_epoch_participation + 120 || BeaconState_inactivity_scores != BeaconState_previous_epoch_participation + 160
+.error "check inactivity layout"
+.endif
+.if CONFIG_INACTIVITY_SCORE_RECOVERY_RATE != CONFIG_INACTIVITY_SCORE_BIAS + 8 || TIMELY_TARGET_FLAG_INDEX != 1
+.error "check inactivity configuration"
+.endif
+SPEC_LEAF process_inactivity_updates
+    movz    x10, #(BeaconState_validators & 0xffff)
+    movk    x10, #((BeaconState_validators >> 16) & 0xffff), lsl #16
+    add     x10, x0, x10
+    ldr     x7, [x10, #8]
+    add     x8, x7, x7
+    add     x8, x8, x7
+    lsl     x8, x8, #3
+    add     x8, x8, #(3*LIST_FIXED)
+    add     x8, x8, #(LANTERN_SCRATCH_FIXED >> 12), lsl #12
+    ldr     x9, [x2]
+    cmp     x9, x8
+    b.lo    90f
+    ldr     x4, [x0, #BeaconState_slot]
+    lsr     x4, x4, #LOG2_SLOTS_PER_EPOCH
+    cbz     x4, 80f
+    movz    x11, #(BeaconState_previous_epoch_participation & 0xffff)
+    movk    x11, #((BeaconState_previous_epoch_participation >> 16) & 0xffff), lsl #16
+    add     x11, x0, x11
+    ldr     x8, [x11, #120]
+    mov     x2, #0
+    cmp     x8, x4
+    b.lo    1f
+    mov     x1, #0
+    b       2f
+1:  add     x1, x1, #CONFIG_INACTIVITY_SCORE_BIAS
+    add     x8, x8, #(MIN_EPOCHS_TO_INACTIVITY_PENALTY+1)
+    cmp     x8, x4
     b.lo    2f
-    cbz     w12, 7f                         /* get_eligible_validator_indices: or slashed and */
-    ldr     x10, [x0, #Validator_withdrawable_epoch]
-    cmp     x6, x10                         /* previous_epoch + 1 < withdrawable_epoch */
-    b.hs    7f
-2:  cmp     w12, #0                         /* slashed (each one not active in previous is): */
-    csel    w11, w11, wzr, eq               /* not in the unslashed participating set */
-    ldr     x13, [x3]                       /* inactivity_scores[index] */
-    tbz     w11, #TIMELY_TARGET_FLAG_INDEX, 3f
-    subs    x14, x13, #1                    /* -= min(1, score): saturating_sub(score, 1) */
-    csel    x13, x14, xzr, hi
-    b       4f
-3:  add     x13, x13, x7                    /* += INACTIVITY_SCORE_BIAS */
-4:  cbnz    x4, 5f
-    subs    x14, x13, x8                    /* saturating_sub(score, INACTIVITY_SCORE_RECOVERY_RATE) */
-    csel    x13, x14, xzr, hi
-5:  str     x13, [x3]
-7:  add     x0, x0, #Validator__mem
-    add     x3, x3, #8
-    subs    x1, x1, #1
-    b.ne    1b
-8:  str     xzr, [x22]
+    ldr     x2, [x1, #8]
+2:  ldr     x5, [x11]
+    add     x5, x0, x5
+    ldr     x6, [x11, #160]
+    add     x6, x0, x6
+    ldr     x8, [x10]
+    add     x0, x0, x8
+3:  cbz     x7, 80f
+    ldr     x8, [x0, #Validator_activation_epoch]
+    cmp     x8, x4
+    b.hs    4f
+    ldr     x8, [x0, #Validator_exit_epoch]
+    cmp     x8, x4
+    b.lo    4f
+    ldrb    w8, [x0, #Validator_slashed]
+    cbnz    x8, 5f
+    ldrb    w8, [x5]
+    and     x8, x8, #2
+    cbz     x8, 5f
+    ldr     x8, [x6]
+    cbz     x8, 6f
+    sub     x8, x8, #1
+    b       6f
+4:  ldrb    w8, [x0, #Validator_slashed]
+    cbz     x8, 8f
+    ldr     x8, [x0, #Validator_withdrawable_epoch]
+    cmp     x4, x8
+    b.hs    8f
+5:  cbz     x1, 91f
+    ldr     x8, [x6]
+    ldr     x9, [x1]
+    add     x8, x8, x9
+    cmp     x8, x9
+    b.lo    91f
+    b       7f
+6:  cbz     x1, 91f
+7:  cmp     x8, x2
+    b.hs    71f
+    mov     x8, #0
+    b       72f
+71: sub     x8, x8, x2
+72: str     x8, [x6]
+8:  add     x0, x0, #Validator__mem
+    add     x5, x5, #1
+    add     x6, x6, #8
+    sub     x7, x7, #1
+    b       3b
+80: str     xzr, [x3]
     mov     x0, #LANTERN_OK
-    LEAVE 32
-9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+    ret
+90: mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    ret
+91: mov     x8, #LANTERN_INVALID_OVERFLOW
+    str     x8, [x3]
+    mov     x0, #LANTERN_OK
+    ret
 SPEC_END process_inactivity_updates
 .endif
 

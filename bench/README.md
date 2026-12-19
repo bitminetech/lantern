@@ -145,3 +145,17 @@ Compile `bench/get_unslashed_participating_indices.c` for each Linux ISA with Cl
 | RISC-V QEMU | 809.36 / 833.00 / 1028.76 | 77.13 / 78.82 / 96.43 | 432 / 236 |
 
 Baseline sizes include padding through the next symbol and exclude callees. Leaf sizes use linked body lengths. QEMU timings describe this host and workload only.
+
+## Inactivity score updates
+
+On an AMD EPYC 4345P, compare the Gloas mainnet scalar version at `c52aa2dfe` with the leaf that uses a single pass and checks arithmetic. The baseline uses the same inactivity update code as the intervening participation-index change.
+
+Compile `bench/process_inactivity_updates.c` for each Linux ISA with Clang at `-O2 -static -fuse-ld=lld`. Pass each executable followed by its hexadecimal `lantern_gloas_process_inactivity_updates` address from `llvm-nm -n`, baseline first. Pin native x86-64 to CPU 10, QEMU ARM64 to CPU 11 and QEMU RISC-V to CPU 12. Each sample times 8,192 calls with `CLOCK_MONOTONIC_RAW`. Cycle through 0, 1, 16 and 64 active validators with odd indices slashed, all participation bits set, and alternating leak and recovery conditions. Check status, result and the first score inside the timed loop. Discard the first pair and alternate order over nine pairs.
+
+| Linux execution | Baseline ns/call (min / median / max) | Leaf ns/call (min / median / max) | Baseline / leaf bytes |
+|---|---:|---:|---:|
+| x86-64 native | 46.40 / 47.15 / 48.67 | 41.84 / 43.24 / 44.08 | 368 / 285 |
+| ARM64 QEMU | 277.07 / 277.31 / 278.78 | 153.65 / 154.46 / 155.07 | 432 / 336 |
+| RISC-V QEMU | 279.09 / 293.72 / 361.75 | 94.80 / 108.48 / 127.17 | 400 / 308 |
+
+Baseline sizes include padding through the next symbol and exclude callees. Leaf sizes use linked body lengths. QEMU timings describe this host and workload only.

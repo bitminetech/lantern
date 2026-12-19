@@ -348,6 +348,7 @@ import LanternReference.ProcessDepositRequest
 import LanternReference.ProcessEffectiveBalanceUpdates
 import LanternReference.ProcessEth1Data
 import LanternReference.ProcessEth1DataReset
+import LanternReference.ProcessInactivityUpdates
 import LanternReference.ProcessRandaoMixesReset
 import LanternReference.ProcessSlashingsReset
 import LanternReference.ProduceAttBits
@@ -512,6 +513,13 @@ import LanternProofs.GetPtc
 import LanternProofs.GetUnslashedParticipatingIndices
 import LanternProofs.GetValidatorFromDeposit
 import LanternProofs.GetValidatorsSweepWithdrawals
+import LanternProofs.InactivityArithmetic
+import LanternProofs.InactivityFold
+import LanternProofs.InactivityHits
+import LanternProofs.InactivityMarks
+import LanternProofs.InactivityMemory
+import LanternProofs.InactivitySchedule
+import LanternProofs.InactivitySpan
 import LanternProofs.IsBidCompatibleWithHead
 import LanternProofs.IsValidSwitchToCompoundingRequest
 import LanternProofs.MatchingHeadArithmetic

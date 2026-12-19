@@ -208,78 +208,96 @@ SPEC_END weigh_justification_and_finalization
 /* ---------------------------------------------------------------- Inactivity */
 
 .if FORK >= FORK_ALTAIR
-/*
- * A candidate of ARCHITECTURE.md section 9: get_eligible_validator_indices and
- * get_unslashed_participating_indices inlined in one pass over the validators.
- * s1 state, s2 config, s3 scratch, s4 result. Locals: L current epoch, L+8 previous epoch, L+16 leak.
- */
-SPEC_FUNCTION process_inactivity_updates
-    ENTER 32
-    mv      s1, a0
-    mv      s2, a1
-    mv      s3, a2
-    mv      s4, a3
-    NEED_SCRATCH s3, s1, 3, 9f
-    mv      a0, s1
-    addi    a1, sp, L
-    call    lantern_get_current_epoch
-    ld      t0, L(sp)
-    li      t1, GENESIS_EPOCH
-    beq     t0, t1, 8f
-    mv      a0, s1
-    addi    a1, sp, (L + 8)
-    call    lantern_get_previous_epoch
-    mv      a0, s1
-    addi    a1, sp, (L + 16)
-    call    lantern_is_in_inactivity_leak
-    PART    a0, a1, s1, BeaconState_validators
-    PART    a2, t0, s1, BeaconState_previous_epoch_participation
-    PART    a3, t0, s1, BeaconState_inactivity_scores
-    ld      a4, (L + 16)(sp)                # leak
-    ld      a5, (L + 8)(sp)                 # previous epoch, and it + 1
-    addi    a6, a5, 1
-    ld      t5, CONFIG_INACTIVITY_SCORE_BIAS(s2)
-    ld      t6, CONFIG_INACTIVITY_SCORE_RECOVERY_RATE(s2)
-    beqz    a1, 8f
-1:  ld      t0, Validator_activation_epoch(a0)
-    ld      t1, Validator_exit_epoch(a0)
-    lbu     t2, 0(a2)                       # previous_epoch_participation[index]
-    lbu     t3, Validator_slashed(a0)
-    bgtu    t0, a5, 2f                      # is_active_validator(validator, previous)
-    bgeu    a5, t1, 2f
-    beqz    t3, 3f
-    li      t2, 0                           # slashed: not in the unslashed participating set
-    j       3f
-2:  beqz    t3, 7f                          # get_eligible_validator_indices: or slashed and
-    ld      t1, Validator_withdrawable_epoch(a0)
-    bgeu    a6, t1, 7f                      # previous_epoch + 1 < withdrawable_epoch
-    li      t2, 0
-3:  ld      t0, 0(a3)                       # inactivity_scores[index]
-    andi    t2, t2, (1 << TIMELY_TARGET_FLAG_INDEX)
-    beqz    t2, 4f
-    li      t1, 1                           # -= min(1, score): saturating_sub(score, 1)
-    sltu    t4, t1, t0
-    sub     t0, t0, t1
-    neg     t4, t4
-    and     t0, t0, t4
-    j       5f
-4:  add     t0, t0, t5                      # += INACTIVITY_SCORE_BIAS
-5:  bnez    a4, 6f
-    sltu    t4, t6, t0                      # saturating_sub(score, INACTIVITY_SCORE_RECOVERY_RATE)
-    sub     t0, t0, t6
-    neg     t4, t4
-    and     t0, t0, t4
-6:  sd      t0, 0(a3)
-7:  addi    a0, a0, Validator__mem
-    addi    a2, a2, 1
-    addi    a3, a3, 8
-    addi    a1, a1, -1
-    bnez    a1, 1b
-8:  sd      zero, 0(s4)
+/* The previous epoch is current - 1 after genesis. Compare against
+ * current directly. A zero bias pointer records an invalid finality
+ * delay until the first eligible validator. Recovery is zero in a leak. */
+.if BeaconState_finalized_checkpoint != BeaconState_previous_epoch_participation + 120 || BeaconState_inactivity_scores != BeaconState_previous_epoch_participation + 160
+.error "check inactivity layout"
+.endif
+.if CONFIG_INACTIVITY_SCORE_RECOVERY_RATE != CONFIG_INACTIVITY_SCORE_BIAS + 8 || TIMELY_TARGET_FLAG_INDEX != 1
+.error "check inactivity configuration"
+.endif
+SPEC_LEAF process_inactivity_updates
+    .option push
+    .option norvc
+    lui     t2, ((BeaconState_validators + 2048) >> 12)
+    addi    t2, t2, (((BeaconState_validators + 2048) & 4095) - 2048)
+    add     t2, a0, t2
+    ld      a7, 8(t2)
+    add     t0, a7, a7
+    add     t0, t0, a7
+    slli    t0, t0, 3
+    addi    t0, t0, (3*LIST_FIXED)
+    lui     t1, (LANTERN_SCRATCH_FIXED >> 12)
+    add     t0, t0, t1
+    ld      t1, 0(a2)
+    bltu    t1, t0, 90f
+    ld      a4, BeaconState_slot(a0)
+    srli    a4, a4, LOG2_SLOTS_PER_EPOCH
+    beqz    a4, 80f
+    lui     t3, ((BeaconState_previous_epoch_participation + 2048) >> 12)
+    addi    t3, t3, (((BeaconState_previous_epoch_participation + 2048) & 4095) - 2048)
+    add     t3, a0, t3
+    ld      t0, 120(t3)
+    li      a2, 0
+    bltu    t0, a4, 1f
+    li      a1, 0
+    j       2f
+1:  addi    a1, a1, CONFIG_INACTIVITY_SCORE_BIAS
+    addi    t0, t0, (MIN_EPOCHS_TO_INACTIVITY_PENALTY+1)
+    bltu    t0, a4, 2f
+    ld      a2, 8(a1)
+2:  ld      a5, 0(t3)
+    add     a5, a0, a5
+    ld      a6, 160(t3)
+    add     a6, a0, a6
+    ld      t0, 0(t2)
+    add     a0, a0, t0
+3:  beqz    a7, 80f
+    ld      t0, Validator_activation_epoch(a0)
+    bgeu    t0, a4, 4f
+    ld      t0, Validator_exit_epoch(a0)
+    bltu    t0, a4, 4f
+    lbu     t0, Validator_slashed(a0)
+    bnez    t0, 5f
+    lbu     t0, 0(a5)
+    andi    t0, t0, 2
+    beqz    t0, 5f
+    ld      t0, 0(a6)
+    beqz    t0, 6f
+    addi    t0, t0, -1
+    j       6f
+4:  lbu     t0, Validator_slashed(a0)
+    beqz    t0, 8f
+    ld      t0, Validator_withdrawable_epoch(a0)
+    bgeu    a4, t0, 8f
+5:  beqz    a1, 91f
+    ld      t0, 0(a6)
+    ld      t1, 0(a1)
+    add     t0, t0, t1
+    bltu    t0, t1, 91f
+    j       7f
+6:  beqz    a1, 91f
+7:  bgeu    t0, a2, 71f
+    li      t0, 0
+    j       72f
+71: sub     t0, t0, a2
+72: sd      t0, 0(a6)
+8:  addi    a0, a0, Validator__mem
+    addi    a5, a5, 1
+    addi    a6, a6, 8
+    addi    a7, a7, -1
+    j       3b
+80: sd      zero, 0(a3)
     li      a0, LANTERN_OK
-    LEAVE 32
-9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+    ret
+90: li      a0, LANTERN_BUFFER_TOO_SMALL
+    ret
+91: li      t0, LANTERN_INVALID_OVERFLOW
+    sd      t0, 0(a3)
+    li      a0, LANTERN_OK
+    ret
+    .option pop
 SPEC_END process_inactivity_updates
 .endif
 

@@ -216,80 +216,98 @@ SPEC_END weigh_justification_and_finalization
 /* ---------------------------------------------------------------- Inactivity */
 
 .if FORK >= FORK_ALTAIR
-/*
- * A candidate of ARCHITECTURE.md section 9: get_eligible_validator_indices and
- * get_unslashed_participating_indices inlined in one pass over the validators.
- * rbx state, rbp config, r12 scratch, then previous_epoch_participation; r13 result;
- * r14 validator; r15 inactivity_scores. Locals: L current epoch, L+8 previous epoch, L+16 leak.
- */
-SPEC_FUNCTION process_inactivity_updates
-    ENTER 32
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    mov     %rcx, %r13
-    NEED_SCRATCH %r12, %rbx, 3, 9f
-    mov     %rbx, %rdi
-    lea     L(%rsp), %rsi
-    call    lantern_get_current_epoch
-    cmpq    $GENESIS_EPOCH, L(%rsp)
-    je      8f
-    mov     %rbx, %rdi
-    lea     (L + 8)(%rsp), %rsi
-    call    lantern_get_previous_epoch
-    mov     %rbx, %rdi
-    lea     (L + 16)(%rsp), %rsi
-    call    lantern_is_in_inactivity_leak
-    mov     (L + 8)(%rsp), %rdi             # previous epoch, and it + 1
-    lea     1(%rdi), %rsi
-    mov     CONFIG_INACTIVITY_SCORE_BIAS(%rbp), %r8
-    mov     CONFIG_INACTIVITY_SCORE_RECOVERY_RATE(%rbp), %r9
-    mov     (L + 16)(%rsp), %r10            # leak
-    PART    %r14, %rcx, %rbx, BeaconState_validators
-    PART    %r12, %rax, %rbx, BeaconState_previous_epoch_participation
-    PART    %r15, %rax, %rbx, BeaconState_inactivity_scores
-    test    %rcx, %rcx
-    jz      8f
-1:  mov     Validator_activation_epoch(%r14), %rax
-    mov     Validator_exit_epoch(%r14), %rdx
-    movzbl  (%r12), %r11d                   # previous_epoch_participation[index]
-    cmp     %rdi, %rax                      # is_active_validator(validator, previous)
-    ja      2f
-    cmp     %rdx, %rdi
-    jae     2f
-    cmpb    $0, Validator_slashed(%r14)
-    je      3f
-    xor     %r11d, %r11d                    # slashed: not in the unslashed participating set
-    jmp     3f
-2:  cmpb    $0, Validator_slashed(%r14)     # get_eligible_validator_indices: or slashed and
-    je      7f
-    cmp     Validator_withdrawable_epoch(%r14), %rsi    # previous_epoch + 1 < withdrawable_epoch
-    jae     7f
-    xor     %r11d, %r11d
-3:  mov     (%r15), %rax                    # inactivity_scores[index]
-    bt      $TIMELY_TARGET_FLAG_INDEX, %r11d
-    jnc     4f
-    xor     %edx, %edx                      # -= min(1, score): saturating_sub(score, 1)
+/* The previous epoch is current - 1 after genesis. Compare against
+ * current directly. A zero bias pointer records an invalid finality
+ * delay until the first eligible validator. Recovery is zero in a leak. */
+.if BeaconState_finalized_checkpoint != BeaconState_previous_epoch_participation + 120 || BeaconState_inactivity_scores != BeaconState_previous_epoch_participation + 160
+.error "check inactivity layout"
+.endif
+.if CONFIG_INACTIVITY_SCORE_RECOVERY_RATE != CONFIG_INACTIVITY_SCORE_BIAS + 8 || TIMELY_TARGET_FLAG_INDEX != 1
+.error "check inactivity configuration"
+.endif
+SPEC_LEAF process_inactivity_updates
+    mov     (BeaconState_validators+8)(%rdi), %r11
+    mov     %r11, %rax
+    add     %r11, %rax
+    add     %r11, %rax
+    shl     $3, %rax
+    add     $(LANTERN_SCRATCH_FIXED+3*LIST_FIXED), %rax
+    cmp     %rax, (%rdx)
+    jb      90f
+    mov     BeaconState_slot(%rdi), %r8
+    shr     $LOG2_SLOTS_PER_EPOCH, %r8
+    test    %r8, %r8
+    je      80f
+    mov     BeaconState_finalized_checkpoint(%rdi), %rax
+    xor     %edx, %edx
+    cmp     %r8, %rax
+    jb      1f
+    xor     %esi, %esi
+    jmp     2f
+1:  add     $CONFIG_INACTIVITY_SCORE_BIAS, %rsi
+    add     $(MIN_EPOCHS_TO_INACTIVITY_PENALTY+1), %rax
+    cmp     %r8, %rax
+    jb      2f
+    mov     (CONFIG_INACTIVITY_SCORE_RECOVERY_RATE-CONFIG_INACTIVITY_SCORE_BIAS)(%rsi), %rdx
+2:  mov     BeaconState_previous_epoch_participation(%rdi), %r9
+    add     %rdi, %r9
+    mov     BeaconState_inactivity_scores(%rdi), %r10
+    add     %rdi, %r10
+    mov     BeaconState_validators(%rdi), %rax
+    add     %rax, %rdi
+3:  test    %r11, %r11
+    je      80f
+    mov     Validator_activation_epoch(%rdi), %rax
+    cmp     %r8, %rax
+    jae     4f
+    mov     Validator_exit_epoch(%rdi), %rax
+    cmp     %r8, %rax
+    jb      4f
+    movzbl  Validator_slashed(%rdi), %eax
+    test    %rax, %rax
+    jne     5f
+    movzbl  (%r9), %eax
+    and     $2, %eax
+    test    %rax, %rax
+    je      5f
+    mov     (%r10), %rax
+    test    %rax, %rax
+    je      6f
     sub     $1, %rax
-    cmovb   %rdx, %rax
-    jmp     5f
-4:  add     %r8, %rax                       # += INACTIVITY_SCORE_BIAS
-5:  test    %r10, %r10
-    jnz     6f
-    xor     %edx, %edx                      # saturating_sub(score, INACTIVITY_SCORE_RECOVERY_RATE)
-    sub     %r9, %rax
-    cmovb   %rdx, %rax
-6:  mov     %rax, (%r15)
-7:  add     $Validator__mem, %r14
-    inc     %r12
-    add     $8, %r15
-    dec     %rcx
-    jnz     1b
-8:  movq    $0, (%r13)
+    jmp     6f
+4:  movzbl  Validator_slashed(%rdi), %eax
+    test    %rax, %rax
+    je      8f
+    mov     Validator_withdrawable_epoch(%rdi), %rax
+    cmp     %rax, %r8
+    jae     8f
+5:  test    %rsi, %rsi
+    je      91f
+    mov     (%r10), %rax
+    add     (%rsi), %rax
+    jb      91f
+    jmp     7f
+6:  test    %rsi, %rsi
+    je      91f
+7:  cmp     %rdx, %rax
+    jae     71f
     xor     %eax, %eax
-    LEAVE 32
-9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 32
+    jmp     72f
+71: sub     %rdx, %rax
+72: mov     %rax, (%r10)
+8:  add     $Validator__mem, %rdi
+    add     $1, %r9
+    add     $8, %r10
+    sub     $1, %r11
+    jmp     3b
+80: movq    $LANTERN_VALID, (%rcx)
+    xor     %eax, %eax
+    ret
+90: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    ret
+91: movq    $LANTERN_INVALID_OVERFLOW, (%rcx)
+    xor     %eax, %eax
+    ret
 SPEC_END process_inactivity_updates
 .endif
 
