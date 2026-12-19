@@ -11851,6 +11851,42 @@
           ]
         }
       },
+      "lantern_process_slashings": {
+        "contract": "Lantern.Reference.ProcessSlashings",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_process_slashings.equal",
+          "step_bound": "Lantern.X86_64.lantern_process_slashings.stepBound",
+          "machine": "Lantern.X86_64.lantern_process_slashings.machine",
+          "public_trace": "Lantern.X86_64.lantern_process_slashings.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_process_slashings.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_process_slashings.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_process_slashings.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_process_slashings.equal",
+          "step_bound": "Lantern.ARM64.lantern_process_slashings.stepBound",
+          "machine": "Lantern.ARM64.lantern_process_slashings.machine",
+          "public_trace": "Lantern.ARM64.lantern_process_slashings.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_process_slashings.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_process_slashings.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_process_slashings.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_process_slashings.equal",
+          "step_bound": "Lantern.RISCV64.lantern_process_slashings.stepBound",
+          "machine": "Lantern.RISCV64.lantern_process_slashings.machine",
+          "public_trace": "Lantern.RISCV64.lantern_process_slashings.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_process_slashings.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_process_slashings.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_process_slashings.Equal"
+          ]
+        }
+      },
       "lantern_compute_exit_epoch_and_update_churn": {
         "contract": "Lantern.Reference.ComputeExitEpochAndUpdateChurn",
         "x86_64": {

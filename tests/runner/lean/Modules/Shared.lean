@@ -352,6 +352,7 @@ import LanternReference.ProcessEth1DataReset
 import LanternReference.ProcessInactivityUpdates
 import LanternReference.ProcessPendingConsolidations
 import LanternReference.ProcessRandaoMixesReset
+import LanternReference.ProcessSlashings
 import LanternReference.ProcessSlashingsReset
 import LanternReference.ProduceAttBits
 import LanternReference.ProduceBidParts
@@ -628,6 +629,14 @@ import LanternProofs.ShuffledPermutationMemory
 import LanternProofs.SidecarTime.Arithmetic
 import LanternProofs.SigFind
 import LanternProofs.SigFindIndexed
+import LanternProofs.SlashingPenaltyAgreement
+import LanternProofs.SlashingPenaltyArithmetic
+import LanternProofs.SlashingPenaltyFold
+import LanternProofs.SlashingPenaltyMemory
+import LanternProofs.SlashingPenaltySchedule
+import LanternProofs.SlashingPenaltySpan
+import LanternProofs.SlashingPenaltyStake
+import LanternProofs.SlashingPenaltyStep
 import LanternProofs.SmokeCheck
 import LanternProofs.SortByEligibility
 import LanternProofs.SortU64

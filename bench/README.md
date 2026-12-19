@@ -201,3 +201,19 @@ On an AMD EPYC 4345P, compile `bench/weigh_justification_and_finalization.c` for
 | RISC-V QEMU | 179.72 / 185.38 / 187.77 | 31.27 / 31.61 / 31.90 | 646 / 616 |
 
 Sizes exclude callees. QEMU timings describe this host and workload only.
+
+## Slashing penalties
+
+Compare the mainnet Gloas scalar body at `d154037a4` with the leaf that checks both sums and penalty products. The x86-64 loop checks four slashing entries per iteration.
+
+On an AMD EPYC 4345P, compile `bench/process_slashings.c` for each Linux ISA with Clang at `-O2 -static -fuse-ld=lld`. Pass the baseline executable and hexadecimal `lantern_gloas_process_slashings` address from `llvm-nm -n`, followed by the new executable and address. Pin native x86-64 to CPU 10, QEMU ARM64 to CPU 11 and QEMU RISC-V to CPU 12. Discard a warmup pair and alternate order over nine timed pairs.
+
+Each sample uses `CLOCK_MONOTONIC_RAW` around 512 calls with 4,096 active validators at 32 ETH each. One validator in eight is due for a penalty at slot 256. The first slashings entry holds 4,096 ETH. Each call resets the first balance to 32 ETH and checks status, result, the first debit to 29 ETH and the unchanged second balance.
+
+| Linux execution | Baseline ns/call (min / median / max) | Leaf ns/call (min / median / max) | Baseline / leaf bytes |
+|---|---:|---:|---:|
+| x86-64 native | 5688.13 / 5785.52 / 5829.19 | 5412.71 / 5552.41 / 5755.52 | 330 / 449 |
+| ARM64 QEMU | 41988.65 / 42156.29 / 44762.06 | 32884.38 / 33002.64 / 34161.81 | 408 / 412 |
+| RISC-V QEMU | 35751.84 / 36610.92 / 37812.65 | 23742.26 / 24502.34 / 25605.55 | 338 / 400 |
+
+Sizes exclude callees. QEMU timings describe this host and workload only.

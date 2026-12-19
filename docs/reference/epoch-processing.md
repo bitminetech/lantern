@@ -1147,20 +1147,21 @@ lantern_process_slashings(state, config, scratch, result) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `result` is `LANTERN_VALID`.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+- Returns `LANTERN_OK` with `LANTERN_VALID` in `result` after processing all validators.
+- Returns `LANTERN_OK` with `LANTERN_INVALID_OVERFLOW` on arithmetic overflow. A sum or multiplier overflow leaves all balances unchanged. A penalty overflow preserves earlier debits and leaves the current and later balances unchanged.
+- Returns `LANTERN_BUFFER_TOO_SMALL` without writing to any buffer when scratch is short.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Supply a valid `BeaconState` for the selected fork and preset with one balance per validator. Supply separate, eight-byte aligned buffers for the state, configuration, scratch and result.
+- Set the scratch size header to its byte capacity. See [Type Scratch](helpers.md#type-scratch) and Limits.
 
 ### Function does
 
-- The multiplier is PROPORTIONAL_SLASHING_MULTIPLIER in phase0, _ALTAIR in altair, and _BELLATRIX from bellatrix on.
-- Before electra: the penalty is effective_balance // increment * adjusted total // total balance * increment.
-- Electra and later: the penalty is the penalty per increment times the increments of the effective balance.
-- Checks the scratch, and the room of each list it may append to, before it changes `state`; when either is short, returns `LANTERN_BUFFER_TOO_SMALL` with `state` unchanged.
+- Checks scratch capacity, sums active effective balances and applies a floor of one effective balance increment.
+- Sums recent slashings, multiplies by the fork multiplier and caps the product at the total active balance. Checks the sums and product for overflow before applying the cap.
+- Debits slashed validators whose withdrawable epoch is the current epoch plus half the slashings window. Each debit stops at zero.
+- Before Electra, multiplies the effective balance in increments by the capped amount, divides by total active balance and converts back to Gwei. From Electra onward, first divides the capped amount by total active balance in increments, then multiplies by the validator's effective balance in increments.
 
 ### Function never
 
@@ -1169,7 +1170,7 @@ lantern_process_slashings(state, config, scratch, result) -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 - Scratch: S(1).
 
 ### ABI

@@ -1427,81 +1427,124 @@ SPEC_END get_consolidation_churn_limit
 
 /* ---------------------------------------------------------------- Slashings */
 
-/*
- * s1 state, s2 config, s3 scratch, s4 result, s5 epoch, s6 penalty per increment,
- * s7 index, s8 validator count. Locals: L epoch, L+8 total balance, L+16 index, L+24 penalty.
- */
-SPEC_FUNCTION process_slashings
-    ENTER 32
-    mv      s1, a0
-    mv      s2, a1
-    mv      s3, a2
-    mv      s4, a3
-    NEED_SCRATCH s3, s1, 1, 9f
-    mv      a0, s1
-    addi    a1, sp, L
-    call    lantern_get_current_epoch
-    ld      s5, L(sp)
-    mv      a0, s1
-    mv      a1, s3
-    addi    a2, sp, (L + 8)
-    call    lantern_get_total_active_balance
-    bnez    a0, 7f
-    ADDQ    t0, s1, BeaconState_slashings   # sum(state.slashings)
-    li      t1, EPOCHS_PER_SLASHINGS_VECTOR
-    li      t2, 0
-1:  ld      t3, 0(t0)
-    addi    t0, t0, 8
-    add     t2, t2, t3
-    addi    t1, t1, -1
-    bnez    t1, 1b
-    li      t3, FORK_PROPORTIONAL_SLASHING_MULTIPLIER
-    mul     t2, t2, t3
-    ld      t3, (L + 8)(sp)
-    bltu    t2, t3, 11f                     # adjusted_total_slashing_balance
-    mv      t2, t3
-11:
+/* Sum active balances and the slashings vector with carry checks.
+ * Use a zero divisor marker after computing the Electra penalty rate.
+ * Only validators due at the half-window receive a saturating debit. */
+.if BeaconState_balances != BeaconState_validators + 16 || Validator__mem != 128
+.error "slashing layout"
+.endif
+.if EFFECTIVE_BALANCE_INCREMENT != 1000000000
+.error "slashing increment"
+.endif
 .if FORK >= FORK_ELECTRA
-    li      t4, EFFECTIVE_BALANCE_INCREMENT
-    divu    t3, t3, t4
-    divu    s6, t2, t3                      # penalty_per_effective_balance_increment
+.set .Lslash_electra, 1
 .else
-    mv      s6, t2                          # before electra: the adjusted total
+.set .Lslash_electra, 0
 .endif
-    LDQ     s8, s1, BeaconState_validators + 8
-    li      s7, 0
-2:  bgeu    s7, s8, 8f
-    PART    t0, t1, s1, BeaconState_validators
-    slli    t1, s7, 7
-    add     t0, t0, t1
-    lbu     t1, Validator_slashed(t0)
-    beqz    t1, 3f
-    li      t1, EPOCHS_PER_SLASHINGS_VECTOR / 2
-    add     t1, s5, t1
-    ld      t2, Validator_withdrawable_epoch(t0)
-    bne     t1, t2, 3f
-    ld      t1, Validator_effective_balance(t0)
-    li      t4, EFFECTIVE_BALANCE_INCREMENT
-    divu    t1, t1, t4
-    mul     t1, s6, t1
-.if FORK < FORK_ELECTRA
-    ld      t2, (L + 8)(sp)                 # penalty_numerator // total_balance * increment
-    divu    t1, t1, t2
-    mul     t1, t1, t4
-.endif
-    sd      t1, (L + 24)(sp)
-    sd      s7, (L + 16)(sp)
-    mv      a0, s1
-    addi    a1, sp, (L + 16)
-    addi    a2, sp, (L + 24)
-    call    lantern_decrease_balance
-3:  addi    s7, s7, 1
-    j       2b
-8:  sd      zero, 0(s4)
+SPEC_LEAF process_slashings
+    .option push
+    .option norvc
+    lui     t2, ((BeaconState_validators + 2048) >> 12)
+    addi    t2, t2, (((BeaconState_validators + 2048) & 4095) - 2048)
+    add     t2, a0, t2
+    ld      a4, 8(t2)
+    slli    t0, a4, 3
+    addi    t0, t0, 32
+    ld      a7, 0(a2)
+    bltu    a7, t0, 9f
+    ld      a1, 0(t2)
+    add     a1, a0, a1
+    ld      a2, BeaconState_slot(a0)
+    srli    a2, a2, LOG2_SLOTS_PER_EPOCH
+    li      a7, 0
+1:  beqz    a4, 3f
+    ld      t0, Validator_activation_epoch(a1)
+    bltu    a2, t0, 2f
+    ld      t0, Validator_exit_epoch(a1)
+    bgeu    a2, t0, 2f
+    ld      t0, Validator_effective_balance(a1)
+    add     t1, a7, t0
+    bltu    t1, a7, 8f
+    mv      a7, t1
+2:  addi    a1, a1, 128
+    addi    a4, a4, -1
+    j       1b
+3:  lui     t0, ((EFFECTIVE_BALANCE_INCREMENT + 2048) >> 12)
+    addi    t0, t0, (((EFFECTIVE_BALANCE_INCREMENT + 2048) & 4095) - 2048)
+    bgeu    a7, t0, 31f
+    mv      a7, t0
+31: lui     a1, ((BeaconState_slashings + 2048) >> 12)
+    addi    a1, a1, (((BeaconState_slashings + 2048) & 4095) - 2048)
+    add     a1, a0, a1
+    lui     a4, ((EPOCHS_PER_SLASHINGS_VECTOR + 2048) >> 12)
+    addi    a4, a4, (((EPOCHS_PER_SLASHINGS_VECTOR + 2048) & 4095) - 2048)
+    li      t0, 0
+4:  ld      a5, 0(a1)
+    add     t1, t0, a5
+    bltu    t1, t0, 8f
+    mv      t0, t1
+    addi    a1, a1, 8
+    addi    a4, a4, -1
+    bnez    a4, 4b
+    li      a6, FORK_PROPORTIONAL_SLASHING_MULTIPLIER
+    mulhu   a2, t0, a6
+    bnez    a2, 8f
+    mul     t0, t0, a6
+    bltu    t0, a7, 41f
+    mv      t0, a7
+41: mv      a6, t0
+    lui     t3, ((EFFECTIVE_BALANCE_INCREMENT + 2048) >> 12)
+    addi    t3, t3, (((EFFECTIVE_BALANCE_INCREMENT + 2048) & 4095) - 2048)
+    li      a2, .Lslash_electra
+    beqz    a2, 5f
+    divu    a4, a7, t3
+    divu    a6, a6, a4
+    li      a7, 0
+5:  ld      a1, 0(t2)
+    add     a1, a0, a1
+    ld      a4, 8(t2)
+    ld      a5, 16(t2)
+    add     a5, a0, a5
+    ld      a0, BeaconState_slot(a0)
+    srli    a0, a0, LOG2_SLOTS_PER_EPOCH
+    lui     t0, (((EPOCHS_PER_SLASHINGS_VECTOR / 2) + 2048) >> 12)
+    addi    t0, t0, ((((EPOCHS_PER_SLASHINGS_VECTOR / 2) + 2048) & 4095) - 2048)
+    add     a0, a0, t0
+6:  beqz    a4, 71f
+    ld      t0, Validator_slashed(a1)
+    slli    t0, t0, 56
+    beqz    t0, 7f
+    ld      t0, Validator_withdrawable_epoch(a1)
+    bne     t0, a0, 7f
+    ld      t0, Validator_effective_balance(a1)
+    divu    t0, t0, t3
+    mulhu   a2, t0, a6
+    bnez    a2, 8f
+    mul     t0, t0, a6
+    beqz    a7, 61f
+    divu    t0, t0, a7
+    mulhu   a2, t0, t3
+    bnez    a2, 8f
+    mul     t0, t0, t3
+61: ld      a2, 0(a5)
+    bgeu    a2, t0, 62f
+    mv      t0, a2
+62: sub     a2, a2, t0
+    sd      a2, 0(a5)
+7:  addi    a1, a1, 128
+    addi    a5, a5, 8
+    addi    a4, a4, -1
+    j       6b
+71: sd      zero, 0(a3)
     li      a0, LANTERN_OK
-7:  LEAVE 32
+    ret
+8:  li      t0, LANTERN_INVALID_OVERFLOW
+    sd      t0, 0(a3)
+    li      a0, LANTERN_OK
+    ret
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+    ret
+    .option pop
 SPEC_END process_slashings
 
 /* ---------------------------------------------------------------- Eth1 data, consolidations */

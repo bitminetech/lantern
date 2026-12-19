@@ -1457,86 +1457,146 @@ SPEC_END get_consolidation_churn_limit
 
 /* ---------------------------------------------------------------- Slashings */
 
-/*
- * rbx state, rbp config, r12 scratch, r13 result, r14 index, r15 penalty per increment.
- * Locals: L epoch, L+8 total balance, L+16 index, L+24 penalty.
- */
-SPEC_FUNCTION process_slashings
-    ENTER 32
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    mov     %rcx, %r13
-    NEED_SCRATCH %r12, %rbx, 1, 9f
-    mov     %rbx, %rdi
-    lea     L(%rsp), %rsi
-    call    lantern_get_current_epoch
-    mov     %rbx, %rdi
-    mov     %r12, %rsi
-    lea     (L + 8)(%rsp), %rdx
-    call    lantern_get_total_active_balance
-    test    %rax, %rax
-    jnz     7f
-    lea     BeaconState_slashings(%rbx), %rcx   # sum(state.slashings)
-    mov     $EPOCHS_PER_SLASHINGS_VECTOR, %edx
-    xor     %eax, %eax
-1:  add     (%rcx), %rax
-    add     $8, %rcx
-    dec     %rdx
-    jnz     1b
-    imul    $FORK_PROPORTIONAL_SLASHING_MULTIPLIER, %rax, %rax
-    mov     (L + 8)(%rsp), %rcx
-    cmp     %rcx, %rax                      # adjusted_total_slashing_balance
-    cmovae  %rcx, %rax
+/* Sum active balances and the slashings vector with carry checks.
+ * Use a zero divisor marker after computing the Electra penalty rate.
+ * Only validators due at the half-window receive a saturating debit. */
+.if BeaconState_balances != BeaconState_validators + 16 || Validator__mem != 128
+.error "slashing layout"
+.endif
+.if EFFECTIVE_BALANCE_INCREMENT != 1000000000
+.error "slashing increment"
+.endif
 .if FORK >= FORK_ELECTRA
-    mov     %rax, %rsi
-    mov     %rcx, %rax
-    MOVQ    %rcx, EFFECTIVE_BALANCE_INCREMENT
-    xor     %edx, %edx
-    div     %rcx
-    mov     %rax, %rcx
-    mov     %rsi, %rax
-    xor     %edx, %edx
-    div     %rcx
+.set .Lslash_electra, 1
+.else
+.set .Lslash_electra, 0
 .endif
-    mov     %rax, %r15                      # penalty_per_effective_balance_increment; before electra the adjusted total
-    xor     %r14d, %r14d
-2:  cmp     (BeaconState_validators + 8)(%rbx), %r14
-    jae     8f
-    mov     BeaconState_validators(%rbx), %rcx
-    add     %rbx, %rcx
-    mov     %r14, %rax
-    shl     $7, %rax
-    add     %rax, %rcx
-    cmpb    $0, Validator_slashed(%rcx)
+SPEC_LEAF process_slashings
+    mov     (BeaconState_validators+8)(%rdi), %r8
+    mov     %r8, %rax
+    shl     $3, %rax
+    add     $32, %rax
+    mov     (%rdx), %r11
+    cmp     %rax, %r11
+    jb      9f
+    mov     BeaconState_validators(%rdi), %rsi
+    add     %rdi, %rsi
+    mov     BeaconState_slot(%rdi), %rdx
+    shr     $LOG2_SLOTS_PER_EPOCH, %rdx
+    xor     %r11d, %r11d
+1:  test    %r8, %r8
     je      3f
-    mov     L(%rsp), %rax
-    add     $(EPOCHS_PER_SLASHINGS_VECTOR / 2), %rax
-    cmp     Validator_withdrawable_epoch(%rcx), %rax
-    jne     3f
-    mov     Validator_effective_balance(%rcx), %rax
-    MOVQ    %rcx, EFFECTIVE_BALANCE_INCREMENT
-    xor     %edx, %edx
-    div     %rcx
-    imul    %r15, %rax
-.if FORK < FORK_ELECTRA
-    xor     %edx, %edx                      # penalty_numerator // total_balance * increment
-    divq    (L + 8)(%rsp)
-    imul    %rcx, %rax
-.endif
-    mov     %rax, (L + 24)(%rsp)
-    mov     %r14, (L + 16)(%rsp)
-    mov     %rbx, %rdi
-    lea     (L + 16)(%rsp), %rsi
-    lea     (L + 24)(%rsp), %rdx
-    call    lantern_decrease_balance
-3:  inc     %r14
-    jmp     2b
-8:  movq    $0, (%r13)
+    mov     Validator_activation_epoch(%rsi), %rax
+    cmp     %rax, %rdx
+    jb      2f
+    mov     Validator_exit_epoch(%rsi), %rax
+    cmp     %rax, %rdx
+    jae     2f
+    mov     Validator_effective_balance(%rsi), %rax
+    add     %rax, %r11
+    jb      8f
+2:  add     $128, %rsi
+    sub     $1, %r8
+    jmp     1b
+3:  mov     $EFFECTIVE_BALANCE_INCREMENT, %eax
+    cmp     %rax, %r11
+    jae     31f
+    mov     %rax, %r11
+31: mov     $BeaconState_slashings, %esi
+    add     %rdi, %rsi
+    mov     $EPOCHS_PER_SLASHINGS_VECTOR, %r8d
     xor     %eax, %eax
-7:  LEAVE 32
+4:  mov     (%rsi), %r9
+    add     %r9, %rax
+    jb      8f
+    mov     8(%rsi), %r9
+    add     %r9, %rax
+    jb      8f
+    mov     16(%rsi), %r9
+    add     %r9, %rax
+    jb      8f
+    mov     24(%rsi), %r9
+    add     %r9, %rax
+    jb      8f
+    add     $32, %rsi
+    sub     $4, %r8
+    test    %r8, %r8
+    jne     4b
+    mov     $FORK_PROPORTIONAL_SLASHING_MULTIPLIER, %r10d
+    mul     %r10
+    test    %rdx, %rdx
+    jne     8f
+    cmp     %r11, %rax
+    jb      41f
+    mov     %r11, %rax
+41: mov     %rax, %r10
+    mov     $.Lslash_electra, %edx
+    test    %rdx, %rdx
+    je      5f
+    mov     %r11, %rax
+    mov     $EFFECTIVE_BALANCE_INCREMENT, %r8d
+    xor     %edx, %edx
+    div     %r8
+    mov     %rax, %r8
+    mov     %r10, %rax
+    xor     %edx, %edx
+    div     %r8
+    mov     %rax, %r10
+    xor     %r11d, %r11d
+5:  mov     BeaconState_validators(%rdi), %rsi
+    add     %rdi, %rsi
+    mov     (BeaconState_validators+8)(%rdi), %r8
+    mov     BeaconState_balances(%rdi), %r9
+    add     %rdi, %r9
+    mov     BeaconState_slot(%rdi), %rdi
+    shr     $LOG2_SLOTS_PER_EPOCH, %rdi
+    mov     $(EPOCHS_PER_SLASHINGS_VECTOR / 2), %eax
+    add     %rax, %rdi
+6:  test    %r8, %r8
+    je      71f
+    mov     Validator_slashed(%rsi), %rax
+    and     $255, %rax
+    test    %rax, %rax
+    je      7f
+    mov     Validator_withdrawable_epoch(%rsi), %rax
+    cmp     %rdi, %rax
+    jne     7f
+    mov     Validator_effective_balance(%rsi), %rax
+    # Divide by 10^9 using the high half of the product after removing 2^9.
+    shr     $9, %rax
+    movabs  $19342813113834067, %rdx
+    mul     %rdx
+    shr     $11, %rdx
+    mov     %rdx, %rax
+    mul     %r10
+    test    %rdx, %rdx
+    jne     8f
+    test    %r11, %r11
+    je      61f
+    div     %r11
+    mov     $EFFECTIVE_BALANCE_INCREMENT, %edx
+    mul     %rdx
+    test    %rdx, %rdx
+    jne     8f
+61: mov     (%r9), %rdx
+    cmp     %rax, %rdx
+    jae     62f
+    mov     %rdx, %rax
+62: sub     %rax, %rdx
+    mov     %rdx, (%r9)
+7:  add     $128, %rsi
+    add     $8, %r9
+    sub     $1, %r8
+    jmp     6b
+71: xor     %eax, %eax
+    mov     %rax, (%rcx)
+    ret
+8:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    mov     %rax, (%rcx)
+    xor     %eax, %eax
+    ret
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 32
+    ret
 SPEC_END process_slashings
 
 /* ---------------------------------------------------------------- Eth1 data, consolidations */

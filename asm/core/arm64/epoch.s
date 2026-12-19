@@ -1364,80 +1364,124 @@ SPEC_END get_consolidation_churn_limit
 
 /* ---------------------------------------------------------------- Slashings */
 
-/*
- * x19 state, x20 config, x21 scratch, x22 result, x23 epoch, x24 penalty per increment,
- * x25 index, x26 validator count. Locals: L epoch, L+8 total balance, L+16 index, L+24 penalty.
- */
-SPEC_FUNCTION process_slashings
-    ENTER 32
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-    mov     x22, x3
-    NEED_SCRATCH x21, x19, 1, 9f
-    mov     x0, x19
-    add     x1, sp, #L
-    bl      lantern_get_current_epoch
-    ldr     x23, [sp, #L]
-    mov     x0, x19
-    mov     x1, x21
-    add     x2, sp, #(L + 8)
-    bl      lantern_get_total_active_balance
-    cbnz    x0, 7f
-    ADDQ    x9, x19, BeaconState_slashings  /* sum(state.slashings) */
-    MOVQ    x10, EPOCHS_PER_SLASHINGS_VECTOR
-    mov     x11, #0
-1:  ldr     x12, [x9], #8
-    add     x11, x11, x12
-    subs    x10, x10, #1
-    b.ne    1b
-    mov     x12, #FORK_PROPORTIONAL_SLASHING_MULTIPLIER
-    mul     x11, x11, x12
-    ldr     x12, [sp, #(L + 8)]
-    cmp     x11, x12
-    csel    x11, x11, x12, lo               /* adjusted_total_slashing_balance */
+/* Sum active balances and the slashings vector with carry checks.
+ * Use a zero divisor marker after computing the Electra penalty rate.
+ * Only validators due at the half-window receive a saturating debit. */
+.if BeaconState_balances != BeaconState_validators + 16 || Validator__mem != 128
+.error "slashing layout"
+.endif
+.if EFFECTIVE_BALANCE_INCREMENT != 1000000000
+.error "slashing increment"
+.endif
 .if FORK >= FORK_ELECTRA
-    MOVQ    x13, EFFECTIVE_BALANCE_INCREMENT
-    udiv    x12, x12, x13
-    udiv    x24, x11, x12                   /* penalty_per_effective_balance_increment */
+.set .Lslash_electra, 1
 .else
-    mov     x24, x11
+.set .Lslash_electra, 0
 .endif
-    LDQ     x26, x19, BeaconState_validators + 8
-    mov     x25, #0
-2:  cmp     x25, x26
+SPEC_LEAF process_slashings
+    movz    x10, #(BeaconState_validators & 0xffff)
+    movk    x10, #((BeaconState_validators >> 16) & 0xffff), lsl #16
+    add     x10, x0, x10
+    ldr     x4, [x10, #8]
+    lsl     x8, x4, #3
+    add     x8, x8, #32
+    ldr     x7, [x2]
+    cmp     x7, x8
+    b.lo    9f
+    ldr     x1, [x10]
+    add     x1, x0, x1
+    ldr     x2, [x0, #BeaconState_slot]
+    lsr     x2, x2, #LOG2_SLOTS_PER_EPOCH
+    movz    x7, #0
+1:  cbz     x4, 3f
+    ldr     x8, [x1, #Validator_activation_epoch]
+    cmp     x2, x8
+    b.lo    2f
+    ldr     x8, [x1, #Validator_exit_epoch]
+    cmp     x2, x8
+    b.hs    2f
+    ldr     x8, [x1, #Validator_effective_balance]
+    adds    x7, x7, x8
     b.hs    8f
-    PART    x9, x10, x19, BeaconState_validators
-    add     x9, x9, x25, lsl #7
-    ldrb    w10, [x9, #Validator_slashed]
-    cbz     w10, 3f
-    MOVQ    x10, EPOCHS_PER_SLASHINGS_VECTOR / 2
-    add     x10, x23, x10
-    ldr     x11, [x9, #Validator_withdrawable_epoch]
-    cmp     x10, x11
-    b.ne    3f
-    ldr     x10, [x9, #Validator_effective_balance]
-    MOVQ    x13, EFFECTIVE_BALANCE_INCREMENT
-    udiv    x10, x10, x13
-    mul     x10, x24, x10
-.if FORK < FORK_ELECTRA
-    ldr     x11, [sp, #(L + 8)]             /* penalty_numerator // total_balance * increment */
-    udiv    x10, x10, x11
-    mul     x10, x10, x13
-.endif
-    str     x10, [sp, #(L + 24)]
-    str     x25, [sp, #(L + 16)]
-    mov     x0, x19
-    add     x1, sp, #(L + 16)
-    add     x2, sp, #(L + 24)
-    bl      lantern_decrease_balance
-3:  add     x25, x25, #1
-    b       2b
-8:  str     xzr, [x22]
-    mov     x0, #LANTERN_OK
-7:  LEAVE 32
-9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+2:  add     x1, x1, #128
+    sub     x4, x4, #1
+    b       1b
+3:  movz    x8, #(EFFECTIVE_BALANCE_INCREMENT & 0xffff)
+    movk    x8, #(EFFECTIVE_BALANCE_INCREMENT >> 16), lsl #16
+    cmp     x7, x8
+    b.hs    31f
+    mov     x7, x8
+31: movz    x1, #(BeaconState_slashings & 0xffff)
+    movk    x1, #((BeaconState_slashings >> 16) & 0xffff), lsl #16
+    add     x1, x0, x1
+    movz    x4, #EPOCHS_PER_SLASHINGS_VECTOR
+    movz    x8, #0
+4:  ldr     x5, [x1]
+    adds    x8, x8, x5
+    b.hs    8f
+    add     x1, x1, #8
+    sub     x4, x4, #1
+    cbnz    x4, 4b
+    movz    x6, #FORK_PROPORTIONAL_SLASHING_MULTIPLIER
+    umulh   x2, x8, x6
+    cbnz    x2, 8f
+    mul     x8, x8, x6
+    cmp     x8, x7
+    b.lo    41f
+    mov     x8, x7
+41: mov     x6, x8
+    movz    x11, #(EFFECTIVE_BALANCE_INCREMENT & 0xffff)
+    movk    x11, #(EFFECTIVE_BALANCE_INCREMENT >> 16), lsl #16
+    movz    x2, #.Lslash_electra
+    cbz     x2, 5f
+    udiv    x4, x7, x11
+    udiv    x6, x6, x4
+    movz    x7, #0
+5:  ldr     x1, [x10]
+    add     x1, x0, x1
+    ldr     x4, [x10, #8]
+    ldr     x5, [x10, #16]
+    add     x5, x0, x5
+    ldr     x0, [x0, #BeaconState_slot]
+    lsr     x0, x0, #LOG2_SLOTS_PER_EPOCH
+    movz    x8, #(EPOCHS_PER_SLASHINGS_VECTOR / 2)
+    add     x0, x0, x8
+6:  cbz     x4, 71f
+    ldr     x8, [x1, #Validator_slashed]
+    lsl     x8, x8, #56
+    cbz     x8, 7f
+    ldr     x8, [x1, #Validator_withdrawable_epoch]
+    cmp     x8, x0
+    b.ne    7f
+    ldr     x8, [x1, #Validator_effective_balance]
+    udiv    x8, x8, x11
+    umulh   x2, x8, x6
+    cbnz    x2, 8f
+    mul     x8, x8, x6
+    cbz     x7, 61f
+    udiv    x8, x8, x7
+    umulh   x2, x8, x11
+    cbnz    x2, 8f
+    mul     x8, x8, x11
+61: ldr     x2, [x5]
+    cmp     x2, x8
+    b.hs    62f
+    mov     x8, x2
+62: sub     x2, x2, x8
+    str     x2, [x5]
+7:  add     x1, x1, #128
+    add     x5, x5, #8
+    sub     x4, x4, #1
+    b       6b
+71: str     xzr, [x3]
+    movz    x0, #LANTERN_OK
+    ret
+8:  movz    x8, #LANTERN_INVALID_OVERFLOW
+    str     x8, [x3]
+    movz    x0, #LANTERN_OK
+    ret
+9:  movz    x0, #LANTERN_BUFFER_TOO_SMALL
+    ret
 SPEC_END process_slashings
 
 /* ---------------------------------------------------------------- Eth1 data, consolidations */
