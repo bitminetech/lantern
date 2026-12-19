@@ -919,7 +919,7 @@ lantern_get_builders_sweep_withdrawals(state, withdrawal_index, prior_withdrawal
 | `state` | input | `BeaconState` |
 | `withdrawal_index` | input | u64 |
 | `prior_withdrawals` | input | `Withdrawals` value |
-| `scratch` | scratch | `Scratch`: 8 + the bytes of a `Withdrawals` value, for the spec's all_withdrawals |
+| `scratch` | scratch | `Scratch`: 8 + the bytes of a `Withdrawals` value, capacity checked on entry |
 | `out` | output | `WithdrawalsSweep` |
 
 ### Returns
@@ -935,10 +935,14 @@ lantern_get_builders_sweep_withdrawals(state, withdrawal_index, prior_withdrawal
 
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
 - `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Supply eight-byte-aligned arguments. Reserve a disjoint output of 808 bytes on mainnet or 232 bytes on minimal.
 
 ### Function does
 
+- Check scratch capacity first (800 bytes on mainnet, 224 on minimal). Reject an excessive prior count before writing. The sweep reads the prior list and the new output records directly and leaves scratch unchanged.
+- Visit builders in circular order. Stop at the sweep bound, the builder count or a combined withdrawal count of MAX_WITHDRAWALS_PER_PAYLOAD minus one. Check the sum of earlier withdrawals for each builder before testing eligibility.
 - A builder whose withdrawable epoch is at or before the current epoch, with a balance after the withdrawals so far above 0, withdraws that balance to its execution address.
+- On success, return the next withdrawal index, the number of builders visited and the emitted list. Zero the four padding bytes following each address. An invalid index or arithmetic overflow can leave a partial output. Discard it on error.
 
 ### Function never
 
@@ -947,7 +951,7 @@ lantern_get_builders_sweep_withdrawals(state, withdrawal_index, prior_withdrawal
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), zero on ARM64 and RISC-V.
 
 ### ABI
 

@@ -150,6 +150,7 @@ import LanternReference.GetBlockRootAtSlot
 import LanternReference.GetBuilderBalanceAfterWithdrawals
 import LanternReference.GetBuilderBidLimit
 import LanternReference.GetBuilderWithdrawals
+import LanternReference.GetBuildersSweepWithdrawals
 import LanternReference.GetCheckpointBlock
 import LanternReference.GetCommitteeIndices
 import LanternReference.GetConsolidationChurnLimit
@@ -461,6 +462,15 @@ import LanternProofs.ApplyWithdrawals
 import LanternProofs.AttestationSameSlot
 import LanternProofs.Baseline
 import LanternProofs.BlockScratchStores
+import LanternProofs.BuilderSweepArithmetic
+import LanternProofs.BuilderSweepBank
+import LanternProofs.BuilderSweepBytes
+import LanternProofs.BuilderSweepDecision
+import LanternProofs.BuilderSweepFinish
+import LanternProofs.BuilderSweepFold
+import LanternProofs.BuilderSweepMatching
+import LanternProofs.BuilderSweepSchedule
+import LanternProofs.BuilderSweepTraversal
 import LanternProofs.CheckpointIs
 import LanternProofs.ChurnQueue
 import LanternProofs.ChurnUpdate
@@ -487,6 +497,7 @@ import LanternProofs.ForkDataRoot
 import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public
 import LanternProofs.GetBuilderWithdrawals
+import LanternProofs.GetBuildersSweepWithdrawals
 import LanternProofs.GetCheckpointBlock
 import LanternProofs.GetDomain
 import LanternProofs.GetEligibleValidatorIndices

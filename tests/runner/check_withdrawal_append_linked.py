@@ -25,7 +25,7 @@ FORKS = ("capella", "deneb", "electra", "fulu", "gloas")
 
 def callers(fork, name):
     if name == ADDRESS:
-        return {"get_builders_sweep_withdrawals": 32}
+        return {}
     result = {"get_validators_sweep_withdrawals": 48}
     if fork in FORKS[2:]:
         result["get_pending_partial_withdrawals"] = 32
@@ -121,6 +121,14 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     leaf = values[sorted(anchors.values()).index(anchors[member])]
                 else:
                     leaf = anchors[member] + obj.functions[name].offset - obj.functions[anchor].offset
+                # Inlined builder paths must have no remaining transfers to this helper.
+                if name == ADDRESS:
+                    for operation in ("get_builder_withdrawals", "get_builders_sweep_withdrawals"):
+                        caller = "lantern_gloas_" + operation
+                        start = named(prefix + caller)
+                        text = read(start, obj.functions[caller].size)
+                        ac.require(not slot.decoded_calls(isa, text, start, leaf),
+                                   f"{path}: unexpected {caller} transfer to {name}")
                 sites = []
                 for operation, key in callers(member, name).items():
                     caller = f"lantern_{member}_{operation}"
@@ -130,14 +138,6 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     ac.require(len(positions) == 1, f"{path}: wrong {caller} sites {positions}")
                     for off in positions:
                         before = arguments(isa, key)
-                        packed = operation == "get_builders_sweep_withdrawals"
-                        if packed:
-                            # Builder.execution_address is byte-aligned in the source record.
-                            # The callee receives a separate, eight-byte aligned stack buffer.
-                            aligned = {"x86_64": bytes.fromhex("488d4c2458"),
-                                       "arm64": struct.pack("<I", 0x910263e3),
-                                       "riscv64": struct.pack("<H", 0x1834)}
-                            before = aligned[isa] + before
                         site = start + off
                         resume = site + slot.CALL_BYTES[isa]
                         dest, disp, operand = signed_call(isa, read, site, int(isa == "x86_64"))
@@ -146,7 +146,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                         ac.require(off >= len(before) and text[off-len(before):off] == before, f"{path}: wrong {caller} setup")
                         sites.append(dict(caller=caller, entry=start, site=site, resume=resume,
                                           displacement=disp, operand=operand.hex(), input_offset=key,
-                                          failure=start + error_exit(isa, text, resume - start, key + (16 if packed else 0))))
+                                          failure=start + error_exit(isa, text, resume - start, key)))
                 body = image(target, preset, member, name)
                 ac.require(read(leaf, len(body)) == body, f"{path}: {prefix}{name} bytes differ")
                 bias = 0

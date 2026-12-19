@@ -89,3 +89,17 @@ Compile `bench/get_builder_withdrawals.c` for each Linux target with Clang at `-
 | RISC-V QEMU | 138.04 / 141.38 / 182.86 | 31.79 / 33.06 / 36.64 | 240 / 200 |
 
 Baseline sizes include padding through the next symbol and exclude callees. Leaf sizes use linked body lengths. Timing applies to this workload and host. Native ARM64 and RISC-V timing may differ.
+
+## Builder sweep withdrawals
+
+The mainnet scalar benchmark uses an AMD EPYC 4345P with x86-64 pinned to CPU 10, QEMU ARM64 to CPU 11 and QEMU RISC-V to CPU 12. The baseline at `1682893c3` builds a combined withdrawal list in scratch. The leaf scans both lists in place. Own stack use falls from 176 bytes to eight on x86-64 and zero on ARM64 and RISC-V.
+
+Compile `bench/get_builders_sweep_withdrawals.c` for each Linux target with Clang at `-O2 -static -fuse-ld=lld`. Pass each executable followed by the first hexadecimal address of `lantern_get_builders_sweep_withdrawals` from `llvm-nm -n`, baseline first. Each sample times 8,192 calls with `CLOCK_MONOTONIC_RAW`. Cycle through builder counts 0, 1, 6 and 16 and prior counts 0 through 2. Start at the final builder with all builders eligible. Vary the first withdrawal index and check status, both counts, next index and last emitted index in the timed loop. Discard the first pair and alternate order over nine pairs.
+
+| Linux execution | Baseline ns/call (min / median / max) | Leaf ns/call (min / median / max) | Baseline / leaf bytes |
+|---|---:|---:|---:|
+| x86-64 native | 49.94 / 50.73 / 92.50 | 22.53 / 25.67 / 45.75 | 448 / 437 |
+| ARM64 QEMU | 402.27 / 409.04 / 413.02 | 197.50 / 200.38 / 202.32 | 496 / 600 |
+| RISC-V QEMU | 523.01 / 531.52 / 616.55 | 124.97 / 126.79 / 193.67 | 560 / 564 |
+
+Baseline sizes include padding through the next symbol and exclude callees. Leaf sizes use linked body lengths. Timing applies to this workload and host. Native ARM64 and RISC-V timing may differ.

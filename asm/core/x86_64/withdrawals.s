@@ -404,102 +404,128 @@ SPEC_LEAF get_builder_balance_after_withdrawals
     ret
 SPEC_END get_builder_balance_after_withdrawals
 
-/*
- * rbx state, rbp withdrawal index, r12 prior, r13 out, r14 builder index, r15 builders left,
- * S7 all, S8 builder count, S9 processed. Locals: L epoch, L+8 builder index, L+16 balance.
- */
-SPEC_FUNCTION get_builders_sweep_withdrawals
-    ENTER 80
-    mov     %rdi, %rbx
-    mov     (%rsi), %rbp
-    mov     %rdx, %r12
-    mov     %r8, %r13
+/* (state, withdrawal_index, prior_withdrawals, scratch, out).
+ * Validate scratch and the prior count before initializing the output.
+ * Scan prior and emitted rows in sequence, checking the sum even for a
+ * builder not yet due. Wrap the cursor after each completed visit. */
+.if (Builder__mem != 96) || (Builder_execution_address != 49) || (Builder_balance != 72) || (Builder_withdrawable_epoch != 88)
+.error "recheck builder sweep fields"
+.endif
+.if (BeaconState_next_withdrawal_builder_index != BeaconState_builders + 16) || (BeaconState_slot != 48)
+.error "recheck sweep state layout"
+.endif
+SPEC_LEAF get_builders_sweep_withdrawals
     mov     (%rcx), %rax
     cmp     $SWEEP_SCRATCH, %rax
-    jb      9f
-    sub     $WLIST_BYTES, %rax
-    add     %rcx, %rax
-    mov     %rax, S7(%rsp)                  # all_withdrawals, at the end of scratch
-    mov     %rbx, %rdi
-    lea     L(%rsp), %rsi
-    call    lantern_get_current_epoch
-    mov     (BeaconState_builders + 8)(%rbx), %rax
-    mov     %rax, S8(%rsp)
-    MOVQ    %r15, MAX_BUILDERS_PER_WITHDRAWALS_SWEEP
-    cmp     %r15, %rax                      # builders_limit = min(len(state.builders), MAX_BUILDERS_PER_WITHDRAWALS_SWEEP)
-    cmovb   %rax, %r15
-    cmpq    $(MAX_WITHDRAWALS_PER_PAYLOAD - 1), LIST_COUNT(%r12)   # assert len(prior_withdrawals) <= withdrawals_limit
-    ja      8f
-    movq    $WLIST_BYTES, (16 + LIST_SIZE)(%r13)    # withdrawals = []
-    movq    $LIST_FIXED, (16 + LIST_OFFSET)(%r13)
-    movq    $0, (16 + LIST_COUNT)(%r13)
-    movq    $0, S9(%rsp)
-    mov     BeaconState_next_withdrawal_builder_index(%rbx), %r14
-1:  test    %r15, %r15
+    jb      91f
+    mov     LIST_COUNT(%rdx), %rax
+    cmp     $(MAX_WITHDRAWALS_PER_PAYLOAD - 1), %rax
+    ja      92f
+    mov     (%rsi), %rax
+    mov     %rax, (%r8)
+    movq    $0, 8(%r8)
+    movq    $WLIST_BYTES, 16(%r8)
+    movq    $LIST_FIXED, 24(%r8)
+    movq    $0, 32(%r8)
+    mov     BeaconState_next_withdrawal_builder_index(%rdi), %r9
+1:  mov     8(%r8), %rax
+    mov     $MAX_BUILDERS_PER_WITHDRAWALS_SWEEP, %r10d
+    cmp     %r10, %rax
+    jae     90f
+    cmp     (BeaconState_builders + 8)(%rdi), %rax
+    jae     90f
+    mov     LIST_COUNT(%rdx), %r10
+    mov     32(%r8), %rax
+    add     %r10, %rax
+    cmp     $(MAX_WITHDRAWALS_PER_PAYLOAD - 1), %rax
+    jae     90f
+    cmp     (BeaconState_builders + 8)(%rdi), %r9
+    jae     93f
+    movabs  $BUILDER_INDEX_FLAG, %r11
+    or      %r9, %r11
+    xor     %esi, %esi
+    mov     %rdx, %rcx
+2:  test    %r10, %r10
+    jz      3f
+    mov     32(%rcx), %rax
+    cmp     %r11, %rax
+    jne     21f
+    mov     64(%rcx), %rax
+    add     %rax, %rsi
+    jb      94f
+21: add     $48, %rcx
+    sub     $1, %r10
+    jmp     2b
+3:  mov     32(%r8), %r10
+    mov     %r8, %rcx
+4:  test    %r10, %r10
     jz      5f
-    mov     %r12, %rdi
-    lea     16(%r13), %rsi
-    mov     S7(%rsp), %rdx
-    call    lantern_concat_withdrawals
-    mov     S7(%rsp), %rax
-    cmpq    $(MAX_WITHDRAWALS_PER_PAYLOAD - 1), LIST_COUNT(%rax)    # has_reached_limit
-    jae     5f
-    mov     %r14, (L + 8)(%rsp)
-    mov     %rbx, %rdi                      # balance = get_builder_balance_after_withdrawals(state, builder_index, all_withdrawals)
-    lea     (L + 8)(%rsp), %rsi
-    mov     S7(%rsp), %rdx
-    lea     (L + 16)(%rsp), %rcx
-    call    lantern_get_builder_balance_after_withdrawals
-    test    %rax, %rax
-    jnz     7f
-    imul    $Builder__mem, %r14, %rcx       # builder = state.builders[builder_index]
-    add     BeaconState_builders(%rbx), %rcx
-    add     %rbx, %rcx
-    mov     Builder_withdrawable_epoch(%rcx), %rax
-    cmp     L(%rsp), %rax                   # builder.withdrawable_epoch <= epoch
-    ja      4f
-    mov     (L + 16)(%rsp), %r8
-    test    %r8, %r8                        # and balance > 0
-    jz      4f
-    lea     16(%r13), %rdi
-    mov     %rbp, %rsi
-    mov     %r14, %rdx
-    bts     $40, %rdx
-    add     $Builder_execution_address, %rcx
-    # Pass an aligned copy of the packed Builder.execution_address.
-    mov     (%rcx), %r9
-    mov     8(%rcx), %r10
-    mov     16(%rcx), %r11d
-    mov     %r9, (L + 56)(%rsp)
-    mov     %r10, (L + 64)(%rsp)
-    mov     %r11d, (L + 72)(%rsp)
-    lea     (L + 56)(%rsp), %rcx
-    mov     %rsi, (L + 32)(%rsp)
-    mov     %rdx, (L + 40)(%rsp)
-    mov     %r8, (L + 48)(%rsp)
-    lea     (L + 32)(%rsp), %rsi
-    lea     (L + 40)(%rsp), %rdx
-    lea     (L + 48)(%rsp), %r8
-    call    lantern_append_address_withdrawal
-    test    %rax, %rax
-    jnz     7f
-    inc     %rbp
-4:  inc     %r14                            # builder_index = (builder_index + 1) % len(state.builders)
-    cmp     S8(%rsp), %r14
-    jb      41f
-    xor     %r14d, %r14d
-41: incq    S9(%rsp)
-    dec     %r15
+    mov     48(%rcx), %rax
+    cmp     %r11, %rax
+    jne     41f
+    mov     80(%rcx), %rax
+    add     %rax, %rsi
+    jb      94f
+41: add     $48, %rcx
+    sub     $1, %r10
+    jmp     4b
+5:  mov     BeaconState_builders(%rdi), %rcx
+    add     %rdi, %rcx
+    mov     %r9, %rax
+    shl     $5, %rax
+    add     %rax, %rcx
+    add     %rax, %rax
+    add     %rax, %rcx
+    mov     BeaconState_slot(%rdi), %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax
+    cmp     Builder_withdrawable_epoch(%rcx), %rax
+    jb      7f
+    mov     Builder_balance(%rcx), %rax
+    cmp     %rax, %rsi
+    jae     7f
+    sub     %rsi, %rax
+    mov     %rax, %rsi
+    mov     32(%r8), %rax
+    shl     $4, %rax
+    mov     %r8, %r10
+    add     %rax, %r10
+    add     %rax, %rax
+    add     %rax, %r10
+    mov     (%r8), %rax
+    cmp     $-1, %rax
+    je      94f
+    mov     %rax, 40(%r10)
+    add     $1, %rax
+    mov     %rax, (%r8)
+    mov     %r11, 48(%r10)
+    mov     %rsi, 80(%r10)
+    mov     49(%rcx), %rax
+    mov     %rax, 56(%r10)
+    mov     57(%rcx), %rax
+    mov     %rax, 64(%r10)
+    mov     65(%rcx), %eax
+    mov     %rax, 72(%r10)
+    mov     32(%r8), %rax
+    add     $1, %rax
+    mov     %rax, 32(%r8)
+7:  add     $1, %r9
+    cmp     (BeaconState_builders + 8)(%rdi), %r9
+    jb      8f
+    xor     %r9d, %r9d
+8:  mov     8(%r8), %rax
+    add     $1, %rax
+    mov     %rax, 8(%r8)
     jmp     1b
-5:  mov     %rbp, (%r13)
-    mov     S9(%rsp), %rax
-    mov     %rax, 8(%r13)
-    xor     %eax, %eax
-7:  LEAVE 80
-8:  mov     $LANTERN_INVALID_WITHDRAWALS_LIMIT, %eax
-    LEAVE 80
-9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 80
+90: xor     %eax, %eax
+    ret
+91: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    ret
+92: mov     $LANTERN_INVALID_WITHDRAWALS_LIMIT, %eax
+    ret
+93: mov     $LANTERN_INVALID_VALIDATOR_INDEX, %eax
+    ret
+94: mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
 SPEC_END get_builders_sweep_withdrawals
 .endif
 

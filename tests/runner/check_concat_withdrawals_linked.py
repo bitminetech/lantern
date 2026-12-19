@@ -33,8 +33,6 @@ def callers(fork):
     yield "get_validators_sweep_withdrawals"
     if fork in FORKS[2:]:
         yield "get_pending_partial_withdrawals"
-    if fork == "gloas":
-        yield "get_builders_sweep_withdrawals"
 
 
 @cache
@@ -87,6 +85,14 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     leaf = values[sorted(anchors.values()).index(anchors[member])]
                 else:
                     leaf = anchors[member] + obj.functions[name].offset - obj.functions[anchor].offset
+                # Inlined builder paths must have no remaining transfers to this helper.
+                if member == "gloas":
+                    for operation in ("get_builders_sweep_withdrawals",):
+                        caller = "lantern_gloas_" + operation
+                        start = named(prefix + caller)
+                        text = read(start, obj.functions[caller].size)
+                        ac.require(not slot.decoded_calls(isa, text, start, leaf),
+                                   f"{path}: unexpected {caller} transfer to {name}")
                 sites = []
                 for operation in callers(member):
                     caller = f"lantern_{member}_{operation}"

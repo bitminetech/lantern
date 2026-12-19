@@ -447,97 +447,125 @@ SPEC_LEAF get_builder_balance_after_withdrawals
     ret
 SPEC_END get_builder_balance_after_withdrawals
 
-/*
- * s1 state, s2 withdrawal index, s3 prior, s4 scratch, s5 out, s6 all,
- * s7 builders left, s8 builder index, s9 builder count, s10 processed.
- * Locals: L epoch, L+8 builder index, L+16 balance.
- */
-SPEC_FUNCTION get_builders_sweep_withdrawals
-    ENTER 80
-    mv      s1, a0
-    ld      s2, 0(a1)
-    mv      s3, a2
-    mv      s4, a3
-    mv      s5, a4
-    ld      t0, 0(s4)
-    li      t1, SWEEP_SCRATCH
-    bltu    t0, t1, 9f
-    li      t1, WLIST_BYTES
-    sub     t0, t0, t1
-    add     s6, s4, t0                      # all_withdrawals, at the end of scratch
-    mv      a0, s1
-    addi    a1, sp, L
-    call    lantern_get_current_epoch
-    LDQ     s9, s1, BeaconState_builders + 8
-    li      t0, MAX_BUILDERS_PER_WITHDRAWALS_SWEEP
-    mv      s7, s9                          # builders_limit = min(len(state.builders), MAX_BUILDERS_PER_WITHDRAWALS_SWEEP)
-    bltu    s9, t0, 1f
-    mv      s7, t0
-1:  ld      t0, LIST_COUNT(s3)
-    li      t1, (MAX_WITHDRAWALS_PER_PAYLOAD - 1)
-    bgtu    t0, t1, 8f                      # assert len(prior_withdrawals) <= withdrawals_limit
-    addi    t0, s5, 16                      # withdrawals = []
-    EMPTY_WLIST t0
-    li      s10, 0
-    LDQ     s8, s1, BeaconState_next_withdrawal_builder_index
-2:  beqz    s7, 5f
-    mv      a0, s3
-    addi    a1, s5, 16
-    mv      a2, s6
-    call    lantern_concat_withdrawals
-    ld      t0, LIST_COUNT(s6)
-    li      t1, (MAX_WITHDRAWALS_PER_PAYLOAD - 1)
-    bgeu    t0, t1, 5f                      # has_reached_limit
-    sd      s8, (L + 8)(sp)
-    mv      a0, s1                          # balance = get_builder_balance_after_withdrawals(state, builder_index, all_withdrawals)
-    addi    a1, sp, (L + 8)
-    mv      a2, s6
-    addi    a3, sp, (L + 16)
-    call    lantern_get_builder_balance_after_withdrawals
-    bnez    a0, 7f
-    PART    t0, t1, s1, BeaconState_builders
-    li      t1, Builder__mem
-    mul     t1, s8, t1
-    add     t0, t0, t1                      # builder = state.builders[builder_index]
-    ld      t1, Builder_withdrawable_epoch(t0)
-    ld      t2, L(sp)
-    bgtu    t1, t2, 4f                      # builder.withdrawable_epoch <= epoch
-    ld      a4, (L + 16)(sp)
-    beqz    a4, 4f                          # and balance > 0
-    addi    a0, s5, 16
-    mv      a1, s2
-    li      t1, BUILDER_INDEX_FLAG
-    or      a2, s8, t1
-    addi    a3, t0, Builder_execution_address
-    # Pass an aligned copy of the packed Builder.execution_address.
-    .irp byte, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
-    lbu     t1, \byte(a3)
-    sb      t1, (L + 56 + \byte)(sp)
-    .endr
-    addi    a3, sp, (L + 56)
-    sd      a1, (L + 32)(sp)
-    sd      a2, (L + 40)(sp)
-    sd      a4, (L + 48)(sp)
-    addi    a1, sp, (L + 32)
-    addi    a2, sp, (L + 40)
-    addi    a4, sp, (L + 48)
-    call    lantern_append_address_withdrawal
-    bnez    a0, 7f
-    addi    s2, s2, 1
-4:  addi    s8, s8, 1                       # builder_index = (builder_index + 1) % len(state.builders)
-    bltu    s8, s9, 41f
-    li      s8, 0
-41: addi    s10, s10, 1
-    addi    s7, s7, -1
+/* (state, withdrawal_index, prior_withdrawals, scratch, out).
+ * Validate scratch and the prior count before initializing the output.
+ * Scan prior and emitted rows in sequence, checking the sum even for a
+ * builder not yet due. Wrap the cursor after each completed visit. */
+.if (Builder__mem != 96) || (Builder_execution_address != 49) || (Builder_balance != 72) || (Builder_withdrawable_epoch != 88)
+.error "recheck builder sweep fields"
+.endif
+.if (BeaconState_next_withdrawal_builder_index != BeaconState_builders + 16) || (BeaconState_slot != 48)
+.error "recheck sweep state layout"
+.endif
+SPEC_LEAF get_builders_sweep_withdrawals
+    .option push
+    .option norvc
+    ld      t0, 0(a3)
+    addi    t6, zero, SWEEP_SCRATCH
+    bltu    t0, t6, 91f
+    ld      t3, LIST_COUNT(a2)
+    addi    t6, zero, (MAX_WITHDRAWALS_PER_PAYLOAD - 1)
+    bltu    t6, t3, 92f
+    ld      t0, 0(a1)
+    sd      t0, 0(a4)
+    sd      zero, 8(a4)
+    addi    t0, zero, WLIST_BYTES
+    sd      t0, 16(a4)
+    addi    t0, zero, LIST_FIXED
+    sd      t0, 24(a4)
+    sd      zero, 32(a4)
+    lui     t1, ((BeaconState_builders + 2048) >> 12)
+    addi    t1, t1, (((BeaconState_builders + 2048) & 4095) - 2048)
+    add     t1, a0, t1
+    ld      a5, 16(t1)
+    ld      t2, 8(t1)
+    li      t4, MAX_BUILDERS_PER_WITHDRAWALS_SWEEP
+    ld      t5, BeaconState_slot(a0)
+    srli    t5, t5, LOG2_SLOTS_PER_EPOCH
+1:  ld      t0, 8(a4)
+    bgeu    t0, t4, 90f
+    bgeu    t0, t2, 90f
+    ld      t0, 32(a4)
+    add     t0, t0, t3
+    bgeu    t0, t6, 90f
+    bgeu    a5, t2, 93f
+    addi    a7, zero, 1
+    slli    a7, a7, 40
+    or      a7, a5, a7
+    li      a1, 0
+    mv      a3, a2
+    mv      a6, t3
+2:  beqz    a6, 3f
+    ld      t0, 32(a3)
+    bne     t0, a7, 21f
+    ld      t0, 64(a3)
+    add     a1, a1, t0
+    bltu    a1, t0, 94f
+21: addi    a3, a3, 48
+    addi    a6, a6, -1
     j       2b
-5:  sd      s2, 0(s5)
-    sd      s10, 8(s5)
-    li      a0, LANTERN_OK
-7:  LEAVE 80
-8:  li      a0, LANTERN_INVALID_WITHDRAWALS_LIMIT
-    LEAVE 80
-9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 80
+3:  ld      a6, 32(a4)
+    mv      a3, a4
+4:  beqz    a6, 5f
+    ld      t0, 48(a3)
+    bne     t0, a7, 41f
+    ld      t0, 80(a3)
+    add     a1, a1, t0
+    bltu    a1, t0, 94f
+41: addi    a3, a3, 48
+    addi    a6, a6, -1
+    j       4b
+5:  ld      a3, 0(t1)
+    add     a3, a0, a3
+    slli    t0, a5, 5
+    add     a3, a3, t0
+    add     t0, t0, t0
+    add     a3, a3, t0
+    ld      t0, Builder_withdrawable_epoch(a3)
+    bltu    t5, t0, 7f
+    ld      t0, Builder_balance(a3)
+    bgeu    a1, t0, 7f
+    sub     a1, t0, a1
+    ld      t0, 32(a4)
+    slli    t0, t0, 4
+    add     a6, a4, t0
+    add     t0, t0, t0
+    add     a6, a6, t0
+    ld      t0, 0(a4)
+    addi    t0, t0, 1
+    beqz    t0, 94f
+    addi    t0, t0, -1
+    sd      t0, 40(a6)
+    addi    t0, t0, 1
+    sd      t0, 0(a4)
+    sd      a7, 48(a6)
+    sd      a1, 80(a6)
+    sd      zero, 72(a6)
+    .irp b, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+    lbu     t0, (49 + \b)(a3)
+    sb      t0, (56 + \b)(a6)
+    .endr
+    ld      t0, 32(a4)
+    addi    t0, t0, 1
+    sd      t0, 32(a4)
+7:  addi    a5, a5, 1
+    bltu    a5, t2, 8f
+    li      a5, 0
+8:  ld      t0, 8(a4)
+    addi    t0, t0, 1
+    sd      t0, 8(a4)
+    j       1b
+90: li      a0, 0
+    ret
+91: li      a0, LANTERN_BUFFER_TOO_SMALL
+    ret
+92: li      a0, LANTERN_INVALID_WITHDRAWALS_LIMIT
+    ret
+93: li      a0, LANTERN_INVALID_VALIDATOR_INDEX
+    ret
+94: li      a0, LANTERN_INVALID_OVERFLOW
+    ret
+    .option pop
 SPEC_END get_builders_sweep_withdrawals
 .endif
 

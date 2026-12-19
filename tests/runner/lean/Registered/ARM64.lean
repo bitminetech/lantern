@@ -646,6 +646,8 @@ import Registered.ARM64.lantern_add_builder_to_registry.Statement
 import Registered.ARM64.lantern_add_builder_to_registry.Axioms
 import Registered.ARM64.lantern_get_builder_withdrawals.Statement
 import Registered.ARM64.lantern_get_builder_withdrawals.Axioms
+import Registered.ARM64.lantern_get_builders_sweep_withdrawals.Statement
+import Registered.ARM64.lantern_get_builders_sweep_withdrawals.Axioms
 import Registered.ARM64.lantern_compute_exit_epoch_and_update_churn.Statement
 import Registered.ARM64.lantern_compute_exit_epoch_and_update_churn.Axioms
 import Registered.ARM64.lantern_compute_committee.Statement
