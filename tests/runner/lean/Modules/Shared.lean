@@ -347,6 +347,7 @@ import LanternReference.ParentRoom
 import LanternReference.ParticipationFlagUpdates
 import LanternReference.ParticipationRecordUpdates
 import LanternReference.PayloadVote
+import LanternReference.ProcessBuilderExitRequest
 import LanternReference.ProcessBuilderPendingPayments
 import LanternReference.ProcessDepositRequest
 import LanternReference.ProcessEffectiveBalanceUpdates
@@ -605,6 +606,13 @@ import LanternProofs.PayloadIndexSample
 import LanternProofs.PayloadIndexSchedule
 import LanternProofs.PayloadIndexSpan
 import LanternProofs.PayloadVoteStores
+import LanternProofs.ProcessBuilderExitRequest.Access
+import LanternProofs.ProcessBuilderExitRequest.Agreement
+import LanternProofs.ProcessBuilderExitRequest.Balance
+import LanternProofs.ProcessBuilderExitRequest.Decision
+import LanternProofs.ProcessBuilderExitRequest.Path
+import LanternProofs.ProcessBuilderExitRequest.Search
+import LanternProofs.ProcessBuilderExitRequest.Stored
 import LanternProofs.ProcessDepositRequest
 import LanternProofs.ProcessEffectiveBalanceUpdates
 import LanternProofs.ProcessEth1Data

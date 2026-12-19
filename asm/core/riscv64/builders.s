@@ -490,56 +490,103 @@ SPEC_END process_builder_deposit_request
 
 /* ---------------------------------------------------------------- Builder exit requests */
 
-/* s1 state, s2 request, s3 config, s4 builder index, s5 result. Locals: L builder index, L+8 the answer. */
-SPEC_FUNCTION process_builder_exit_request
-    ENTER 96
-    mv      s1, a0
-    mv      s2, a1
-    mv      s3, a2
-    mv      s5, a4
-    sd      zero, 0(s5)
-    mv      a0, s1                          # request.pubkey in builder_pubkeys
-    addi    a1, s2, BuilderExitRequest_pubkey
-    FIND_PUBKEY_INDEX lantern_builder_find, BeaconState_builders, Builder__mem, (L + 16)
-    mv      s4, a0
-    LDQ     t0, s1, BeaconState_builders + 8
-    bgeu    s4, t0, 8f
-    sd      s4, L(sp)
-    mv      a0, s1                          # if not is_active_builder(state, builder_index): return
-    addi    a1, sp, L
-    addi    a2, sp, (L + 8)
-    call    lantern_is_active_builder
-    CHECK_STATUS s5, 7f, 8f
-    ld      t0, (L + 8)(sp)
-    beqz    t0, 8f
-    PART    t0, t1, s1, BeaconState_builders    # if builder.execution_address != request.source_address: return
-    li      t1, Builder__mem
-    mul     t1, s4, t1
-    add     t0, t0, t1
-    addi    t0, t0, Builder_execution_address   # an odd address: bytes
-    addi    t1, s2, BuilderExitRequest_source_address
-    li      t2, 20
-1:  lbu     t3, 0(t0)
-    lbu     t4, 0(t1)
-    bne     t3, t4, 8f
+/* Find the first key in registry order. Compare exactly 48 key bytes and
+ * 20 address bytes, including the unaligned address starting at byte 49.
+ * Accumulate both sources of pending balance before committing an exit. */
+.if BuilderExitRequest_pubkey != 20 || BuilderExitRequest_source_address != 0 || Builder_execution_address != 49
+.error "unexpected builder exit request layout"
+.endif
+.if Builder_deposit_epoch != 80 || Builder_withdrawable_epoch != 88 || Builder__mem != 96
+.error "unexpected builder layout"
+.endif
+SPEC_LEAF process_builder_exit_request
+    .option push
+    .option norvc
+    lui     t3, ((BeaconState_builders + 2048) >> 12)
+    addi    t3, t3, (((BeaconState_builders + 2048) & 4095) - 2048)
+    add     t3, a0, t3
+    ld      a5, 0(t3)
+    add     a5, a0, a5
+    ld      a3, 8(t3)
+    li      a6, 0
+1:  beqz    a3, 8f
+    li      a7, 0
+2:  add     t0, a5, a7
+    lwu     t0, 0(t0)
+    add     t1, a1, a7
+    lwu     t1, 20(t1)
+    bne     t0, t1, 3f
+    addi    a7, a7, 4
+    li      t0, 48
+    bne     a7, t0, 2b
+    j       4f
+3:  addi    a5, a5, 96
+    addi    a6, a6, 1
+    addi    a3, a3, -1
+    j       1b
+4:
+    lui     t3, ((BeaconState_finalized_checkpoint + 2048) >> 12)
+    addi    t3, t3, (((BeaconState_finalized_checkpoint + 2048) & 4095) - 2048)
+    add     t3, a0, t3
+    ld      t1, 0(t3)
+    ld      t0, 80(a5)
+    bgeu    t0, t1, 8f
+    ld      t0, 88(a5)
     addi    t0, t0, 1
-    addi    t1, t1, 1
-    addi    t2, t2, -1
-    bnez    t2, 1b
-    mv      a0, s1                          # if get_pending_balance_to_withdraw_for_builder(state, builder_index) != 0: return
-    addi    a1, sp, L
-    addi    a2, sp, (L + 8)
-    call    lantern_get_pending_balance_to_withdraw_for_builder
-    CHECK_STATUS s5, 7f, 8f
-    ld      t0, (L + 8)(sp)
     bnez    t0, 8f
-    mv      a0, s1                          # initiate_builder_exit(state, builder_index)
-    addi    a1, sp, L
-    mv      a2, s3
-    mv      a3, s5
-    call    lantern_initiate_builder_exit
-8:  li      a0, LANTERN_OK
-7:  LEAVE 96
+    li      a7, 0
+5:  add     t0, a5, a7
+    lbu     t0, 49(t0)
+    add     t1, a1, a7
+    lbu     t1, 0(t1)
+    bne     t0, t1, 8f
+    addi    a7, a7, 1
+    li      t0, 20
+    bne     a7, t0, 5b
+    li      a7, 0
+    lui     t3, ((BeaconState_builder_pending_withdrawals + 2048) >> 12)
+    addi    t3, t3, (((BeaconState_builder_pending_withdrawals + 2048) & 4095) - 2048)
+    add     t3, a0, t3
+    ld      a1, 0(t3)
+    add     a1, a0, a1
+    ld      a3, 8(t3)
+6:  beqz    a3, 7f
+    ld      t0, 32(a1)
+    bne     a6, t0, 61f
+    ld      t0, 24(a1)
+    add     a7, a7, t0
+    bltu    a7, t0, 9f
+61: addi    a1, a1, 40
+    addi    a3, a3, -1
+    j       6b
+7:
+    lui     a1, ((BeaconState_builder_pending_payments + 2048) >> 12)
+    addi    a1, a1, (((BeaconState_builder_pending_payments + 2048) & 4095) - 2048)
+    add     a1, a0, a1
+    li      a3, (2*SLOTS_PER_EPOCH)
+71: ld      t0, 40(a1)
+    bne     a6, t0, 72f
+    ld      t0, 32(a1)
+    add     a7, a7, t0
+    bltu    a7, t0, 9f
+72: addi    a1, a1, 56
+    addi    a3, a3, -1
+    bnez    a3, 71b
+    bnez    a7, 8f
+    ld      t0, BeaconState_slot(a0)
+    srli    t0, t0, LOG2_SLOTS_PER_EPOCH
+    ld      t1, CONFIG_MIN_BUILDER_WITHDRAWABILITY_DELAY(a2)
+    add     t0, t0, t1
+    bltu    t0, t1, 9f
+    sd      t0, 88(a5)
+8:  li      a0, 0
+    sd      a0, 0(a4)
+    ret
+9:  li      a0, LANTERN_INVALID_OVERFLOW
+    sd      a0, 0(a4)
+    li      a0, 0
+    ret
+    .option pop
 SPEC_END process_builder_exit_request
 
 /* ---------------------------------------------------------------- Epoch processing */

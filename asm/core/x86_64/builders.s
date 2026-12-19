@@ -466,53 +466,82 @@ SPEC_END process_builder_deposit_request
 
 /* ---------------------------------------------------------------- Builder exit requests */
 
-/* rbx state, rbp request, r12 config, r13 builder index, r14 result. Locals: L builder index, L+8 the answer. */
-SPEC_FUNCTION process_builder_exit_request
-    ENTER 96
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    mov     %r8, %r14
-    movq    $0, (%r14)
-    lea     BuilderExitRequest_pubkey(%rbp), %rsi   # request.pubkey in builder_pubkeys
-    FIND_PUBKEY_INDEX lantern_builder_find, BeaconState_builders, Builder__mem, (L + 16)
-    mov     %rax, %r13
-    cmp     (BeaconState_builders + 8)(%rbx), %r13
+/* Find the first key in registry order. Compare exactly 48 key bytes and
+ * 20 address bytes, including the unaligned address starting at byte 49.
+ * Accumulate both sources of pending balance before committing an exit. */
+.if BuilderExitRequest_pubkey != 20 || BuilderExitRequest_source_address != 0 || Builder_execution_address != 49
+.error "unexpected builder exit request layout"
+.endif
+.if Builder_deposit_epoch != 80 || Builder_withdrawable_epoch != 88 || Builder__mem != 96
+.error "unexpected builder layout"
+.endif
+SPEC_LEAF process_builder_exit_request
+    mov     BeaconState_builders(%rdi), %r9
+    add     %rdi, %r9
+    mov     (BeaconState_builders+8)(%rdi), %rcx
+    xor     %r10d, %r10d
+1:  test    %rcx, %rcx
+    jz      8f
+    xor     %r11d, %r11d
+2:  mov     (%r9,%r11), %eax
+    cmp     BuilderExitRequest_pubkey(%rsi,%r11), %eax
+    jne     3f
+    add     $4, %r11
+    cmp     $48, %r11
+    jne     2b
+    jmp     4f
+3:  add     $96, %r9
+    add     $1, %r10
+    sub     $1, %rcx
+    jmp     1b
+4:  mov     80(%r9), %rax
+    cmp     BeaconState_finalized_checkpoint(%rdi), %rax
     jae     8f
-    mov     %r13, L(%rsp)
-    mov     %rbx, %rdi                      # if not is_active_builder(state, builder_index): return
-    lea     L(%rsp), %rsi
-    lea     (L + 8)(%rsp), %rdx
-    call    lantern_is_active_builder
-    CHECK_STATUS %r14, 7f, 8f
-    cmpq    $0, (L + 8)(%rsp)
-    je      8f
-    imul    $Builder__mem, %r13, %rax       # if builder.execution_address != request.source_address: return
-    add     BeaconState_builders(%rbx), %rax
-    lea     Builder_execution_address(%rbx,%rax), %rax
-    mov     (%rax), %rcx
-    cmp     BuilderExitRequest_source_address(%rbp), %rcx
+    cmpq    $-1, 88(%r9)
     jne     8f
-    mov     8(%rax), %rcx
-    cmp     (BuilderExitRequest_source_address + 8)(%rbp), %rcx
+    xor     %r11d, %r11d
+5:  movzbl  49(%r9,%r11), %eax
+    cmp     (%rsi,%r11), %al
     jne     8f
-    mov     16(%rax), %ecx
-    cmp     (BuilderExitRequest_source_address + 16)(%rbp), %ecx
-    jne     8f
-    mov     %rbx, %rdi                      # if get_pending_balance_to_withdraw_for_builder(state, builder_index) != 0: return
-    lea     L(%rsp), %rsi
-    lea     (L + 8)(%rsp), %rdx
-    call    lantern_get_pending_balance_to_withdraw_for_builder
-    CHECK_STATUS %r14, 7f, 8f
-    cmpq    $0, (L + 8)(%rsp)
-    jne     8f
-    mov     %rbx, %rdi                      # initiate_builder_exit(state, builder_index)
-    lea     L(%rsp), %rsi
-    mov     %r12, %rdx
-    mov     %r14, %rcx
-    call    lantern_initiate_builder_exit
+    add     $1, %r11
+    cmp     $20, %r11
+    jne     5b
+    xor     %r11d, %r11d
+    mov     BeaconState_builder_pending_withdrawals(%rdi), %rsi
+    add     %rdi, %rsi
+    mov     (BeaconState_builder_pending_withdrawals+8)(%rdi), %rcx
+6:  test    %rcx, %rcx
+    jz      7f
+    cmp     32(%rsi), %r10
+    jne     61f
+    add     24(%rsi), %r11
+    jc      9f
+61: add     $40, %rsi
+    sub     $1, %rcx
+    jmp     6b
+7:  lea     BeaconState_builder_pending_payments(%rdi), %rsi
+    mov     $(2*SLOTS_PER_EPOCH), %ecx
+71: cmp     40(%rsi), %r10
+    jne     72f
+    add     32(%rsi), %r11
+    jc      9f
+72: add     $56, %rsi
+    sub     $1, %rcx
+    jne     71b
+    test    %r11, %r11
+    jnz     8f
+    mov     BeaconState_slot(%rdi), %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax
+    add     CONFIG_MIN_BUILDER_WITHDRAWABILITY_DELAY(%rdx), %rax
+    jc      9f
+    mov     %rax, 88(%r9)
 8:  xor     %eax, %eax
-7:  LEAVE 96
+    mov     %rax, (%r8)
+    ret
+9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    mov     %rax, (%r8)
+    xor     %eax, %eax
+    ret
 SPEC_END process_builder_exit_request
 
 /* ---------------------------------------------------------------- Epoch processing */

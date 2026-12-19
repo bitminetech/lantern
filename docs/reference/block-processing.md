@@ -4115,7 +4115,7 @@ lantern_process_builder_exit_request(state, request, config, scratch, result) ->
 
 ### Returns
 
-- `LANTERN_OK`: `result` is `LANTERN_VALID`, or the failed check of a callee.
+- Returns `LANTERN_OK` and writes `LANTERN_VALID` to `result` for both ignored and accepted requests. If the pending balance or withdrawal epoch overflows, writes `LANTERN_INVALID_OVERFLOW` and preserves the state.
 
 ### Caller must
 
@@ -4125,7 +4125,8 @@ lantern_process_builder_exit_request(state, request, config, scratch, result) ->
 ### Function does
 
 - Ignores a request for an unknown key, an inactive builder, another source address, or a builder with a pending balance to withdraw.
-- Else lantern_initiate_builder_exit.
+- Uses the first matching public key in registry order. For an eligible builder, sums pending withdrawals and pending payments with overflow checks.
+- If the sum is zero, sets the builder’s withdrawable epoch to the current epoch plus `MIN_BUILDER_WITHDRAWABILITY_DELAY`.
 
 ### Function never
 
@@ -4134,7 +4135,7 @@ lantern_process_builder_exit_request(state, request, config, scratch, result) ->
 
 ### Limits
 
-- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Uses 8 stack bytes on x86-64 for the return address and no stack space on ARM64 or RISC-V.
 
 ### ABI
 
@@ -4142,6 +4143,20 @@ lantern_process_builder_exit_request(state, request, config, scratch, result) ->
 - Symbol: `lantern_<fork>_process_builder_exit_request` in the object of gloas, with `_` before it on macOS; `lantern_process_builder_exit_request` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `request`, `config`, `scratch`, `result`.
+
+### Reference
+
+The [contract](../../lean/Reference/LanternReference/ProcessBuilderExitRequest.lean) relates the packed state and request to [ETHLIB processBuilderExitRequest](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/BuilderRequests.lean). The [decision proof](../../lean/Proofs/LanternProofs/ProcessBuilderExitRequest/Decision.lean) relates each outcome to that operation. The caller passes the 68-byte request entry in its list. The key starts at byte 20, so the implementation reads it in four-byte chunks.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_process_builder_exit_request/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_process_builder_exit_request/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_process_builder_exit_request/Statement.lean) cover both Gloas presets. They include the return convention, state and output writes, frame, bounded execution, public traces and non-vacuity.
+- The [linked checker](../../tests/runner/check_process_builder_exit_request_linked.py) verifies the leaf and the argument setup, call target and both status checks in `lantern_apply_parent_execution_payload`.
+- The [generator](../../tests/generator/process_builder_exit_request.py) supplies 192 cases per preset to the [ETHLIB reference](../../tests/runner/process_builder_exit_request_reference.sh) and [guarded ABI harness](../../tests/runner/process_builder_exit_request.c).
+
+### Performance
+
+The leaf checks the first matching record directly and keeps the running sum in a register. The [benchmark](../../bench/README.md#builder-exit-requests) compares the original calls and the leaf on a mix of accepted and ignored requests.
 
 ## Function `lantern_process_sync_aggregate`
 

@@ -35,8 +35,8 @@ def callers(fork):
     result = {VALIDATOR: rows}
     if fork == "gloas":
         rows[ONBOARD] = (32, 1)
-        result[BUILDER] = {ONBOARD: (32, 1), "lantern_process_builder_deposit_request": (16, 1),
-                           "lantern_process_builder_exit_request": (16, 1)}
+        # The exit processor compares keys directly, without a lookup call.
+        result[BUILDER] = {ONBOARD: (32, 1), "lantern_process_builder_deposit_request": (16, 1)}
     return result
 
 

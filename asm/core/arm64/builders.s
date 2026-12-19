@@ -490,60 +490,105 @@ SPEC_END process_builder_deposit_request
 
 /* ---------------------------------------------------------------- Builder exit requests */
 
-/* x19 state, x20 request, x21 config, x22 builder index, x23 result. Locals: L builder index, L+8 the answer. */
-SPEC_FUNCTION process_builder_exit_request
-    ENTER 96
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-    mov     x23, x4
-    str     xzr, [x23]
-    mov     x0, x19                         /* request.pubkey in builder_pubkeys */
-    add     x1, x20, #BuilderExitRequest_pubkey
-    FIND_PUBKEY_INDEX lantern_builder_find, BeaconState_builders, Builder__mem, (L + 16)
-    mov     x22, x0
-    LDQ     x9, x19, BeaconState_builders + 8
-    cmp     x22, x9
+/* Find the first key in registry order. Compare exactly 48 key bytes and
+ * 20 address bytes, including the unaligned address starting at byte 49.
+ * Accumulate both sources of pending balance before committing an exit. */
+.if BuilderExitRequest_pubkey != 20 || BuilderExitRequest_source_address != 0 || Builder_execution_address != 49
+.error "unexpected builder exit request layout"
+.endif
+.if Builder_deposit_epoch != 80 || Builder_withdrawable_epoch != 88 || Builder__mem != 96
+.error "unexpected builder layout"
+.endif
+SPEC_LEAF process_builder_exit_request
+    movz    x11, #(BeaconState_builders & 0xffff)
+    movk    x11, #((BeaconState_builders >> 16) & 0xffff), lsl #16
+    add     x11, x0, x11
+    ldr     x5, [x11]
+    add     x5, x0, x5
+    ldr     x3, [x11, #8]
+    mov     x6, #0
+1:  cbz     x3, 8f
+    mov     x7, #0
+2:  add     x8, x5, x7
+    ldr     w8, [x8]
+    add     x9, x1, x7
+    ldr     w9, [x9, #20]
+    cmp     x8, x9
+    b.ne    3f
+    add     x7, x7, #4
+    cmp     x7, #48
+    b.ne    2b
+    b       4f
+3:  add     x5, x5, #96
+    add     x6, x6, #1
+    sub     x3, x3, #1
+    b       1b
+4:
+    movz    x11, #(BeaconState_finalized_checkpoint & 0xffff)
+    movk    x11, #((BeaconState_finalized_checkpoint >> 16) & 0xffff), lsl #16
+    add     x11, x0, x11
+    ldr     x9, [x11]
+    ldr     x8, [x5, #80]
+    cmp     x8, x9
     b.hs    8f
-    str     x22, [sp, #L]
-    mov     x0, x19                         /* if not is_active_builder(state, builder_index): return */
-    add     x1, sp, #L
-    add     x2, sp, #(L + 8)
-    bl      lantern_is_active_builder
-    CHECK_STATUS x23, 7f, 8f
-    ldr     x9, [sp, #(L + 8)]
-    cbz     x9, 8f
-    PART    x9, x10, x19, BeaconState_builders  /* if builder.execution_address != request.source_address: return */
-    mov     x10, #Builder__mem
-    madd    x9, x22, x10, x9
-    add     x9, x9, #Builder_execution_address
-    add     x10, x20, #BuilderExitRequest_source_address
-    ldr     x11, [x9]
-    ldr     x12, [x10]
-    cmp     x11, x12
+    ldr     x8, [x5, #88]
+    add     x8, x8, #1
+    cbnz    x8, 8f
+    mov     x7, #0
+5:  add     x8, x5, x7
+    ldrb    w8, [x8, #49]
+    add     x9, x1, x7
+    ldrb    w9, [x9]
+    cmp     x8, x9
     b.ne    8f
-    ldr     x11, [x9, #8]
-    ldr     x12, [x10, #8]
-    cmp     x11, x12
-    b.ne    8f
-    ldr     w11, [x9, #16]
-    ldr     w12, [x10, #16]
-    cmp     w11, w12
-    b.ne    8f
-    mov     x0, x19                         /* if get_pending_balance_to_withdraw_for_builder(state, builder_index) != 0: return */
-    add     x1, sp, #L
-    add     x2, sp, #(L + 8)
-    bl      lantern_get_pending_balance_to_withdraw_for_builder
-    CHECK_STATUS x23, 7f, 8f
-    ldr     x9, [sp, #(L + 8)]
-    cbnz    x9, 8f
-    mov     x0, x19                         /* initiate_builder_exit(state, builder_index) */
-    add     x1, sp, #L
-    mov     x2, x21
-    mov     x3, x23
-    bl      lantern_initiate_builder_exit
-8:  mov     x0, #LANTERN_OK
-7:  LEAVE 96
+    add     x7, x7, #1
+    cmp     x7, #20
+    b.ne    5b
+    mov     x7, #0
+    movz    x11, #(BeaconState_builder_pending_withdrawals & 0xffff)
+    movk    x11, #((BeaconState_builder_pending_withdrawals >> 16) & 0xffff), lsl #16
+    add     x11, x0, x11
+    ldr     x1, [x11]
+    add     x1, x0, x1
+    ldr     x3, [x11, #8]
+6:  cbz     x3, 7f
+    ldr     x8, [x1, #32]
+    cmp     x6, x8
+    b.ne    61f
+    ldr     x8, [x1, #24]
+    adds    x7, x7, x8
+    b.cs    9f
+61: add     x1, x1, #40
+    sub     x3, x3, #1
+    b       6b
+7:
+    movz    x1, #(BeaconState_builder_pending_payments & 0xffff)
+    movk    x1, #((BeaconState_builder_pending_payments >> 16) & 0xffff), lsl #16
+    add     x1, x0, x1
+    mov     x3, #(2*SLOTS_PER_EPOCH)
+71: ldr     x8, [x1, #40]
+    cmp     x6, x8
+    b.ne    72f
+    ldr     x8, [x1, #32]
+    adds    x7, x7, x8
+    b.cs    9f
+72: add     x1, x1, #56
+    sub     x3, x3, #1
+    cbnz    x3, 71b
+    cbnz    x7, 8f
+    ldr     x8, [x0, #BeaconState_slot]
+    lsr     x8, x8, #LOG2_SLOTS_PER_EPOCH
+    ldr     x9, [x2, #CONFIG_MIN_BUILDER_WITHDRAWABILITY_DELAY]
+    adds    x8, x8, x9
+    b.cs    9f
+    str     x8, [x5, #88]
+8:  mov     x0, #0
+    str     x0, [x4]
+    ret
+9:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    str     x0, [x4]
+    mov     x0, #0
+    ret
 SPEC_END process_builder_exit_request
 
 /* ---------------------------------------------------------------- Epoch processing */

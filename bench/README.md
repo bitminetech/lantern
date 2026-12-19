@@ -259,3 +259,17 @@ The 15-part state has 64 validators, eight extra validator slots requested and a
 | RISC-V QEMU | 1474.75 / 1497.90 / 1513.53 | 1176.08 / 1201.75 / 1209.31 |
 
 The leaf removes the 112-byte frame and separate sizing pass. On failure it can write part of the output before detecting the size error. The emulated timings apply only to this host and workload.
+
+## Builder exit requests
+
+Compare Linux mainnet scalar Gloas at `2300220a0` with the leaf. Compile [the benchmark](process_builder_exit_request.c) for each ISA using Clang with `-O2 -static -fuse-ld=lld`. Pass the two executables, baseline first, each followed by its hexadecimal address of `lantern_gloas_process_builder_exit_request` from `llvm-nm -n`. On the AMD EPYC 4345P host, pin native x86-64 to CPU 10, QEMU ARM64 to CPU 11 and QEMU RISC-V to CPU 12.
+
+Each sample covers 65,536 calls with 1, 16, 64 or 256 builders, 16 queued withdrawals and 64 payments. The four cases are an unknown key, a builder already exiting, a pending balance and an accepted exit. Each hit uses the last builder. Timing with `CLOCK_MONOTONIC_RAW` includes resetting and checking the result and epoch. Discard one warmup pair and alternate order over nine measured pairs.
+
+| Linux execution | Baseline ns/call (min / median / max) | Leaf ns/call (min / median / max) |
+|---|---:|---:|
+| Native x86-64 | 86.27 / 87.89 / 89.38 | 58.90 / 60.36 / 68.16 |
+| ARM64 under QEMU | 634.16 / 635.74 / 650.72 | 315.96 / 320.63 / 328.44 |
+| RISC-V under QEMU | 400.33 / 405.54 / 433.88 | 219.03 / 222.01 / 229.77 |
+
+The leaf eliminates the 192-byte frame and uses four-byte key reads and single-byte address reads. These measurements apply to this host and workload. The emulated results do not estimate native ARM64 or RISC-V performance.
