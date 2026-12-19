@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind the pending deposit counter and both Electra upgrade calls."""
+"""Bind the pending deposit counter and the Electra upgrade call."""
 import argparse
 import hashlib
 import json
@@ -97,7 +97,10 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
             leaf = (named(COUNT) if isa == "riscv64" else
                     start + obj.functions[COUNT].offset - obj.functions[CALLERS[0]].offset)
             sites = []
-            for caller in CALLERS:
+            # Checked sizing now accumulates bytes directly, without a call.
+            sizing = read(start, obj.functions[CALLERS[0]].size)
+            ac.require(not slot.decoded_calls(isa, sizing, start, leaf), f"{path}: unexpected sizing call")
+            for caller in CALLERS[1:]:
                 at = named(prefix + caller)
                 text = read(at, obj.functions[caller].size)
                 sites.append(transfer(isa, preset, caller, at, text, leaf, read))

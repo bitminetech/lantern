@@ -172,11 +172,6 @@ STATE_PARTS STATE_PART_COUNT
 .endif
 .endm
 
-.macro UP_SIZE_PART name, stride, room, how, least=0
-    UP_COUNT \name, \how
-    UP_CAPACITY \stride, \room, \least
-    add     x24, x24, x9
-.endm
 
 /* Write the part name of the new state x23 at cursor x24, from the state before x19, and move the cursor. */
 .macro UP_WRITE_PART name, stride, room, how, least=0
@@ -403,36 +398,115 @@ END_FUNCTION lantern_sort_by_eligibility
 .endif
 
 .if FORK >= FORK_ALTAIR
-/* x19 pre, x20 room, x21 size. */
-SPEC_FUNCTION upgrade_size
-    ENTER 16
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-.if FORK == FORK_ELECTRA
-    MOVQ    x1, PRE_BeaconState_validators
-    add     x1, x19, x1
-    ldr     x0, [x1]
-    add     x0, x19, x0
-    LDQ     x2, x19, PRE_BeaconState_balances
-    add     x2, x19, x2
-    add     x3, sp, #L
-    bl      lantern_upgrade_deposit_count
-    ldr     x26, [sp, #L]
-.elseif FORK == FORK_GLOAS
-    MOVQ    x1, PRE_BeaconState_pending_deposits
-    add     x1, x19, x1
-    ldr     x0, [x1]
-    add     x0, x19, x0
-    add     x2, sp, #L
-    bl      lantern_upgrade_builder_count
-    ldr     x26, [sp, #L]
+/* A checked plan of the new state's fixed and variable lengths. Each
+ * row names an old PartRef, its contribution per entry, the extra room
+ * field and its stride, a minimum in bytes and a multiplication limit.
+ * A zero stride ignores the old count. Appends are counted in the final
+ * scan: both append widths are multiples of eight, so no padding changes. */
+.macro UP_SIZE_PART name, stride, room, how, least=0
+.if (\stride) == 0
+    .quad PRE_BeaconState_validators, 0, 0, 0, \room, -1
+.elseif (\room) < 0
+    .quad PRE_BeaconState_validators, 0, 0, 0, (\least)*(\stride), -1
+.else
+    .if (\how) == UP_COPY
+    .quad PRE_BeaconState_\name, \stride
+    .elseif (\how) == UP_ZEROS
+    .quad PRE_BeaconState_validators, \stride
+    .else
+    .quad PRE_BeaconState_validators, 0
+    .endif
+    .quad \room, \stride, (\least)*(\stride)
+    SIZE_LIMIT \stride
 .endif
-    MOVQ    x24, BeaconState__fixed
+.endm
+    RODATA
+    .p2align 3
+upgrade_size_parts:
+    .quad BeaconState__fixed
     UP_PARTS UP_SIZE_PART
-    str     x24, [x21]
-    mov     x0, #LANTERN_OK
-    LEAVE 16
+    .quad 0
+.if FORK == FORK_ELECTRA
+    .quad PRE_BeaconState_validators, PRE_BeaconState_balances, MIN_ACTIVATION_BALANCE
+.elseif FORK == FORK_GLOAS
+    .quad PRE_BeaconState_pending_deposits, 0, 0
+.else
+    .quad 0, 0, 0
+.endif
+    .text
+
+SPEC_LEAF upgrade_size
+    ADDRESS x3, upgrade_size_parts
+    ldr     x4, [x3]
+    add     x3, x3, #8
+1:  ldr     x5, [x3]
+    cbz     x5, 5f
+    add     x5, x0, x5
+    ldr     x6, [x5, #8]
+    ldr     x7, [x3, #8]
+    mul     x8, x6, x7
+    ldr     x5, [x3, #16]
+    add     x5, x1, x5
+    ldr     x6, [x5]
+    ldr     x7, [x3, #40]
+    cmp     x7, x6
+    b.lo    9f
+    ldr     x7, [x3, #24]
+    mul     x6, x6, x7
+    adds    x8, x8, x6
+    b.cs    9f
+    ldr     x5, [x3, #32]
+    cmp     x8, x5
+    csel    x8, x5, x8, lo
+    adds    x8, x8, #7
+    b.cs    9f
+    lsr     x8, x8, #3
+    lsl     x8, x8, #3
+    adds    x4, x4, x8
+    b.cs    9f
+    add     x3, x3, #48
+    b       1b
+5:  ldr     x5, [x3, #8]
+    cbz     x5, 8f
+    add     x5, x0, x5
+    ldr     x6, [x5, #8]
+    ldr     x7, [x5]
+    add     x7, x0, x7
+    ldr     x5, [x3, #16]
+    cbz     x5, 6f
+    add     x5, x0, x5
+    ldr     x5, [x5]
+    add     x5, x0, x5
+    ldr     x8, [x3, #24]
+1:  cbz     x6, 8f
+    ldr     x9, [x7, #104]
+    cmn     x9, #1
+    b.eq    2f
+    ldrb    w9, [x7, #48]
+    cmp     x9, #COMPOUNDING_WITHDRAWAL_PREFIX
+    b.ne    3f
+    ldr     x9, [x5]
+    cmp     x9, x8
+    b.ls    3f
+2:  adds    x4, x4, #192
+    b.cs    9f
+3:  add     x7, x7, #128
+    add     x5, x5, #8
+    sub     x6, x6, #1
+    b       1b
+6:  cbz     x6, 8f
+    ldrb    w9, [x7, #48]
+    cmp     x9, #BUILDER_WITHDRAWAL_PREFIX
+    b.ne    7f
+    adds    x4, x4, #96
+    b.cs    9f
+7:  add     x7, x7, #192
+    sub     x6, x6, #1
+    b       6b
+8:  str     x4, [x2]
+    RETURN_OK
+9:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
 SPEC_END upgrade_size
 .endif
 
@@ -841,6 +915,7 @@ SPEC_FUNCTION \name
     mov     x1, x20
     add     x2, sp, #L
     bl      lantern_upgrade_size
+    cbnz    x0, 7f
     ldr     x9, [sp, #L]
     ldr     x10, [x23]
     cmp     x10, x9

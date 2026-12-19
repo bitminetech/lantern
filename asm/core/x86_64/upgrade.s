@@ -172,11 +172,6 @@ STATE_PARTS STATE_PART_COUNT
 .endif
 .endm
 
-.macro UP_SIZE_PART name, stride, room, how, least=0
-    UP_COUNT \name, \how
-    UP_CAPACITY \stride, \room, \least
-    add     %rcx, %r15
-.endm
 
 /* Write the part name of the new state r14 at cursor r15, from the state before rbx, and move the cursor. */
 .macro UP_WRITE_PART name, stride, room, how, least=0
@@ -406,32 +401,117 @@ END_FUNCTION lantern_sort_by_eligibility
 .endif
 
 .if FORK >= FORK_ALTAIR
-/* rbx pre, rbp room, r12 size, r15 total, S8 electra: pending deposits. */
-SPEC_FUNCTION upgrade_size
-    ENTER 16
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-.if FORK == FORK_ELECTRA
-    lea     PRE_BeaconState_validators(%rbx), %rsi
-    mov     (%rsi), %rdi
-    add     %rbx, %rdi
-    mov     PRE_BeaconState_balances(%rbx), %rdx
-    add     %rbx, %rdx
-    lea     S8(%rsp), %rcx
-    call    lantern_upgrade_deposit_count
-.elseif FORK == FORK_GLOAS
-    lea     PRE_BeaconState_pending_deposits(%rbx), %rsi
-    mov     (%rsi), %rdi
-    add     %rbx, %rdi
-    lea     S8(%rsp), %rdx
-    call    lantern_upgrade_builder_count
+/* A checked plan of the new state's fixed and variable lengths. Each
+ * row names an old PartRef, its contribution per entry, the extra room
+ * field and its stride, a minimum in bytes and a multiplication limit.
+ * A zero stride ignores the old count. Appends are counted in the final
+ * scan: both append widths are multiples of eight, so no padding changes. */
+.macro UP_SIZE_PART name, stride, room, how, least=0
+.if (\stride) == 0
+    .quad PRE_BeaconState_validators, 0, 0, 0, \room, -1
+.elseif (\room) < 0
+    .quad PRE_BeaconState_validators, 0, 0, 0, (\least)*(\stride), -1
+.else
+    .if (\how) == UP_COPY
+    .quad PRE_BeaconState_\name, \stride
+    .elseif (\how) == UP_ZEROS
+    .quad PRE_BeaconState_validators, \stride
+    .else
+    .quad PRE_BeaconState_validators, 0
+    .endif
+    .quad \room, \stride, (\least)*(\stride)
+    SIZE_LIMIT \stride
 .endif
-    MOVQ    %r15, BeaconState__fixed
+.endm
+    RODATA
+    .p2align 3
+upgrade_size_parts:
+    .quad BeaconState__fixed
     UP_PARTS UP_SIZE_PART
-    mov     %r15, (%r12)
-    xor     %eax, %eax
-    LEAVE 16
+    .quad 0
+.if FORK == FORK_ELECTRA
+    .quad PRE_BeaconState_validators, PRE_BeaconState_balances, MIN_ACTIVATION_BALANCE
+.elseif FORK == FORK_GLOAS
+    .quad PRE_BeaconState_pending_deposits, 0, 0
+.else
+    .quad 0, 0, 0
+.endif
+    .text
+
+SPEC_LEAF upgrade_size
+    ADDRESS %rcx, upgrade_size_parts
+    mov     (%rcx), %r8
+    add     $8, %rcx
+1:  mov     (%rcx), %rax
+    test    %rax, %rax
+    jz      5f
+    add     %rdi, %rax
+    mov     8(%rax), %r10
+    mov     8(%rcx), %r11
+    mov     %r10, %r9
+    imul    %r11, %r9
+    mov     16(%rcx), %rax
+    add     %rsi, %rax
+    mov     (%rax), %r10
+    mov     40(%rcx), %r11
+    cmp     %r10, %r11
+    jb      9f
+    mov     24(%rcx), %r11
+    imul    %r11, %r10
+    add     %r10, %r9
+    jb      9f
+    mov     32(%rcx), %rax
+    cmp     %rax, %r9
+    cmovb   %rax, %r9
+    add     $7, %r9
+    jb      9f
+    shr     $3, %r9
+    shl     $3, %r9
+    add     %r9, %r8
+    jb      9f
+    add     $48, %rcx
+    jmp     1b
+5:  mov     8(%rcx), %rax
+    test    %rax, %rax
+    jz      8f
+    add     %rdi, %rax
+    mov     8(%rax), %r10
+    mov     (%rax), %rsi
+    add     %rdi, %rsi
+    mov     16(%rcx), %rax
+    test    %rax, %rax
+    jz      6f
+    add     %rdi, %rax
+    mov     (%rax), %rax
+    add     %rax, %rdi
+    mov     24(%rcx), %r11
+1:  test    %r10, %r10
+    jz      8f
+    cmpq    $-1, 104(%rsi)
+    je      2f
+    cmpb    $COMPOUNDING_WITHDRAWAL_PREFIX, 48(%rsi)
+    jne     3f
+    cmp     (%rdi), %r11
+    jae     3f
+2:  add     $192, %r8
+    jb      9f
+3:  add     $128, %rsi
+    add     $8, %rdi
+    sub     $1, %r10
+    jmp     1b
+6:  test    %r10, %r10
+    jz      8f
+    cmpb    $BUILDER_WITHDRAWAL_PREFIX, 48(%rsi)
+    jne     7f
+    add     $96, %r8
+    jb      9f
+7:  add     $192, %rsi
+    sub     $1, %r10
+    jmp     6b
+8:  mov     %r8, (%rdx)
+    RETURN_OK
+9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
 SPEC_END upgrade_size
 .endif
 
@@ -845,6 +925,8 @@ SPEC_FUNCTION \name
     mov     %rbp, %rsi
     lea     L(%rsp), %rdx
     call    lantern_upgrade_size
+    test    %rax, %rax
+    jnz     7f
     mov     L(%rsp), %rax
     cmp     %rax, (%r14)
     jb      9f

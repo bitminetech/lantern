@@ -50,29 +50,33 @@ lantern_upgrade_size(pre, room, size) -> status
 
 ### Returns
 
-- `LANTERN_OK`, always.
+- On `LANTERN_OK`, `size` holds the required byte count.
+- On `LANTERN_INVALID_OVERFLOW`, the required byte count exceeds 2^64 − 1 and `size` is unchanged.
 
 ### Caller must
 
 - `pre` is a valid `BeaconState` value of the fork before.
-- `out` is apart from `pre`.
+- Pass 8-byte aligned buffers with nonwrapping extents. The first word of `pre` gives its extent. All part references and their entries must fit. For Electra the balances cover the validator registry.
+- Keep `pre` and the 80-byte `room` stable and readable. Give the call exclusive write access to the eight bytes of `size`, disjoint from both inputs, code, stack and the read-only sizing table.
+- Treat part layouts, counts, room requests, credentials, activation epochs and balances as public during preparation, invocation and use of the result.
 
 ### Function does
 
 - Adds the fixed part of the fork's state and, for each part, the bytes of its entries after the upgrade plus the room for its kind, rounded up to 8, as lantern_beacon_state_copy_size.
-- Electra: pending_deposits holds one entry for each validator with activation_epoch FAR_FUTURE_EPOCH, and one for each other validator with a compounding credential and a balance above MIN_ACTIVATION_BALANCE.
-- Gloas: builders holds one entry for each pending deposit of `pre` with a builder credential (lantern_upgrade_builder_count), the most that lantern_onboard_builders_from_pending_deposits adds.
-- Reads `pre` with the layouts of the fork before: include/types.inc of that fork, each type name under the prefix `PRE_` (include/ssz_types.inc, `SSZ_NAMES`).
+- Electra reserves 192 bytes in `pending_deposits` for each validator with activation_epoch FAR_FUTURE_EPOCH and for each other validator with a compounding credential and a balance above MIN_ACTIVATION_BALANCE.
+- Gloas reserves 96 bytes in `builders` for each pending deposit of `pre` with a builder credential, the most that lantern_onboard_builders_from_pending_deposits adds.
+- Uses predecessor field offsets and checks each product, sum and rounding operation before writing the final size.
 
 ### Function never
 
-- Makes an OS call.
+- Calls another function or makes an OS call.
 - Keeps a pointer after it returns.
-- Changes `pre`.
+- Changes `pre` or `room`.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- The stack uses eight bytes on x86-64 including the return address, and zero bytes on ARM64 and RISC-V.
+- The execution bound is 64 + 48 instructions per part + 24 per scanned record. Electra scans validators and Gloas scans pending deposits. Other forks need no record scan.
 
 ### ABI
 
@@ -80,6 +84,15 @@ lantern_upgrade_size(pre, room, size) -> status
 - Symbol: `lantern_<fork>_upgrade_size` in the object of altair to gloas, with `_` before it on macOS; `lantern_upgrade_size` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `pre`, `room`, `size`.
+
+### Reference
+
+- The [sizing reference](../../lean/Reference/LanternReference/UpgradeSize.lean) uses Lantern’s portable layout and ETHLIB’s preset bounds, deposit filter and builder filter. The [reference vectors](../../tests/runner/lean/UpgradeSizeVectors.lean) cover both presets and all seven upgrades.
+- The [linked checks](../../tests/runner/check_upgrade_size_linked.py) bind the instructions, sizing table, call destinations and status checks in each target build.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_upgrade_size/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_upgrade_size/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_upgrade_size/Statement.lean) cover the result, overflow behavior, ABI, frame, access and control traces, bounds, effects and non-vacuity.
 
 ## Function `lantern_upgrade_to_altair`
 
@@ -105,6 +118,7 @@ lantern_upgrade_to_altair(pre, room, config, scratch, out) -> status
 
 - `LANTERN_OK`: `out` holds the upgraded state.
 - `LANTERN_BUFFER_TOO_SMALL`: the `size` of `out` is below what lantern_upgrade_size gives, or `scratch` is short. Checked before `out` is written.
+- If the required size overflows, the function returns `LANTERN_INVALID_OVERFLOW` before writing `out`.
 - The statuses of lantern_translate_participation and lantern_get_next_sync_committee.
 
 ### Caller must
@@ -219,6 +233,7 @@ lantern_upgrade_to_bellatrix(pre, room, config, scratch, out) -> status
 
 - `LANTERN_OK`: `out` holds the upgraded state.
 - `LANTERN_BUFFER_TOO_SMALL`: the `size` of `out` is below what lantern_upgrade_size gives. Checked before `out` is written.
+- If the required size overflows, the function returns `LANTERN_INVALID_OVERFLOW` before writing `out`.
 
 ### Caller must
 
@@ -385,6 +400,7 @@ lantern_upgrade_to_electra(pre, room, config, scratch, out) -> status
 
 - `LANTERN_OK`: `out` holds the upgraded state.
 - `LANTERN_BUFFER_TOO_SMALL`: the `size` of `out` is below what lantern_upgrade_size gives, or `scratch` is short. Checked before `out` is written.
+- If the required size overflows, the function returns `LANTERN_INVALID_OVERFLOW` before writing `out`.
 - The statuses of the churn limit functions and lantern_queue_excess_active_balance.
 
 ### Caller must
@@ -446,6 +462,7 @@ lantern_upgrade_to_fulu(pre, room, config, scratch, out) -> status
 
 - `LANTERN_OK`: `out` holds the upgraded state.
 - `LANTERN_BUFFER_TOO_SMALL`: the `size` of `out` is below what lantern_upgrade_size gives, or `scratch` is short. Checked before `out` is written.
+- If the required size overflows, the function returns `LANTERN_INVALID_OVERFLOW` before writing `out`.
 - The statuses of lantern_initialize_proposer_lookahead.
 
 ### Caller must
@@ -549,6 +566,7 @@ lantern_upgrade_to_gloas(pre, room, config, scratch, out) -> status
 
 - `LANTERN_OK`: `out` holds the upgraded state.
 - `LANTERN_BUFFER_TOO_SMALL`: the `size` of `out` is below what lantern_upgrade_size gives, or `scratch` is short. Checked before `out` is written.
+- If the required size overflows, the function returns `LANTERN_INVALID_OVERFLOW` before writing `out`.
 - The statuses of lantern_initialize_ptc_window and lantern_onboard_builders_from_pending_deposits.
 - `LANTERN_INVALID_OVERFLOW`: a builder's balance passes 2^64 - 1 in lantern_onboard_builders_from_pending_deposits.
 
@@ -1057,6 +1075,8 @@ lantern_upgrade_bid(pre, scratch, bid) -> status
 - Argument order: `pre`, `scratch`, `bid`.
 
 ## Test vectors
+
+- `tests/generator/upgrade_size.py` covers both presets and every fork from Altair through Gloas. The reference checks use ETHLIB for the deposit and builder counts. The linked tests check the output byte count, overflow status, unchanged output on failure and input preservation.
 
 - consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/fork/fork/` of altair to gloas, for mainnet and minimal: `pre` in the fork before, `post` in the fork.
 - `tests/<preset>/<fork>/transition/core/`: blocks across `fork_epoch`. The runner applies the blocks up to `fork_block` with the fork before, then lantern_process_slots of the fork before to the first slot of `fork_epoch`, then lantern_upgrade_to_<fork>, then the other blocks with the fork.

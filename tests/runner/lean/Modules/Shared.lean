@@ -449,6 +449,7 @@ import LanternReference.UpgradeBuilderCount
 import LanternReference.UpgradeDepositCount
 import LanternReference.UpgradeEmptyHeader
 import LanternReference.UpgradeHeader
+import LanternReference.UpgradeSize
 import LanternReference.ValidateMergeBlock
 import LanternReference.ValidatorRewardCall
 import LanternReference.ValidatorRoom
@@ -694,6 +695,12 @@ import LanternProofs.TrieKeyStores
 import LanternProofs.UpdatePayloadExpectedWithdrawals
 import LanternProofs.UpgradeBid
 import LanternProofs.UpgradeHeader
+import LanternProofs.UpgradeSize
+import LanternProofs.UpgradeSize.Access
+import LanternProofs.UpgradeSize.Backend
+import LanternProofs.UpgradeSize.Math
+import LanternProofs.UpgradeSize.Path
+import LanternProofs.UpgradeSize.Safety
 import LanternProofs.ValidateMergeBlock
 import LanternProofs.ValidatorRoomStores
 import LanternProofs.ValidatorSweepAmounts

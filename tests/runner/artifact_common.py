@@ -802,6 +802,14 @@ def normalize_slice(obj, fn_name, ref_reloc_offsets=None, expected_len=None):
             require(obj.rodata_by_name.get("state_copy_parts") == r.addend,
                     f"{fn_name}: wrong state copy table addend at {rel_off:#x}")
             target = "state_copy_parts"
+        # On AArch64 the ELF mapping symbol at the upgrade size table can win
+        # symbol lookup. Require the section addend to equal the table offset.
+        if (fn_name == "lantern_upgrade_size"
+                and obj.isa == "arm64" and obj.os_name == "linux" and target == "$d"
+                and r.section_target == ".rodata" and r.kind in ("ADR_PG_HI21", "ADD_LO12")):
+            require(obj.rodata_by_name.get("upgrade_size_parts") == r.addend,
+                    f"{fn_name}: wrong upgrade size table addend at {rel_off:#x}")
+            target = "upgrade_size_parts"
         if r.section_target == ".rodata" and rel_off in ref_by_off:
             exp_t, _ = ref_by_off[rel_off]
             if exp_t in obj.rodata_by_name:
@@ -2473,6 +2481,15 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
                 record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
         if fn_name == "lantern_beacon_state_copy_size":
             from check_beacon_state_copy_size_linked import check_target
+
+            for target in targets:
+                linked = check_target(build_dir / target, target, _find_llvm_nm())
+                bindings = [binding for row in linked for binding in row["bindings"]
+                            if binding["name"] == fn_name]
+                record.setdefault("linked_bodies", {})[target] = len(bindings)
+                record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
+        if fn_name == "lantern_upgrade_size":
+            from check_upgrade_size_linked import check_target
 
             for target in targets:
                 linked = check_target(build_dir / target, target, _find_llvm_nm())

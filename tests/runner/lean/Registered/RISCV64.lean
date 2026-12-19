@@ -630,6 +630,8 @@ import Registered.RISCV64.lantern_set_or_append_list.Statement
 import Registered.RISCV64.lantern_set_or_append_list.Axioms
 import Registered.RISCV64.lantern_beacon_state_copy_size.Statement
 import Registered.RISCV64.lantern_beacon_state_copy_size.Axioms
+import Registered.RISCV64.lantern_upgrade_size.Statement
+import Registered.RISCV64.lantern_upgrade_size.Axioms
 import Registered.RISCV64.lantern_beacon_state_copy.Statement
 import Registered.RISCV64.lantern_beacon_state_copy.Axioms
 import Registered.RISCV64.lantern_sr_hash.Statement
