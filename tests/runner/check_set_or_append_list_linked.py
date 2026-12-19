@@ -48,8 +48,8 @@ def check_adapter(isa, caller, start, off, fork, name, seq, constants, path, pre
     spec = struct.unpack("<QQQ", constants(addr, 24))
     after = off + slot.CALL_BYTES[isa]
     mainnet = preset == "mainnet"
-    validators, flags, builders, withdrawals = (
-        (524584, 2687304, 2737400, 2742032) if mainnet else (4392, 6984, 10616, 11544))
+    validators, flags, withdrawals = (
+        (524584, 2687304, 2742032) if mainnet else (4392, 6984, 11544))
     last = 0 if fork == "altair" else (2736728 if mainnet else 10328) + 48 * (fork == "gloas")
     if name == "add_validator_to_registry":
         expected = ((validators, validators+16, 128), (validators+16, flags, 8),
@@ -62,11 +62,6 @@ def check_adapter(isa, caller, start, off, fork, name, seq, constants, path, pre
         setup = index + (entry if seq == 0 else balance if seq == 1 else zero)
         done = seq == (1 if fork == "phase0" else 4)
         resume = {"x86_64": "31c0", "arm64": "000080d2", "riscv64": "0145"}[isa] if done else state.hex()
-    elif name == "add_builder_to_registry":
-        expected = (builders, withdrawals, 96)
-        setup, resume = {"x86_64": ("488d942480000000488d4c2420", "4881c498"),
-                         "arm64": ("e2030391e3830191", "fb7345a9"),
-                         "riscv64": ("90108a86", "c670e674")}[isa]
     else:
         expected = (withdrawals, withdrawals+16, 40)
         # Read the count from the state and pass separate stack inputs. The
@@ -154,7 +149,13 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                                f"{path}: caller placement {stem}{name}")
                     caller = read(start, fn.size)
                     sites = slot.decoded_calls(isa, caller, start, leaf)
-                    count = (2 if fork == "phase0" else 5) if name == callers[0] else 1
+                    if name == "add_validator_to_registry":
+                        count = 2 if fork == "phase0" else 5
+                    elif name == "add_builder_to_registry":
+                        # Registry insertion now stores its own 96-byte record.
+                        count = 0
+                    else:
+                        count = 1
                     ac.require(len(sites) == count, f"{path}: {stem}{name} calls at {sites}")
                     for seq, off in enumerate(sites):
                         descriptor = check_adapter(isa, caller, start, off, fork, name, seq, constants, path, preset)
