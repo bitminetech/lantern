@@ -27,7 +27,7 @@ variable {e : Env} {s t r : CPU} {u v w : SailMachine} {i j p n k : Nat}
 
 def cells : Lantern.Proofs.RISCV64.BalanceChurn.Image :=
   Lantern.Proofs.RISCV64.BalanceChurn.blank.byte 0x81030000 40 |>.byte 0x81030001 1
-    |>.place 0x800bcfb0 164 SortU64.linkedByte
+    |>.place 0x800bcfa0 164 SortU64.linkedByte
     |>.place 0x800bf880 252 (linkedByte .minimal)
 
 def sample : Args := sampleArgs cells.data 0x81000000
@@ -79,14 +79,14 @@ theorem sampleBound (p : Addr) (h : Readable sample p ∨ Writable sample p) :
   h.elim (sampleBounds p) (sampleWrite p)
 
 theorem sortBytes (i : Nat) (hi : i < 164) :
-    cells.data (0x800bcfb0 + addr i) = SortU64.linkedByte i := by
-  have sum : (0x800bcfb0 + addr i).toNat = 0x800bcfb0 + i := by
+    cells.data (0x800bcfa0 + addr i) = SortU64.linkedByte i := by
+  have sum : (0x800bcfa0 + addr i).toNat = 0x800bcfa0 + i := by
     rw [BitVec.toNat_add,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega : i < 2^64)]
-    change (0x800bcfb0 + i) % 2^64 = 0x800bcfb0 + i
+    change (0x800bcfa0 + i) % 2^64 = 0x800bcfa0 + i
     omega
   simp only [cells,BalanceChurn.Image.place,sum,ite_eq_right (by omega :
-      ¬(0x800bf880 ≤ 0x800bcfb0 + i ∧ 0x800bcfb0 + i < 0x800bf880+252)),
-    ite_eq_left (by omega : 0x800bcfb0 ≤ 0x800bcfb0 + i ∧ 0x800bcfb0 + i < 0x800bcfb0+164),
+      ¬(0x800bf880 ≤ 0x800bcfa0 + i ∧ 0x800bcfa0 + i < 0x800bf880+252)),
+    ite_eq_left (by omega : 0x800bcfa0 ≤ 0x800bcfa0 + i ∧ 0x800bcfa0 + i < 0x800bcfa0+164),
     Nat.add_sub_cancel_left]
 
 theorem ownBytes (i : Nat) (hi : i < 252) :
@@ -100,14 +100,14 @@ theorem ownBytes (i : Nat) (hi : i < 252) :
 
 theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := by
   refine ⟨env,cells.data,sample,validEntry,⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,?_,?_⟩,?_⟩
-  · change SortU64.Placed ramWindowPred 0x800bcfb0 cpu.mem
+  · change SortU64.Placed ramWindowPred 0x800bcfa0 cpu.mem
     refine ⟨by decide,by decide,sortBytes,?_⟩
     intro p hp
-    change Within 0x800bcfb0 164 p at hp
+    change Within 0x800bcfa0 164 p at hp
     unfold Within at hp
     exact decide_eq_true (by unfold RAMWindow;omega)
   · intro p h w
-    change Within 0x800bcfb0 164 p at h
+    change Within 0x800bcfa0 164 p at h
     have := sampleBound p (.inr w)
     unfold Within at h;omega
   refine {

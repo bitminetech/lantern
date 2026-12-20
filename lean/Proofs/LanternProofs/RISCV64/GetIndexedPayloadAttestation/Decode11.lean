@@ -56,8 +56,8 @@ theorem decode228 (pr : Preset) (m : SailMachine) (b : ScalarBoard m) :
     encdec_iop_backwards,encdec_uop_backwards,encdec_mul_op_backwards,extM m b]
 
 theorem decode232 (pr : Preset) (m : SailMachine) (b : ScalarBoard m) :
-    Dec32 pr m 232 (jump (if pr = .mainnet then -10744 else -10680)) := by
-  have h : word pr 232 = (if pr = .mainnet then 0xe08fd06f#32 else 0xe48fd06f#32) := by cases pr <;> decide
+    Dec32 pr m 232 (jump (if pr = .mainnet then -10760 else -10696)) := by
+  have h : word pr 232 = (if pr = .mainnet then 0xdf8fd06f#32 else 0xe38fd06f#32) := by cases pr <;> decide
   rw [Dec32,h]
   cases pr
   all_goals

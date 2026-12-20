@@ -82,7 +82,7 @@ theorem embed (ha : admitted e m a) {l : List Event} {d : Nat} {x : State}
 
 theorem transfer (ha : admitted e m a) (h : Ready e 59 s) :
     Segment e s (child e a s).state [ev e 59] := by
-  let off : BitVec 64 := if a.preset = .mainnet then -11324 else -11068
+  let off : BitVec 64 := if a.preset = .mainnet then -11340 else -11084
   have run : e.prog.evalInst (.b off) s = (child e a s).state := by
     change s.setPC (s.pc + off) = s.setPC (childBase e a)
     rw [h.pc]

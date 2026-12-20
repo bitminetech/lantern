@@ -116,7 +116,7 @@ theorem Walk.unique {m mf1 mf2 : SailMachine}
       obtain ⟨hm,hs,ht⟩ := GenericSailWalk.unique rest rest'
       exact ⟨hm,hs,by rw [ht]⟩
 
-def childBase (e : Env) (pr : Preset) := e.base - (if pr = .mainnet then 10512 else 10448)
+def childBase (e : Env) (pr : Preset) := e.base - (if pr = .mainnet then 10528 else 10464)
 
 structure fixed (e : Env) (a : Args) : Prop where
   offset : e.entryOffset = 0

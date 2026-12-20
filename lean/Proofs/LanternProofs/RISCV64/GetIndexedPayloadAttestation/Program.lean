@@ -93,7 +93,7 @@ def linkedByte (pr : Preset) (i : Nat) : BitVec 8 :=
   if i = 227 then 0xfc else
   if i = 233 then 0xd0 else
   if i = 234 then 0x8f else
-  if i = 235 then (if pr = .mainnet then 0xe0 else 0xe4) else
+  if i = 235 then (if pr = .mainnet then 0xdf else 0xe3) else
   raw
 
 variable {pr : Preset}

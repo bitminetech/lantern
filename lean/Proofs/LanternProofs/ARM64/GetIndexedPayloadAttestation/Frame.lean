@@ -29,7 +29,7 @@ def program (e : Env) (a : Args) := Program.ofWords e.base (words a.preset).toLi
 def inst (a : Args) (i : Nat) : Instr := (ops a.preset)[i]!
 abbrev atPC (e : Env) (i : Nat) := e.base + addr (4*i)
 
-def childBase (e : Env) (a : Args) := e.base - (if a.preset = .mainnet then 11088 else 10832)
+def childBase (e : Env) (a : Args) := e.base - (if a.preset = .mainnet then 11104 else 10848)
 
 def child (e : Env) (a : Args) (s : State) : Env :=
   {e with

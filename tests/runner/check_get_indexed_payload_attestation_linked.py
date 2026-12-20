@@ -34,7 +34,7 @@ def image(target, preset, name):
     if target.endswith("-arm64"):
         ac.require(relocs == [(236, "lantern_sort_u64", "call")] and
                    code[236:240] == bytes.fromhex("00000014"), "expected sort B imm26")
-        delta = -(236 + (11088 if preset == "mainnet" else 10832))
+        delta = -(236 + (11104 if preset == "mainnet" else 10848))
         word = 0x14000000 | (delta//4 & 0x3ffffff)
         return code[:236] + word.to_bytes(4, "little") + code[240:]
     edges = [(12,236), (36,244), (52,244), (112,128), (140,108), (152,100)]
@@ -45,7 +45,7 @@ def image(target, preset, name):
     for off, to in edges:
         patch_local(code, off, "R_RISCV_BRANCH", to)
     ac.require(code[232:236] == bytes.fromhex("6f000000"), "expected JAL x0")
-    delta = -(232 + (10512 if preset == "mainnet" else 10448)) & 0x1fffff
+    delta = -(232 + (10528 if preset == "mainnet" else 10464)) & 0x1fffff
     word = (0x6f | (delta >> 20) << 31 | ((delta >> 1) & 1023) << 21
             | ((delta >> 11) & 1) << 20 | (delta & 0xff000))
     code[232:236] = word.to_bytes(4, "little")

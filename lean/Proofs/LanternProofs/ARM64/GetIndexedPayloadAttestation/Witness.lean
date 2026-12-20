@@ -31,14 +31,14 @@ private def ram (p : BitVec 64) : BitVec 8 :=
   else if p == 0x130001 then 1
   else 0
 
-private def lower : BitVec 64 := 0x4fd430
+private def lower : BitVec 64 := 0x4fd420
 
 private def binary (b : BitVec 64) (ws : Array (BitVec 32)) :=
   mkCodeMem b (Program.ofWords b ws.toList)
 
 private def wMem : Arm64.Memory :=
   { cells := fun p =>
-      if p.toNat < 0x4fd430 then some (some Perm.rw,ram p)
+      if p.toNat < 0x4fd420 then some (some Perm.rw,ram p)
       else if p.toNat < 0x4ffe80 then (binary lower Lantern.ARM64.SortU64.words).cells p
       else (binary start (words .minimal)).cells p }
 
@@ -82,7 +82,7 @@ private theorem wLoaded_helper (b : BitVec 64) (words : Array (BitVec 32)) (byte
     by rw [Arm64.Memory.isLazyFree, hcell]; exact hpt.2.2⟩
 
 
-private theorem wPerm (p : BitVec 64) (hp : p.toNat < 0x4fd430) :
+private theorem wPerm (p : BitVec 64) (hp : p.toNat < 0x4fd420) :
     (wMem).canRead p 1 = true ∧ (wMem).canWrite p 1 = true := by
   have cell : (wMem).cells p = some (some Perm.rw,ram p) := ite_eq_left hp
   simp only [Arm64.Memory.canRead,Arm64.Memory.canWrite,Arm64.Memory.allPerm,Arm64.Memory.allNoLazyFree,
@@ -111,7 +111,7 @@ private theorem loadedChild :
   refine wLoaded_helper lower _ 144 rfl (by decide) (by decide) ?_
   intro i hi
   have bounds := occupied lower i 144 hi (by decide)
-  rw [show lower.toNat = 0x4fd430 from rfl] at bounds
+  rw [show lower.toNat = 0x4fd420 from rfl] at bounds
   unfold wMem
   dsimp only
   rw [ite_eq_right (by omega),ite_eq_left (by omega)]
@@ -121,7 +121,7 @@ private theorem validEntry : Entry wMem.read8 sample :=
   sampleEntry _ (by decide) rfl (by decide)
 
 private theorem sampleBound (p : Reference.Address) (h : Readable sample p ∨ Writable sample p) :
-    p.toNat < 0x4fd430 := by
+    p.toNat < 0x4fd420 := by
   have z := h.elim (sampleBounds p) (sampleWrite p)
   omega
 
@@ -131,7 +131,7 @@ theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := b
     · exact loadedChild
     · intro q h w
       have := sampleBound q (.inr w)
-      change Within 0x4fd430 144 q at h
+      change Within 0x4fd420 144 q at h
       unfold Within at h;omega
   refine ⟨loadedParent,by change 0x4ffe80+256 ≤ 2^64;decide,rfl,rfl,fun _ => rfl,
     by change 4 ≤ 8;decide,?_,?_,by change 0x4ff000 % 16 = 0;decide,rfl,Nat.zero_le _,?_,?_,?_,?_,?_⟩

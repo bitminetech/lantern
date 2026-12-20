@@ -34,7 +34,7 @@ variable {j : Nat}
 
 variable {path : Tape}
 
-def jumpTo (pr : Preset) : BitVec 21 := if pr = .mainnet then -10744 else -10680
+def jumpTo (pr : Preset) : BitVec 21 := if pr = .mainnet then -10760 else -10696
 
 def target (e : Env) (a : Args) (s : CPU) : CPU := {s with pc := childBase e a.preset}
 

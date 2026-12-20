@@ -19,8 +19,8 @@ set_option maxHeartbeats 2100000
 
 
 def words : Preset → Array (BitVec 32)
-  | .mainnet => words0.setIfInBounds 59 0x17fff4f1
-  | .minimal => words1.setIfInBounds 59 0x17fff531
+  | .mainnet => words0.setIfInBounds 59 0x17fff4ed
+  | .minimal => words1.setIfInBounds 59 0x17fff52d
 
 theorem relocations : relocations0 = [⟨236,"lantern_sort_u64","call"⟩] ∧
     relocations1 = relocations0 := by decide
@@ -87,7 +87,7 @@ def ops (pr : Preset) : Array Instr :=
     immOp .SUB 6 6 0x1,
     .cbz .W64 true (r 6) (-36),
     immOp .ADD 1 3 0x10,
-    .b (if pr = .mainnet then -11324 else -11068),
+    .b (if pr = .mainnet then -11340 else -11084),
     movZ 0 0x1,
     retInst,
     movZ 0 0x47,
