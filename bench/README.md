@@ -310,3 +310,18 @@ Each sample checks status and result for floor(2,000,000 / (n + 512)) calls with
 | RISC-V under QEMU | 262,200 | 4.02 (3.00–4.15) | 3.07 (3.01–3.10) | 1.00 (0.87–1.01) |
 
 The scan avoids materializing an index list and stops at the committee cap. The scratch requirement and the 336-byte frame stay fixed. Native x86-64 cache hits were close to parity. The QEMU ratios describe emulation on this host.
+
+## Block capacity
+
+[block_room.c](block_room.c) compares the original calls and stack-built queries at
+`7502eb025` with the read-only descriptor and inlined capacity checks. The workload
+uses the scalar Linux x86-64 mainnet binaries on one pinned AMD EPYC 4345P core.
+For each fork, it alternates the two implementations for 12 pairs of 500,000
+calls, drops the warm-up pair and reports the median paired speed ratio.
+
+On [fixture](../tests/generator/block_room.py) 22, every reservation fits. The
+candidate ran 1.24–1.67 times as fast across all forks. On fixture 1, the first
+vote lacks room. The ratios ranged from 0.88 to 4.77. Bellatrix and Gloas each
+took about 0.2 ns longer on that early exit. The leaf uses 868 bytes of x86-64
+code and 136 read-only bytes per fork and preset, with no stack frame. The
+measurements describe this CPU and workload only.

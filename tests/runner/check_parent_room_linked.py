@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind the Gloas parent reservation check and both complete query adapters."""
+"""Bind the Gloas parent reservation check and the remaining query adapter."""
 import argparse
 from functools import cache
 import hashlib
@@ -30,14 +30,14 @@ def image(target, preset, name):
     return code
 
 
-def wrapper(isa, preset, caller):
+def wrapper(isa, preset):
     # Independent state layout and request-count offsets. Include every read,
     # every stack write and the pointer setup in the check.
     refs = ((0x29c2c8, 0x29c2d8, 0x29c2e8, 0x29c4f8, 0x29d710, 0x29d720)
             if preset == "mainnet" else (0x28c8, 0x28d8, 0x28e8, 0x2978, 0x2d18, 0x2d28))
     fields = [(0, v + k) for v in refs[:-1] for k in (0, 8)] + [(0, refs[-1])]
     fields += [(1, i) for i in (16, 32, 48, 64)]
-    base = {"x86_64": 32, "arm64": 96, "riscv64": 0}[isa] + (0 if caller == "lantern_block_room" else 64)
+    base = {"x86_64": 32, "arm64": 96, "riscv64": 0}[isa] + 64
     code = bytearray()
     for i, (arg, offset) in enumerate(fields):
         pos = base + 8*i
@@ -78,7 +78,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
     get_object = cache(archive_object)
     for path, preset, accelerated in profiles(directory, target):
         app = path.name.startswith("lantern-")
-        if not app and (not all_binaries or "-gloas" not in path.name):
+        if not app and not all_binaries:
             continue
         raw = path.read_bytes()
         mappings = tuple(executable_mappings(raw, os_name, isa))
@@ -107,20 +107,16 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 sites = []
                 for caller in CALLERS[name]:
                     if isa == "riscv64" and caller == "lantern_block_room":
-                        # Each fork has a local block-room symbol. Select the unique one
-                        # whose decoded call targets the Gloas helper.
-                        size = obj.functions[caller].size
-                        candidates = [p for p in syms[caller]
-                                      if slot.decoded_calls(isa, read(p, size), p, leaf)]
-                        ac.require(len(candidates) == 1, f"{path}: ambiguous {caller}")
-                        start = candidates[0]
+                        end = named("lantern_gloas_process_block")
+                        start = max(p for p in syms[caller] if p < end)
                     else:
                         start = address(caller)
                     text = read(start, obj.functions[caller].size)
                     positions = slot.decoded_calls(isa, text, start, leaf)
-                    ac.require(len(positions) == 1, f"{path}: wrong {caller} sites {positions}")
+                    expected = 0 if caller == "lantern_block_room" else 1
+                    ac.require(len(positions) == expected, f"{path}: wrong {caller} sites {positions}")
                     for off in sorted(positions):
-                        before, after = wrapper(isa, preset, caller)
+                        before, after = wrapper(isa, preset)
                         site = start + off
                         resume = site + slot.CALL_BYTES[isa]
                         dest, disp, operand = signed_call(isa, read, site, int(isa == "x86_64"))

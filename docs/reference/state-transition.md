@@ -314,22 +314,30 @@ lantern_block_room(state, body) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
-- Each block, body and operation argument is a valid asm-ssz Value of its type.
+- Supply aligned, live, readable values with independent accessible extents, accurate size headers and in-range PartRefs for the selected preset and fork. The state’s existing entries fit in their parts. Both buffers may have no unused room.
+- The caller establishes the public state and body layouts, including the nested Phase 0 attestation lengths and the request and bid offsets. The loader maps the checked read-only descriptor and code at their linked relative addresses.
+- Counts, sizes, addresses and status are public. The caller controls preparation, invocation timing and use of the status.
 
 ### Function does
 
-- Phase0 to fulu: counts an eth1 data vote, a validator for each deposit and, in phase0, a PendingAttestation for each attestation in each epoch's list, and the appends of the execution requests (lantern_requests_room).
-- Gloas: counts an eth1 data vote, the appends of the parent's execution requests (lantern_parent_room), the bytes of the bid in state.latest_execution_payload_bid, and MAX_WITHDRAWALS_PER_PAYLOAD entries in state.payload_expected_withdrawals, the room a copy gives it (state.md).
+- Reserves one Eth1 data vote. Through Electra, reserves a validator and its parallel list entries for each Eth1 deposit. From Fulu, no Eth1 deposits can be appended. `lantern_process_operations` separately rejects a nonempty deposit list.
+- In Phase 0, walks both pending attestation lists and reserves one maximum-size pending entry per body attestation in each list.
+- For Electra and Fulu, checks the reservations of `lantern_requests_room`. Electra includes each extra Eth1 deposit.
+- For Gloas, checks the parent request reservations of `lantern_parent_room`, the size of the bid message and the full payload withdrawal capacity. The last two checks use the capacities of the replacement values.
+- Returns success exactly when all applicable reservations fit.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Writes memory, keeps a pointer, calls another function or invokes the OS.
+
+### Effects
+
+- None. Both input values remain byte-for-byte unchanged on either return.
 
 ### Limits
 
-- Stack of its own: at most 224 bytes on x86-64 (return address included), 224 bytes on ARM64 and 224 bytes on RISC-V.
+- The stack bound is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
+- The instruction bound is 256 plus 12 per existing entry in the two Phase 0 pending attestation lists.
 
 ### ABI
 
@@ -337,6 +345,16 @@ lantern_block_room(state, body) -> status
 - Symbol: `lantern_block_room`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `state`, `body`.
+
+### Reference
+
+- The [capacity reference](../../lean/Reference/LanternReference/BlockRoom.lean) uses Lantern’s portable state layout and ETHLIB’s preset bounds. Its two growth theorems relate the reservations to ETHLIB execution requests.
+- The [reference check](../../tests/runner/lean/BlockRoomVectors.lean) evaluates 512 capacity cases across all eight forks and both presets. The [guarded runner](../../tests/runner/block_room.c) places the read-only input projections against both ends of their mappings.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_block_room/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_block_room/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_block_room/Statement.lean) cover the status, input preservation, ABI, effects, bounds, two-run access and control traces, and non-vacuity.
+- The [linked checker](../../tests/runner/check_block_room_linked.py) checks every instruction and descriptor word, address calculation, caller setup, call destination and status test in `lantern_process_block` and `lantern_state_transition` across seven targets.
 
 ## Function `lantern_parent_room`
 

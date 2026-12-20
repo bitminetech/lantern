@@ -656,41 +656,6 @@ LOCAL_FUNCTION lantern_parent_room
     ret
     .option pop
 END_FUNCTION lantern_parent_room
-
-/*
- * a0 = LANTERN_OK when state a0 has room for the appends of block body a1, else
- * LANTERN_BUFFER_TOO_SMALL: an eth1 data vote, the appends of the parent's execution requests,
- * the bid, and MAX_WITHDRAWALS_PER_PAYLOAD withdrawals in payload_expected_withdrawals, the room
- * a copy gives it. s1 state, s2 body.
- */
-LOCAL_FUNCTION lantern_block_room
-    ENTER 128
-    mv      s1, a0
-    mv      s2, a1
-    FREE    BeaconState_eth1_data_votes, BeaconState_validators, Eth1Data__mem
-    li      t1, 1
-    blt     t0, t1, 9f
-    mv      a0, s1
-    PART    a1, t1, s2, BeaconBlockBody_parent_execution_requests
-    PARENT_CAPACITY (L + 0)
-    bnez    a0, 9f
-    PART    t0, t1, s2, BeaconBlockBody_signed_execution_payload_bid
-    PART    t2, t1, t0, SignedExecutionPayloadBid_message
-    ld      t2, 0(t2)                       # the bid's size
-    LDQ     t3, s1, BeaconState_latest_execution_payload_bid
-    LDQ     t4, s1, BeaconState_payload_expected_withdrawals
-    sub     t4, t4, t3
-    bgtu    t2, t4, 9f
-    ld      t3, 0(s1)                       # payload_expected_withdrawals: the last part ends at the end of the value
-    LDQ     t4, s1, BeaconState_payload_expected_withdrawals
-    sub     t3, t3, t4
-    li      t4, MAX_WITHDRAWALS_PER_PAYLOAD * Withdrawal__mem
-    bltu    t3, t4, 9f
-    li      a0, LANTERN_OK
-    LEAVE 128
-9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 128
-END_FUNCTION lantern_block_room
 .else
 /*
  * Check the storage needed by the block and its execution requests, in 8-byte words.
@@ -774,124 +739,283 @@ END_FUNCTION lantern_requests_room
 .error "unexpected Eth1Data stride"
 .endif
 
-/* Copy the pending lists and votes, bounds, request counts and extra Eth1 deposits. */
-.macro REQUEST_CAPACITY base
-    sd      t4, (\base + 104)(sp)
-    LDQ     a2, a1, BeaconBlockBody_execution_requests
-    add     a2, a1, a2
-    LDQ     t0, a0, BeaconState_pending_deposits
-    sd      t0, (\base + 0)(sp)
-    LDQ     t0, a0, BeaconState_pending_deposits + 8
-    sd      t0, (\base + 8)(sp)
-    LDQ     t0, a0, BeaconState_pending_partial_withdrawals
-    sd      t0, (\base + 16)(sp)
-    LDQ     t0, a0, BeaconState_pending_partial_withdrawals + 8
-    sd      t0, (\base + 24)(sp)
-    LDQ     t0, a0, BeaconState_pending_consolidations
-    sd      t0, (\base + 32)(sp)
-    LDQ     t0, a0, BeaconState_pending_consolidations + 8
-    sd      t0, (\base + 40)(sp)
-    LDQ     t0, a0, 0
-    sd      t0, (\base + 48)(sp)
-    LDQ     t0, a0, BeaconState_eth1_data_votes
-    sd      t0, (\base + 56)(sp)
-    LDQ     t0, a0, BeaconState_eth1_data_votes + 8
-    sd      t0, (\base + 64)(sp)
-    LDQ     t0, a0, BeaconState_validators
-    sd      t0, (\base + 72)(sp)
-    LDQ     t0, a2, ExecutionRequests_deposits + 8
-    sd      t0, (\base + 80)(sp)
-    LDQ     t0, a2, ExecutionRequests_withdrawals + 8
-    sd      t0, (\base + 88)(sp)
-    LDQ     t0, a2, ExecutionRequests_consolidations + 8
-    sd      t0, (\base + 96)(sp)
-    addi    a0, sp, (\base)
-    call    lantern_requests_room
-.endm
+.endif
 .endif
 
-.if FORK == FORK_ELECTRA
-/*
- * a0 = LANTERN_OK when state a0 has room for the appends of block body a1, else
- * LANTERN_BUFFER_TOO_SMALL: a validator and a pending deposit for each deposit, and the
- * appends of the execution requests. s1 state, s2 body.
- */
-LOCAL_FUNCTION lantern_block_room
-    ENTER 128
-    mv      s1, a0
-    mv      s2, a1
-    VALIDATOR_CAPACITY (L + 0)
-    LDQ     t4, s2, BeaconBlockBody_deposits + 8
-    bltu    a0, t4, 9f
-    mv      a0, s1
-    mv      a1, s2
-    REQUEST_CAPACITY L
-    LEAVE 128
-9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 128
-END_FUNCTION lantern_block_room
-.elseif FORK == FORK_FULU
-/* lantern_requests_room with no deposits. */
-LOCAL_FUNCTION lantern_block_room
-    ENTER 112
-    li      t4, 0
-    REQUEST_CAPACITY L
-    LEAVE 112
-END_FUNCTION lantern_block_room
-.endif
-
+    RODATA
+    .p2align 3
+/* State PartRef offsets. Zero ends the validator, request or builder group.
+ * A zero following a final part selects the state's size header. */
+block_room_parts:
+    .quad BeaconState_eth1_data_votes, BeaconState_validators
+.if FORK < FORK_FULU
+    .quad BeaconState_balances
+.if FORK == FORK_PHASE0
+    .quad BeaconState_previous_epoch_attestations, BeaconState_current_epoch_attestations, 0, 0
 .else
-.if FORK == FORK_PHASE0
-/* t0 = the free bytes of a list of nested values of state s1: its end offset t5 - its start - its entries' sizes. Uses t1-t3, a7. */
-.macro FREE_NESTED ref
-    LDQ     t1, s1, \ref
-    LDQ     t2, s1, (\ref) + 8
-    sub     t0, t5, t1
-    add     t3, s1, t1
-91: beqz    t2, 92f
-    ld      t1, 0(t3)
-    sub     t0, t0, t1
-    add     t3, t3, t1
-    addi    t2, t2, -1
-    j       91b
-92:
-.endm
+    .quad BeaconState_previous_epoch_participation, BeaconState_current_epoch_participation
+    .quad BeaconState_inactivity_scores, INACTIVITY_SCORES_NEXT
 .endif
+.else
+    .quad 0, 0, 0, 0, 0
+.endif
+.if FORK >= FORK_ELECTRA
+.if FORK >= FORK_GLOAS
+    .quad BeaconBlockBody_parent_execution_requests
+.else
+    .quad BeaconBlockBody_execution_requests
+.endif
+    .quad BeaconState_pending_deposits, BeaconState_pending_partial_withdrawals, BeaconState_pending_consolidations
+.else
+    .quad 0, 0, 0, 0
+.endif
+.if FORK >= FORK_GLOAS
+    .quad BeaconState_builders, BeaconState_builder_pending_withdrawals
+    .quad BeaconState_latest_execution_payload_bid, BeaconState_payload_expected_withdrawals
+    .quad BeaconBlockBody_signed_execution_payload_bid, (MAX_WITHDRAWALS_PER_PAYLOAD * Withdrawal__mem)
+.else
+    .quad 0, 0, 0, 0, 0, 0
+.endif
+    .text
 
-/*
- * a0 = LANTERN_OK when state a0 has room for the appends of block body a1, else
- * LANTERN_BUFFER_TOO_SMALL: an eth1 data vote, a validator for each deposit and, in phase0,
- * a PendingAttestation for each attestation in each epoch's list.
- * s1 state, s2 body, s3 the bytes the attestations may add to one list.
- */
+/* Check all block reservations in place. Use 8-byte words for votes
+ * and requests so a projected progressive list cannot wrap the byte count.
+ * Only Phase 0 needs to walk variable-size entries. */
 LOCAL_FUNCTION lantern_block_room
-    ENTER 128
-    mv      s1, a0
-    mv      s2, a1
-    FREE    BeaconState_eth1_data_votes, BeaconState_validators, Eth1Data__mem
-    li      t1, 1
-    blt     t0, t1, 9f
-    mv      a0, s1
-    VALIDATOR_CAPACITY (L + 0)
-    LDQ     t0, s2, BeaconBlockBody_deposits + 8
-    bltu    a0, t0, 9f
-.if FORK == FORK_PHASE0
-    LDQ     t0, s2, BeaconBlockBody_attestations + 8
-    li      t1, PENDING_ATTESTATION_ROOM
-    mul     s3, t0, t1
-    LDQ     t5, s1, BeaconState_current_epoch_attestations
-    FREE_NESTED BeaconState_previous_epoch_attestations
-    bltu    t0, s3, 9f
-    ld      t5, 0(s1)
-    FREE_NESTED BeaconState_current_epoch_attestations
-    bltu    t0, s3, 9f
-.endif
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ADDRESS a5, block_room_parts
+    /* One vote, then registry growth through Electra. */
+    li      t0, 1
+    ld      t1, 0(a5)
+    add     t1, t1, a0
+    ld      t2, 8(a5)
+    add     t2, t2, a0
+    ld      t2, 0(t2)
+    ld      t3, 0(t1)
+    sub     t2, t2, t3
+    ld      t3, 8(t1)
+    add     t3, t3, t0
+    srli    t2, t2, 3
+    li      t1, 9
+    mul     t3, t3, t1
+    bltu    t2, t3, 9f
+    li      t0, 0
+    ld      t1, 16(a5)
+    beqz    t1, 2f
+    ld      t0, 264(a1)
+    ld      t1, 8(a5)
+    add     t1, t1, a0
+    ld      t2, 16(a5)
+    add     t2, t2, a0
+    ld      t2, 0(t2)
+    ld      t3, 0(t1)
+    sub     t2, t2, t3
+    ld      t3, 8(t1)
+    add     t3, t3, t0
+    li      t1, 128
+    mul     t3, t3, t1
+    bltu    t2, t3, 9f
+    ld      t1, 16(a5)
+    add     t1, t1, a0
+    ld      t2, 24(a5)
+    add     t2, t2, a0
+    ld      t2, 0(t2)
+    ld      t3, 0(t1)
+    sub     t2, t2, t3
+    ld      t3, 8(t1)
+    add     t3, t3, t0
+    li      t1, 8
+    mul     t3, t3, t1
+    bltu    t2, t3, 9f
+    ld      t1, 40(a5)
+    beqz    t1, 4f
+    ld      t1, 24(a5)
+    add     t1, t1, a0
+    ld      t2, 32(a5)
+    add     t2, t2, a0
+    ld      t2, 0(t2)
+    ld      t3, 0(t1)
+    sub     t2, t2, t3
+    ld      t3, 8(t1)
+    add     t3, t3, t0
+    bltu    t2, t3, 9f
+    ld      t1, 32(a5)
+    add     t1, t1, a0
+    ld      t2, 40(a5)
+    add     t2, t2, a0
+    ld      t2, 0(t2)
+    ld      t3, 0(t1)
+    sub     t2, t2, t3
+    ld      t3, 8(t1)
+    add     t3, t3, t0
+    bltu    t2, t3, 9f
+    ld      t1, 40(a5)
+    add     t1, t1, a0
+    ld      t2, 48(a5)
+    add     t2, t2, a0
+    ld      t2, 0(t2)
+    ld      t3, 0(t1)
+    sub     t2, t2, t3
+    ld      t3, 8(t1)
+    add     t3, t3, t0
+    li      t1, 8
+    mul     t3, t3, t1
+    bltu    t2, t3, 9f
+2:
+    /* Execution requests. Each consolidation could also queue a deposit. */
+    ld      a2, 56(a5)
+    beqz    a2, 11f
+    add     a2, a2, a1
+    ld      a2, 0(a2)
+    add     a2, a2, a1
+    ld      t1, 16(a2)
+    add     t0, t0, t1
+    ld      t1, 48(a2)
+    add     t0, t0, t1
+    ld      t1, 64(a5)
+    add     t1, t1, a0
+    ld      t2, 72(a5)
+    add     t2, t2, a0
+    ld      t2, 0(t2)
+    ld      t3, 0(t1)
+    sub     t2, t2, t3
+    ld      t3, 8(t1)
+    add     t3, t3, t0
+    srli    t2, t2, 3
+    li      t1, 24
+    mul     t3, t3, t1
+    bltu    t2, t3, 9f
+    ld      t0, 32(a2)
+    ld      t1, 72(a5)
+    add     t1, t1, a0
+    ld      t2, 80(a5)
+    add     t2, t2, a0
+    ld      t2, 0(t2)
+    ld      t3, 0(t1)
+    sub     t2, t2, t3
+    ld      t3, 8(t1)
+    add     t3, t3, t0
+    srli    t2, t2, 3
+    li      t1, 3
+    mul     t3, t3, t1
+    bltu    t2, t3, 9f
+    ld      t0, 48(a2)
+    ld      t1, 80(a5)
+    add     t1, t1, a0
+    ld      t2, 88(a5)
+    add     t2, t2, a0
+    ld      t2, 0(t2)
+    ld      t3, 0(t1)
+    sub     t2, t2, t3
+    ld      t3, 8(t1)
+    add     t3, t3, t0
+    srli    t2, t2, 3
+    li      t1, 2
+    mul     t3, t3, t1
+    bltu    t2, t3, 9f
+    /* Gloas builder deposits, one pending withdrawal, the bid and the payload withdrawals. */
+    ld      t1, 88(a5)
+    beqz    t1, 11f
+    ld      t0, 64(a2)
+    ld      t1, 88(a5)
+    add     t1, t1, a0
+    ld      t2, 96(a5)
+    add     t2, t2, a0
+    ld      t2, 0(t2)
+    ld      t3, 0(t1)
+    sub     t2, t2, t3
+    ld      t3, 8(t1)
+    add     t3, t3, t0
+    srli    t2, t2, 3
+    li      t1, 12
+    mul     t3, t3, t1
+    bltu    t2, t3, 9f
+    li      t0, 1
+    ld      t1, 96(a5)
+    add     t1, t1, a0
+    ld      t2, 104(a5)
+    add     t2, t2, a0
+    ld      t2, 0(t2)
+    ld      t3, 0(t1)
+    sub     t2, t2, t3
+    ld      t3, 8(t1)
+    add     t3, t3, t0
+    srli    t2, t2, 3
+    li      t1, 5
+    mul     t3, t3, t1
+    bltu    t2, t3, 9f
+    ld      t0, 120(a5)
+    add     t0, t0, a1
+    ld      t0, 0(t0)
+    add     t0, t0, a1
+    ld      t1, 8(t0)
+    add     t0, t0, t1
+    ld      t0, 0(t0)
+    ld      t1, 104(a5)
+    add     t1, t1, a0
+    ld      t2, 112(a5)
+    add     t2, t2, a0
+    ld      t2, 0(t2)
+    ld      t3, 0(t1)
+    sub     t2, t2, t3
+    bltu    t2, t0, 9f
+    ld      t0, 128(a5)
+    ld      t1, 112(a5)
+    add     t1, t1, a0
+    ld      t2, 0(a0)
+    ld      t3, 0(t1)
+    sub     t2, t2, t3
+    bltu    t2, t0, 9f
+    j       11f
+4:
+    /* Phase 0. Reserve the full pending-attestation stride in each epoch list. */
+    ld      t0, 248(a1)
+    li      t1, 424
+    mul     t0, t0, t1
+    ld      t1, 24(a5)
+    add     t1, t1, a0
+    ld      t2, 32(a5)
+    add     t2, t2, a0
+    ld      t2, 0(t2)
+    ld      t3, 0(t1)
+    sub     t2, t2, t3
+    ld      t4, 8(t1)
+    add     t3, t3, a0
+5:
+    beqz    t4, 6f
+    ld      t1, 0(t3)
+    sub     t2, t2, t1
+    add     t3, t3, t1
+    addi    t4, t4, -1
+    j       5b
+6:
+    bltu    t2, t0, 9f
+    ld      t1, 32(a5)
+    add     t1, t1, a0
+    ld      t2, 0(a0)
+    ld      t3, 0(t1)
+    sub     t2, t2, t3
+    ld      t4, 8(t1)
+    add     t3, t3, a0
+7:
+    beqz    t4, 8f
+    ld      t1, 0(t3)
+    sub     t2, t2, t1
+    add     t3, t3, t1
+    addi    t4, t4, -1
+    j       7b
+8:
+    bltu    t2, t0, 9f
+11:
     li      a0, LANTERN_OK
-    LEAVE 128
-9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 128
+    ret
+9:
+    li      a0, LANTERN_BUFFER_TOO_SMALL
+    ret
+    .option pop
 END_FUNCTION lantern_block_room
-.endif
 
 /*
  * Scratch size in bytes for a block. Each unsigned maximum selects the

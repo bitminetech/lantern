@@ -816,6 +816,12 @@ def normalize_slice(obj, fn_name, ref_reloc_offsets=None, expected_len=None):
             require(obj.rodata_by_name.get("slots_room_parts") == r.addend,
                     f"{fn_name}: wrong slot budget table addend at {rel_off:#x}")
             target = "slots_room_parts"
+        if (fn_name == "lantern_block_room"
+                and obj.isa == "arm64" and obj.os_name == "linux" and target == "$d"
+                and r.section_target == ".rodata" and r.kind in ("ADR_PG_HI21", "ADD_LO12")):
+            require(obj.rodata_by_name.get("block_room_parts") == r.addend,
+                    f"{fn_name}: wrong block budget table addend at {rel_off:#x}")
+            target = "block_room_parts"
         if r.section_target == ".rodata" and rel_off in ref_by_off:
             exp_t, _ = ref_by_off[rel_off]
             if exp_t in obj.rodata_by_name:
@@ -2499,6 +2505,15 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
 
             for target in targets:
                 linked = check_target(build_dir / target, target, _find_llvm_nm())
+                bindings = [binding for row in linked for binding in row["bindings"]
+                            if binding["name"] == fn_name]
+                record.setdefault("linked_bodies", {})[target] = len(bindings)
+                record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
+        if fn_name == "lantern_block_room":
+            from check_block_room_linked import check_target
+
+            for target in targets:
+                linked = check_target(build_dir / target, target, _find_llvm_nm(), all_binaries=True)
                 bindings = [binding for row in linked for binding in row["bindings"]
                             if binding["name"] == fn_name]
                 record.setdefault("linked_bodies", {})[target] = len(bindings)

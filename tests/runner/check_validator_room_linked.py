@@ -130,7 +130,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                         start = address(caller)
                         text = read(start, obj.functions[caller].size)
                         positions = slot.decoded_calls(isa, text, start, leaf)
-                        expected = 0 if caller == "lantern_add_validator_to_registry" else 1
+                        expected = 0 if caller in ("lantern_add_validator_to_registry", "lantern_block_room") else 1
                         ac.require(len(positions) == expected, f"{path}: wrong {caller} sites {positions}")
                         for off in sorted(positions):
                             before, after = wrapper(isa, preset, member)

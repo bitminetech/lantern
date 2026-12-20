@@ -72,6 +72,7 @@ import LanternReference.BeaconStateCopy
 import LanternReference.BeaconStateCopyTrace
 import LanternReference.BlockBodyOperationLimits
 import LanternReference.BlockLookup
+import LanternReference.BlockRoom
 import LanternReference.BlockScratch
 import LanternReference.BuilderFind
 import LanternReference.BuilderPaymentQuorum
@@ -485,6 +486,14 @@ import LanternProofs.AppMetObs
 import LanternProofs.ApplyWithdrawals
 import LanternProofs.AttestationSameSlot
 import LanternProofs.Baseline
+import LanternProofs.BlockRoom.Access
+import LanternProofs.BlockRoom.Backend
+import LanternProofs.BlockRoom.Frame
+import LanternProofs.BlockRoom.Math
+import LanternProofs.BlockRoom.Path
+import LanternProofs.BlockRoom.Route
+import LanternProofs.BlockRoom.Run
+import LanternProofs.BlockRoom.Safety
 import LanternProofs.BlockScratchStores
 import LanternProofs.BuilderPaymentsAgreement
 import LanternProofs.BuilderPaymentsArithmetic
