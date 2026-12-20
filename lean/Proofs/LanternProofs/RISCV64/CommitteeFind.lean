@@ -137,6 +137,21 @@ private theorem access {e : Env} {m : Lantern.Reference.Memory} {a : Args} (he :
   · exact Or.inl (addr_within_sub he.tableFit hd (List.mem_range.mp hj))
   · exact Or.inr (addr_within_sub he.queryFit hd (List.mem_range.mp hj))
 
+theorem sameFootprintAt {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    (base : e₁.base = e₂.base) (sp : e₁.cpu.reg 2 = e₂.cpu.reg 2)
+    (agree : ∀ i, i < a.count → (hit m₁ a i ↔ hit m₂ a i)) :
+    footprint e₁ m₁ a = footprint e₂ m₂ a := by
+  have aux (k d : Nat) (fit : d+k ≤ a.count) :
+      scan e₁ m₁ a d k = scan e₂ m₂ a d k := by
+    induction k generalizing d with
+    | zero => simp only [scan,readLog,quiet,finishLog,pcAt,base,sp]
+    | succ k ih =>
+      have same := ih (d+1) (by omega)
+      have eq := agree d (by omega)
+      simp only [scan,readLog,quiet,finishLog,pcAt,base,sp,eq,same]
+  have all := aux a.count 0 (by omega)
+  simp only [footprint,all,quiet,pcAt,base,sp]
+
 private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
     (he : Entry m₁ a) (hp : SamePublic e₁ e₂)
     (hm : ∀ p, contract.readable m₁ a p → ¬contract.secret m₁ a p → m₁ p = m₂ p) :
@@ -188,16 +203,7 @@ private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory}
     have k0 := key 0 (by decide)
     simp only [Nat.add_zero] at r0 k0
     rw [r0,k0]
-  have aux (k d : Nat) (fit : d+k ≤ a.count) :
-      scan e₁ m₁ a d k = scan e₂ m₂ a d k := by
-    induction k generalizing d with
-    | zero => simp only [scan,readLog,quiet,finishLog,pcAt,hp.1,hp.2.2.2.2.2.2.1]
-    | succ k ih =>
-      have same := ih (d+1) (by omega)
-      have eq := agree d (by omega)
-      simp only [scan,readLog,quiet,finishLog,pcAt,hp.1,hp.2.2.2.2.2.2.1,eq,same]
-  have all := aux a.count 0 (by omega)
-  simp only [footprint,all,quiet,pcAt,hp.1,hp.2.2.2.2.2.2.1]
+  exact sameFootprintAt hp.1 hp.2.2.2.2.2.2.1 agree
 
 private theorem stackZero (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : Entry m a) : stackUse e (footprint e m a) = 0 := by
   have allSp := (safety e m a he).sp

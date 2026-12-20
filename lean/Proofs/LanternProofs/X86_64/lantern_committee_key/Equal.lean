@@ -1515,16 +1515,21 @@ private theorem sameData {e₁ e₂ : Env} {l₁ l₂ : List (Cpu × Instr)}
   rw [hacc]
   simp only [stack, stackLow, Lantern.Proofs.X86_64.Contract.code, base, text, bound, sp]
   rfl
+theorem sameFootprintAt {e₁ e₂ : Env} {m₁ m₂ : Memory} {a : Args}
+    (base : e₁.base = e₂.base) (sp : e₁.cpu.regs.get .rsp = e₂.cpu.regs.get .rsp) :
+    trace e₁ m₁ a = trace e₂ m₂ a ∧ accesses e₁ m₁ a = accesses e₂ m₂ a := by
+  have eq : itinerary e₁ a = itinerary e₂ a := by
+    simp only [itinerary,earlyLog,checkLog,computeLog,compareLog,ageLog,zeroLog,selectedLog,
+      loadLog,tailLog,saveLog,writeGenesis,answer,returnData,base,sp]
+
+  exact ⟨congrArg Path.log eq,congrArg Path.data eq⟩
+
 private theorem samePath {e₁ e₂ : Env} {m₁ m₂ : Memory} {a : Args}
     (_he : Entry m₁ a) (hp : SamePublic e₁ e₂)
     (_hm : ∀ p, contract.readable m₁ a p → ¬contract.secret m₁ a p → m₁ p = m₂ p) :
     trace e₁ m₁ a = trace e₂ m₂ a ∧ accesses e₁ m₁ a = accesses e₂ m₂ a := by
+  exact sameFootprintAt hp.1 hp.2.2.2.2.2.1
 
-  have eq : itinerary e₁ a = itinerary e₂ a := by
-    simp only [itinerary,earlyLog,checkLog,computeLog,compareLog,ageLog,zeroLog,selectedLog,
-      loadLog,tailLog,saveLog,writeGenesis,answer,returnData,hp.1,hp.2.2.2.2.2.1]
-
-  exact ⟨congrArg Path.log eq,congrArg Path.data eq⟩
 theorem publicTrace : contract.PublicTrace (machine) := by
   intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ he₁ he₂ ha₁ ha₂ hpub hm hx₁ hx₂
 

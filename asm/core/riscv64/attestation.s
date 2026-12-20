@@ -368,6 +368,16 @@ SPEC_LEAF pubkey_cache_init
 SPEC_END pubkey_cache_init
 
 /* s1 state, s2 epoch pointer, s3 scratch, s4 out, s5 list, s6 cache. Locals: L the key (96). */
+/* On a miss, count directly, stopping once the clamp is saturated. */
+.if TARGET_COMMITTEE_SIZE == 128 && SLOTS_PER_EPOCH == 32
+.set COUNT_DIV_SHIFT, 12
+.elseif TARGET_COMMITTEE_SIZE == 4 && SLOTS_PER_EPOCH == 8
+.set COUNT_DIV_SHIFT, 5
+.else
+.error "unknown committee divisor"
+.endif
+.set COUNT_LO, 2 * SLOTS_PER_EPOCH * TARGET_COMMITTEE_SIZE
+.set COUNT_HI, MAX_COMMITTEES_PER_SLOT * SLOTS_PER_EPOCH * TARGET_COMMITTEE_SIZE
 SPEC_FUNCTION get_committee_count_per_slot
     ENTER 240
     mv      s1, a0
@@ -398,18 +408,25 @@ SPEC_FUNCTION get_committee_count_per_slot
     beqz    a0, 3f
     ld      t0, CommitteeEntry_count(a0)
     j       4f
-3:  LDQ     t2, s1, BeaconState_validators + 8
-    ld      t3, 0(s3)
-    SCRATCH_LIST s5, s3, t3, 0, t2
-    mv      a0, s1
-    mv      a1, s2
-    mv      a2, s5
-    call    lantern_get_active_validator_indices
-    bnez    a0, 7f
-    ld      t0, LIST_COUNT(s5)
-4:  srli    t0, t0, LOG2_SLOTS_PER_EPOCH
-    li      t1, TARGET_COMMITTEE_SIZE
-    divu    t0, t0, t1
+3:  LDQ     a5, s1, BeaconState_validators + 8
+    li      t0, 1
+    li      t1, COUNT_LO
+    bltu    a5, t1, 2f
+    LDQ     a4, s1, BeaconState_validators
+    add     a4, a4, s1
+    ld      a3, 0(s2)
+    li      t0, 0
+    li      t3, COUNT_HI
+5:  ld      t1, Validator_activation_epoch(a4)
+    ld      t2, Validator_exit_epoch(a4)
+    bgtu    t1, a3, 6f
+    bgeu    a3, t2, 6f
+    addi    t0, t0, 1
+    bgeu    t0, t3, 4f
+6:  addi    a4, a4, Validator__mem
+    addi    a5, a5, -1
+    bnez    a5, 5b
+4:  srli    t0, t0, COUNT_DIV_SHIFT
     li      t1, MAX_COMMITTEES_PER_SLOT
     bltu    t0, t1, 1f
     mv      t0, t1
@@ -417,7 +434,7 @@ SPEC_FUNCTION get_committee_count_per_slot
     li      t0, 1
 2:  sd      t0, 0(s4)
     li      a0, LANTERN_OK
-7:  LEAVE 240
+    LEAVE 240
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
     LEAVE 240
 SPEC_END get_committee_count_per_slot

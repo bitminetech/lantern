@@ -1225,6 +1225,26 @@ private theorem calls_append (e : Env) (xs ys : List Event) :
     Contract.calls e (xs ++ ys) = Contract.calls e xs ++ Contract.calls e ys := by
   simp [Contract.calls, List.filterMap_append]
 
+private def preEvents (base sp : Addr) (a : Args) : List Event :=
+  ⟨base + BitVec.ofNat 64 0, sp, [⟨false, addr a.epoch, 8⟩], none⟩ ::
+    (match a.preset with
+    | .mainnet => [2,4,6,8,12,16,20,22]
+    | .minimal => [2,6,8,10,14,18,20]).map fun i => ⟨base + BitVec.ofNat 64 i,sp,[],none⟩
+
+private def footprint (base sp : Addr) (a : Args) (ep : Nat) : List Event :=
+  let src := a.state + randaoMixesOffset a.preset + 32 * (ep % epochsPerHistoricalVector a.preset)
+  preEvents base sp a ++ [
+    ⟨base + BitVec.ofNat 64 (tailOff a.preset), sp, [⟨false, addr (src), 8⟩], none⟩,
+    ⟨base + BitVec.ofNat 64 (tailOff a.preset + 4), sp, [⟨false, addr (src + 8), 8⟩], none⟩,
+    ⟨base + BitVec.ofNat 64 (tailOff a.preset + 8), sp, [⟨true, addr (a.out), 8⟩], none⟩,
+    ⟨base + BitVec.ofNat 64 (tailOff a.preset + 12), sp, [⟨true, addr (a.out + 8), 8⟩], none⟩,
+    ⟨base + BitVec.ofNat 64 (tailOff a.preset + 16), sp, [⟨false, addr (src + 16), 8⟩], none⟩,
+    ⟨base + BitVec.ofNat 64 (tailOff a.preset + 20), sp, [⟨false, addr (src + 24), 8⟩], none⟩,
+    ⟨base + BitVec.ofNat 64 (tailOff a.preset + 24), sp, [⟨true, addr (a.out + 16), 8⟩], none⟩,
+    ⟨base + BitVec.ofNat 64 (tailOff a.preset + 28), sp, [⟨true, addr (a.out + 24), 8⟩], none⟩,
+    ⟨base + BitVec.ofNat 64 (tailOff a.preset + 32), sp, [], none⟩,
+    ⟨base + BitVec.ofNat 64 (tailOff a.preset + 34), sp, [], none⟩]
+
 private theorem eval_prefix (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     (hEnt : spec.entry m a) (hImg : HasImage e a.preset)
     (hAdm : Admissible (argsList a) (spec.stackBound .riscv64 m a)
@@ -1248,6 +1268,7 @@ private theorem eval_prefix (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         ((List.range 8).map fun j => addr a.epoch + BitVec.ofNat 64 j).filter (pubFilter e) ∧
       Contract.dataBytes e true pfxEvs = [] ∧
       Contract.calls e pfxEvs = [] ∧
+      pfxEvs = preEvents e.base (e.cpu.reg 2#5) a ∧
       pfxEvs.length = (match a.preset with | .mainnet => 9 | .minimal => 8) := by
   rcases hImg with ⟨_hText, hEntOff, hViewProp, hBoardProp, hPlacedProp, hImgProp, _hExecRun⟩
   have hBoard0 : ScalarBoard e.sail := (hBoardProp ▸ hAdm.board).1
@@ -1510,7 +1531,7 @@ private theorem eval_prefix (e : Env) (m : Lantern.Reference.Memory) (a : Args)
                   (.step rfl hs6 hs7_def hv7
                     (.step rfl hs7 hs8_def hv8
                       (.step rfl hs8 hs9_def hv9 hT)))))))),
-      hb9, hv9, hp ▸ hs9_pc, hs9_mem, hp ▸ hs9_14, hs9_12, hs9_1, hs9_2, hs9_pr, ?_, ?_, ?_, ?_, ?_⟩
+      hb9, hv9, hp ▸ hs9_pc, hs9_mem, hp ▸ hs9_14, hs9_12, hs9_1, hs9_2, hs9_pr, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro ev hev
       simp only [pfxEvs, ev0, List.mem_cons, List.not_mem_nil, or_false] at hev
       rcases hev with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
@@ -1523,6 +1544,16 @@ private theorem eval_prefix (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         List.flatMap_cons, List.flatMap_nil, List.append_nil, List.filter_cons, List.filter_nil,
         show (false == true) = false from rfl, Bool.false_eq_true, ↓reduceIte]
     · simp [Contract.calls, pfxEvs, ev0]
+    · simp only [preEvents,hp,pfxEvs,ev0,hPc0,hda0,
+        hs1_pc,hs1_2,hda1,
+        hs2_pc,hs2_2,hda2,
+        hs3_pc,hs3_2,hda3,
+        hs4_pc,hs4_2,hda4,
+        hs5_pc,hs5_2,hda5,
+        hs6_pc,hs6_2,hda6,
+        hs7_pc,hs7_2,hda7,
+        hs8_pc,hs8_2,hda8]
+      rfl
     · simp [pfxEvs]
   · -- MINIMAL (7 more steps: 1..7)
     have hPlN : CodePlaced .minimal e.base s1.mem := hp ▸ hs1_pl
@@ -1715,7 +1746,7 @@ private theorem eval_prefix (e : Env) (m : Lantern.Reference.Memory) (a : Args)
                 (.step rfl hs5 hs6_def hv6
                   (.step rfl hs6 hs7_def hv7
                     (.step rfl hs7 hs8_def hv8 hT))))))),
-      hb8, hv8, hp ▸ hs8_pc, hs8_mem, hp ▸ hs8_14, hs8_12, hs8_1, hs8_2, hs8_pr, ?_, ?_, ?_, ?_, ?_⟩
+      hb8, hv8, hp ▸ hs8_pc, hs8_mem, hp ▸ hs8_14, hs8_12, hs8_1, hs8_2, hs8_pr, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro ev hev
       simp only [pfxEvs, ev0, List.mem_cons, List.not_mem_nil, or_false] at hev
       rcases hev with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
@@ -1728,6 +1759,15 @@ private theorem eval_prefix (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         List.flatMap_cons, List.flatMap_nil, List.append_nil, List.filter_cons, List.filter_nil,
         show (false == true) = false from rfl, Bool.false_eq_true, ↓reduceIte]
     · simp [Contract.calls, pfxEvs, ev0]
+    · simp only [preEvents,hp,pfxEvs,ev0,hPc0,hda0,
+        hs1_pc,hs1_2,hda1,
+        hs2_pc,hs2_2,hda2,
+        hs3_pc,hs3_2,hda3,
+        hs4_pc,hs4_2,hda4,
+        hs5_pc,hs5_2,hda5,
+        hs6_pc,hs6_2,hda6,
+        hs7_pc,hs7_2,hda7]
+      rfl
     · simp [pfxEvs]
 
 private theorem codePlaced_store64 {p : Preset} {e : Env} {m : Lantern.Reference.Memory}
@@ -1765,6 +1805,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     ∃ mf f evs, e.execRun e.sail e.cpu mf f evs ∧
       spec.Guarantees .riscv64 stepBound (Contract.stack e) m a (Contract.project e f evs) ∧
       Returned e ⟨mf, f⟩ ∧
+      evs = footprint e.base (e.cpu.reg 2#5) a (u64At m a.epoch) ∧
       (Contract.project e f evs).reads =
         ((List.range 8).map (fun j => addr a.epoch + BitVec.ofNat 64 j) ++
          (List.range 8).map (fun j => addr (a.state + randaoMixesOffset a.preset +
@@ -1865,7 +1906,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   have hWinOut16 : RAMWindow (addr (a.out + 16)) 8 := ramWindow_8_of_pointwise hRamAll _ hOutFit16 hOutCan16
   have hWinOut24 : RAMWindow (addr (a.out + 24)) 8 := ramWindow_8_of_pointwise hRamAll _ hOutFit24 hOutCan24
   obtain ⟨mMid, sMid, pfxEvs, hPfxWalk, hbMid, hvMid, hMidPc, hMidMem, hMid14, hMid12,
-      hMid1, hMid2, hMidPr, hpfxSp, hpfxRd, hpfxWr, hpfxCl, hpfxLen⟩ :=
+      hMid1, hMid2, hMidPr, hpfxSp, hpfxRd, hpfxWr, hpfxCl, hpfxEq, hpfxLen⟩ :=
     eval_prefix e m a hEntCopy hImgCopy hAdm
   have hMem0 : e.cpu.mem = m := funext hAdm.memory
   have hMidPl : CodePlaced a.preset e.base sMid.mem := by
@@ -2289,7 +2330,18 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     change (pfxEvs ++ tailEvs).length = stepBound m a
     rw [List.length_append, hpfxLen]
     cases hp : a.preset <;> simp [hp, stepBound, tailEvs]
-  refine ⟨mf, f, evs, hExec, ?_, hRet, hReadsEq, hWritesEq, hCallsEq, rfl, hLenEq⟩
+  have shape : evs = footprint e.base (e.cpu.reg 2#5) a (u64At m a.epoch) := by
+    simp only [src,evs,footprint,hpfxEq,tailEvs,hMidPc,hMid2,hdat0,
+      hst1_pc,hst1_2,hdat1,
+      hst2_pc,hst2_2,hdat2,
+      hst3_pc,hst3_2,hdat3,
+      hst4_pc,hst4_2,hdat4,
+      hst5_pc,hst5_2,hdat5,
+      hst6_pc,hst6_2,hdat6,
+      hst7_pc,hst7_2,hdat7,
+      hst8_pc,hst8_2,hdat8,
+      hst9_pc,hst9_2,hdat9]
+  refine ⟨mf, f, evs, hExec, ?_, hRet, shape, hReadsEq, hWritesEq, hCallsEq, rfl, hLenEq⟩
   refine
     { result := ⟨hStat, hHold⟩
       writes := fun p hp => by
@@ -2328,11 +2380,25 @@ theorem equal : spec.Equal .riscv64 stepBound machine := by
   obtain ⟨rfl, rfl, rfl⟩ := SailWalk.unique hExec hExec'
   exact ⟨hGuar, hRet⟩
 
+theorem pairedEvents {e d : Env} {m n : Lantern.Reference.Memory} {a : Args}
+    {u v : SailMachine} {s t : CPU} {l k : List Event}
+    (he : spec.entry m a) (hf : spec.entry n a)
+    (ha : machine.admissible e m a) (hb : machine.admissible d n a)
+    (base : e.base = d.base) (sp : e.cpu.reg 2#5 = d.cpu.reg 2#5)
+    (ep : u64At m a.epoch = u64At n a.epoch)
+    (x : SailWalk e.canRead e.sail e.cpu u s l)
+    (y : SailWalk d.canRead d.sail d.cpu v t k) : l = k := by
+  obtain ⟨_,_,_,w,_,_,p,_⟩ := eval_fn e m a he ha.1 ha.2
+  obtain ⟨_,_,_,w',_,_,q,_⟩ := eval_fn d n a hf hb.1 hb.2
+  rw [ha.1.2.2.2.2.2.2] at w
+  rw [hb.1.2.2.2.2.2.2] at w'
+  rw [(SailWalk.unique x w).2.2,(SailWalk.unique y w').2.2,p,q,base,sp,ep]
+
 theorem publicTrace : spec.PublicTrace machine := by
   intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ hent1 hent2 ⟨hImg1, hAdm1⟩ ⟨hImg2, hAdm2⟩ hpub hsame hex1 hex2
-  obtain ⟨mf1, f1', evs1', hEx1', _, _, hrds1, hwrs1, hcls1, heff1, hstp1⟩ :=
+  obtain ⟨mf1, f1', evs1', hEx1', _, _, _, hrds1, hwrs1, hcls1, heff1, hstp1⟩ :=
     eval_fn e₁ m₁ a hent1 hImg1 hAdm1
-  obtain ⟨mf2, f2', evs2', hEx2', _, _, hrds2, hwrs2, hcls2, heff2, hstp2⟩ :=
+  obtain ⟨mf2, f2', evs2', hEx2', _, _, _, hrds2, hwrs2, hcls2, heff2, hstp2⟩ :=
     eval_fn e₂ m₂ a hent2 hImg2 hAdm2
   rcases hex1 with ⟨evs1, hEx1, rfl⟩
   rcases hex2 with ⟨evs2, hEx2, rfl⟩

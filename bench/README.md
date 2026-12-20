@@ -287,3 +287,26 @@ Each sample runs 131,072 calls with room for 64 validators. One call in four enc
 | RISC-V under QEMU on CPU 12 | 154.12 / 155.16 / 163.34 | 29.15 / 29.86 / 30.19 |
 
 Inlining the constructor and list writes removes the temporary validator and replaces the 240-byte stack budget with the return address alone on x86-64 and zero bytes on the other ISAs. The measurements apply to this host and workload. The QEMU results measure emulated execution.
+
+## Committee counts per slot
+
+Compare the scalar Linux mainnet Gloas binary at `205448fb0` with the fused count scan. Compile [the benchmark](get_committee_count_per_slot.c) for each ISA with Clang and `-O2 -static -fuse-ld=lld`. Pass the baseline binary and the hexadecimal address of `lantern_gloas_get_committee_count_per_slot` from `llvm-nm -n`, followed by the new binary and its address.
+
+Each sample checks status and result for floor(2,000,000 / (n + 512)) calls with all n validators active at epoch 23. The benchmark discards one warmup pair and alternates order for nine pairs. Each cell gives the median baseline time divided by the new time, with the minimum and maximum ratios in parentheses. Values above one indicate a speedup.
+
+| Execution on AMD EPYC 4345P | Validators | No cache | Miss | First entry hit |
+|---|---:|---:|---:|---:|
+| Native x86-64 | 64 | 38.82 (34.46–50.27) | 1.39 (1.30–1.40) | 1.00 (0.95–1.01) |
+| Native x86-64 | 8,192 | 1.39 (1.33–1.45) | 1.39 (1.37–1.40) | 1.01 (1.00–1.05) |
+| Native x86-64 | 16,384 | 1.12 (1.11–1.12) | 1.11 (1.11–1.11) | 1.00 (1.00–1.01) |
+| Native x86-64 | 262,200 | 1.31 (1.27–1.36) | 1.30 (1.08–1.36) | 1.01 (1.00–1.02) |
+| ARM64 under QEMU | 64 | 39.14 (38.49–39.31) | 2.98 (2.96–3.00) | 1.74 (1.58–1.75) |
+| ARM64 under QEMU | 8,192 | 3.94 (3.93–3.96) | 3.87 (3.87–3.90) | 1.73 (1.72–1.76) |
+| ARM64 under QEMU | 16,384 | 3.95 (3.95–3.96) | 3.92 (3.91–3.94) | 1.74 (1.69–1.74) |
+| ARM64 under QEMU | 262,200 | 3.70 (3.69–3.73) | 3.69 (3.68–3.83) | 1.70 (1.65–1.87) |
+| RISC-V under QEMU | 64 | 52.89 (51.06–55.61) | 2.61 (2.56–2.92) | 1.00 (0.99–1.01) |
+| RISC-V under QEMU | 8,192 | 10.81 (9.81–11.03) | 10.22 (10.19–10.26) | 0.99 (0.99–1.01) |
+| RISC-V under QEMU | 16,384 | 10.79 (10.76–10.90) | 10.44 (10.42–10.47) | 1.00 (1.00–1.02) |
+| RISC-V under QEMU | 262,200 | 4.02 (3.00–4.15) | 3.07 (3.01–3.10) | 1.00 (0.87–1.01) |
+
+The scan avoids materializing an index list and stops at the committee cap. The scratch requirement and the 336-byte frame stay fixed. Native x86-64 cache hits were close to parity. The QEMU ratios describe emulation on this host.

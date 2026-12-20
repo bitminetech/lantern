@@ -90,10 +90,15 @@ theorem safety (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : Entry m
   · exact (((((cmp.skip 40).skip 12).skip 8).io 4 false (a.view+48) 8 (fieldCell he 48 (by decide) (by decide)).permit).io 0 false (a.epoch) 8 (epochCell he).permit).raise (by omega)
   · exact ((((test.skip 12).skip 8).io 4 false (a.view+48) 8 (fieldCell he 48 (by decide) (by decide)).permit).io 0 false (a.epoch) 8 (epochCell he).permit).raise (by omega)
 
-private theorem sameLog {e₁ e₂ : Env} {a : Args} (hp : SamePublic e₁ e₂) :
+theorem sameFootprintAt {e₁ e₂ : Env} {a : Args}
+    (base : e₁.base = e₂.base) (sp : e₁.cpu.reg 2 = e₂.cpu.reg 2) :
     footprint e₁ a = footprint e₂ a := by
   simp only [footprint,earlyLog,checkLog,computeLog,compareLog,ageLog,zeroLog,selectedLog,
-    tailLog,saveLog,readLog,writeLog,quiet,pcAt,hp.1,hp.2.2.2.2.2.2.1]
+    tailLog,saveLog,readLog,writeLog,quiet,pcAt,base,sp]
+
+private theorem sameLog {e₁ e₂ : Env} {a : Args} (hp : SamePublic e₁ e₂) :
+    footprint e₁ a = footprint e₂ a := by
+  exact sameFootprintAt hp.1 hp.2.2.2.2.2.2.1
 
 private theorem access {e : Env} {m : Lantern.Reference.Memory} {a : Args} (_he : Entry m a)
     {l : List Event} (hs : Safe e a l (stepBound m a))

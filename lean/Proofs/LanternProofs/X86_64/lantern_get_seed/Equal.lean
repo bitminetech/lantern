@@ -841,6 +841,12 @@ private theorem mix_rip2 (p : Preset) (c1Base : Val) :
       c1Base + BitVec.ofNat 64 (mixOff2 p) := by
   cases p <;> simp [mixOff2, BitVec.add_assoc, ← BitVec.ofNat_add]
 
+private def mixPCs (b : Val) (p : Preset) : List Val :=
+  [b,b + 3#64,b + BitVec.ofNat 64 (mixOff2 p),b + BitVec.ofNat 64 (mixOff3 p),
+    b + BitVec.ofNat 64 (mixTailOff p),b + BitVec.ofNat 64 (mixTailOff p + 4),
+    b + BitVec.ofNat 64 (mixTailOff p + 9),b + BitVec.ofNat 64 (mixTailOff p + 13),
+    b + BitVec.ofNat 64 (mixTailOff p + 18),b + BitVec.ofNat 64 (mixTailOff p + 20)]
+
 private theorem step_mix_call (p : Preset) (c1Base : Val) (s0 : Cpu)
     (stateAddr epAddr outAddr retTarget : Val) (stateNat epNat outNat : Nat)
     (hState : stateAddr = addr stateNat) (hEp : epAddr = addr epNat) (hOut : outAddr = addr outNat)
@@ -862,6 +868,7 @@ private theorem step_mix_call (p : Preset) (c1Base : Val) (s0 : Cpu)
       Run (fetchAt (mixBytes p) (mixInstrAt p) c1Base) s0 trMix fMix ∧
       closes 0 trMix = true ∧
       trMix.length = 10 ∧
+      trMix.map Prod.fst = mixPCs c1Base p ∧
       fMix.ms = none ∧
       fMix.rip = retTarget ∧
       fMix.regs.get .rsp = s0.regs.get .rsp + 8#64 ∧
@@ -1280,7 +1287,9 @@ private theorem step_mix_call (p : Preset) (c1Base : Val) (s0 : Cpu)
     simp [fnAccessOf, fnDataAccesses, dataAccesses, operandAccess]
   have hAcc9 : fnAccessOf mix_i9 s9 = [⟨false, s0.regs.get .rsp, 8⟩] := by
     simp [fnAccessOf, fnDataAccesses, dataAccesses, hs9_rsp]
-  refine ⟨fMix, _, htr, hcl, rfl, hfm_live, hfm_rip.trans hs9_ret,
+  refine ⟨fMix, _, htr, hcl, rfl,
+    by simp only [List.map_cons,List.map_nil,mixPCs,hRip0,hs1_rip,hs2,hs3,hs4,hs5,hs6,hs7,hs8,hs9],
+    hfm_live, hfm_rip.trans hs9_ret,
     hfm_rsp.trans (congrArg (· + 8#64) hs9_rsp), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [hfm_regs .rax (by decide), hs9, Regs.get_set_same]
   · rw [hfm_df, hs9, hs8, hs7, hs6, hs5, hs4, hs3, hs2, hs1]; rfl
@@ -1909,6 +1918,12 @@ private theorem callName_eq_none_of_isCall_false (e : Env) (s : Cpu) (i : Instr)
     unfold callName
     split <;> first | exact False.elim (hne _ (by assumption)) | rfl
 
+private def prePCs (e : SeedEnv) (p : Preset) : List Val :=
+  [caller e, caller e + 4#64, caller e + 7#64, caller e + 14#64, caller e + 17#64, caller e + 19#64, caller e + 23#64, caller e + 28#64, caller e + 33#64, caller e + 36#64, caller e + 41#64, caller e + 46#64, caller e + 51#64, caller e + 56#64] ++
+  mixPCs (mix e) p ++ [caller e + 61#64, caller e + 66#64, caller e + 75#64, caller e + 80#64, caller e + 85#64]
+
+private def overflowPCs (e : SeedEnv) := [caller e, caller e + 4#64, caller e + 7#64, caller e + 14#64, caller e + 17#64, caller e + 95#64, caller e + 100#64, caller e + 104#64]
+
 private theorem eval_ok_pre_sha (e : SeedEnv) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) (hfix : HasCalleePreset e a.preset)
     (hadm : Admissible (argsList a) (spec.readable m a) (spec.writable m a) e m)
@@ -1922,6 +1937,7 @@ private theorem eval_ok_pre_sha (e : SeedEnv) (m : Lantern.Reference.Memory) (a 
       runFinalCpu e.cpu (preMidTr.map Prod.snd) = sPre ∧
       calls e (observe e.cpu (preMidTr.map Prod.snd)) = ["lantern_get_randao_mix", "lantern_sha256_short"] ∧
       preMidTr.length = 29 ∧
+      preMidTr.map Prod.fst = prePCs e a.preset ∧
       fnDataBytes e false (observe e.cpu (preMidTr.map Prod.snd)) =
         ((List.map (fun j => addr a.epoch + BitVec.ofNat 64 j) (List.range 8)).filter
           (fun p => !decide (stack e p) && !decide (code e p)) ++
@@ -2351,7 +2367,7 @@ private theorem eval_ok_pre_sha (e : SeedEnv) (m : Lantern.Reference.Memory) (a 
   have hRsp13_fit : Fits (s13.regs.get .rsp).toNat 8 := by
     rw [hRsp13_eq]; exact fits_rsp_sub _ 80 8 hRspLo (by decide) (by decide)
 
-  obtain ⟨fMix, trMix, hRunMix, hClMix, hLenMix, hLiveMix, hRipMix, hRspMix, hRaxMix, hDfMix,
+  obtain ⟨fMix, trMix, hRunMix, hClMix, hLenMix, hPCMix, hLiveMix, hRipMix, hRspMix, hRaxMix, hDfMix,
       hPresRegsMix, hRcxMix, hPresMix, hWroteMix, hObsMix, hMixAccF, hMixAccT⟩ :=
     step_mix_call a.preset ((mix e)) s13
       (addr a.state) (addr shiftedEpNat) (addr scratchOutNat) ((caller e) + 61#64)
@@ -3205,7 +3221,13 @@ private theorem eval_ok_pre_sha (e : SeedEnv) (m : Lantern.Reference.Memory) (a 
       · rw [hRegs15 _ (by decide), hRegs14 _ (by decide), hfMix_rsp_eq]; exact stk_use_sub _ 72 (by decide)
       · rw [hRsp16_eq]; exact stk_use_sub _ 72 (by decide)
 
-  exact ⟨sPre, preMidTr, hRunPre, hClCombine, runFinalCpu_of_run hRunPre, hCallsPre, hLenPre,
+  have prePC : preMidTr.map Prod.fst = prePCs e a.preset := by
+    simp only [preMidTr,preTr1,pre12,midTr,prePCs,List.map_append,List.map_cons,List.map_nil,
+      hPCMix,hRip0,hRip1,hRip2,hRip3,hRip4_eq,hRipBeforeSub_eq,hRip5_eq,hRip6_eq,hRip7_eq,
+      hRip8_eq,hRip9_eq,hRip10_eq,hRip11_eq,hRip12_eq,hRipMix,hRip14,hRipLen_eq,hRip15,hRip16_eq,
+      BitVec.add_assoc]
+    rfl
+  exact ⟨sPre, preMidTr, hRunPre, hClCombine, runFinalCpu_of_run hRunPre, hCallsPre, hLenPre, prePC,
     hAccPre_F, hAccPre_T, hStkPre, hLivePre, hLoadShaPre, hLoadCryptoPre, hRipPre_eq,
     hRspPre_eq, hDfPre_eq, hShaRetAddr, hShaRetCan, hPre_outside_stack, hPre_ret_slot,
     hPre_msg_eq, hPre_count, hPre_args, hPre_saved⟩
@@ -3220,6 +3242,7 @@ private theorem eval_fn_overflow (e : SeedEnv) (m : Lantern.Reference.Memory) (a
       closes 0 tr = true ∧
       spec.Guarantees .x86_64 stepBound (stack e) m a (fnProject e f tr) ∧
       Returned e f ∧
+      tr.map Prod.fst = overflowPCs e ∧
       (fnProject e f tr).calls = [] ∧
       (fnProject e f tr).steps = 8 ∧
       (fnProject e f tr).writes = [] ∧
@@ -3518,7 +3541,10 @@ private theorem eval_fn_overflow (e : SeedEnv) (m : Lantern.Reference.Memory) (a
         rcases hg with rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨by decide, by decide⟩
       rw [hRegsF g hne.1, hRegs7 g hne.1, hRegs6 g hne.2, hSaved5 g hg]
     · rw [hDfF, hDf7, hDf6, hDf5_eq]
-  exact ⟨tr, f, hRunAll, hClAll, hGuarOv, hRetOv, hCallsOv, by dsimp only [fnProject, tr]; rfl, hWritesOv, hReadsOv⟩
+  exact ⟨tr, f, hRunAll, hClAll, hGuarOv, hRetOv,
+    by simp only [tr,overflowPCs,List.map_cons,List.map_nil,hRip0,hRip1,hRip2,hRip3,hRip4_eq,
+         hRip5_eq,hRip6_eq,hRip7_eq,BitVec.add_assoc] ; rfl,
+    hCallsOv, by dsimp only [fnProject, tr]; rfl, hWritesOv, hReadsOv⟩
 
 set_option maxHeartbeats 2000000 in
 private theorem eval_fn (e : SeedEnv) (m : Lantern.Reference.Memory) (a : Args)
@@ -3554,6 +3580,9 @@ private theorem eval_fn (e : SeedEnv) (m : Lantern.Reference.Memory) (a : Args)
               else BitVec.ofNat 64 (readLE m a.domain_type 4)) ∧
           bytesAt sPre.mem.read msgAddr 44 = seedMsgBytes m a ∧
           u64At sPre.mem.read lenAddr = 44 ∧
+          tr.map Prod.fst = prePCs e a.preset ++
+            lantern_sha256_short.shortPCs (short e) (crypto e) (e.cpu.regs.get .rsp - 80#64)
+              ⟨msgAddr,lenAddr,a.out⟩ 44 ++ [caller e + 90#64,caller e + 94#64] ∧
           (fnProject e f tr).calls = "lantern_get_randao_mix" :: "lantern_sha256_short" ::
             (project eSha fSha trSha).calls ∧
           (fnProject e f tr).steps  = 31 + (project eSha fSha trSha).steps ∧
@@ -3574,6 +3603,7 @@ private theorem eval_fn (e : SeedEnv) (m : Lantern.Reference.Memory) (a : Args)
               (fun p => !decide (stack e p) && !decide (code e p))) ∧
           (fnProject e f tr).writes = (project eSha fSha trSha).writes) ∧
       (¬(u64At m a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64) →
+        tr.map Prod.fst = overflowPCs e ∧
         (fnProject e f tr).calls = [] ∧
         (fnProject e f tr).steps = 8 ∧
         (fnProject e f tr).writes = [] ∧
@@ -3581,7 +3611,7 @@ private theorem eval_fn (e : SeedEnv) (m : Lantern.Reference.Memory) (a : Args)
           (List.map (fun j => addr a.epoch + BitVec.ofNat 64 j) (List.range 8)).filter
             (fun p => !decide (stack e p) && !decide (code e p))) := by
   by_cases hNoOv : u64At m a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64
-  · obtain ⟨sPre, preMidTr, hRunPre, hClCombine, hExecPre, hCallsPre, hLenPre,
+  · obtain ⟨sPre, preMidTr, hRunPre, hClCombine, hExecPre, hCallsPre, hLenPre, prePC,
         hAccPre_F, hAccPre_T, hStkPre, hLivePre, hLoadShaPre, hLoadCryptoPre, hRipPre_eq,
         hRspPre_eq, hDfPre_eq, hShaRetAddr, hShaRetCan, hPre_outside_stack, hPre_ret_slot,
         hPre_msg_eq, hPre_count, hPre_args, hPre_saved⟩ :=
@@ -4047,13 +4077,20 @@ private theorem eval_fn (e : SeedEnv) (m : Lantern.Reference.Memory) (a : Args)
         dsimp only [eSha, mkShaEnv] at hs_saved
         rw [hRegsF g hne, hRegs18 g hne, hs_saved, hPre_saved g hg]
       · rw [hDfF, hDf18, hRetSha.2.2.2]
+    obtain ⟨_,_,run,cl,_,_,_,_,hashPC,_⟩ :=
+      lantern_sha256_short.runPreserved (crypto e) eSha sPre.mem.read aSha hShaEntry
+        (shortImageAt hfix sPre) hShaAdm.2.1 hShaAdm.2.2
+    rw [← (closes_unique hRunSha hClSha run cl).1,hCount] at hashPC
     refine ⟨tr, f, hRunAll, hClAll, hGuarF, hRetF, fun _ => ?_, fun h => absurd hNoOv h⟩
     exact ⟨sPre, fSha, trSha, hShaAdm, hShaEntry, hRunSha, hClSha, hRipPre_eq, hRspPre_eq,
-      hDfPre_eq, hPre_args, hPre_msg_eq, hCount, hCallsAll, hStepsAll, hReadsAll, hWritesAll⟩
-  · obtain ⟨tr, f, hRunAll, hClAll, hGuarOv, hRetOv, hCallsOv, hStepsOv, hWritesOv, hReadsOv⟩ :=
+      hDfPre_eq, hPre_args, hPre_msg_eq, hCount,
+      by rw [show tr = preMidTr ++ trSha ++ postTr from rfl,List.map_append,List.map_append,prePC,hashPC]
+         simp only [postTr,List.map_cons,List.map_nil,hShaRetRip,hRip18_eq,eSha,mkShaEnv,hRspPre_eq]
+         rfl, hCallsAll, hStepsAll, hReadsAll, hWritesAll⟩
+  · obtain ⟨tr, f, hRunAll, hClAll, hGuarOv, hRetOv, hOvPC, hCallsOv, hStepsOv, hWritesOv, hReadsOv⟩ :=
       eval_fn_overflow e m a hent hfix hadm hbound hNoOv
     exact ⟨tr, f, hRunAll, hClAll, hGuarOv, hRetOv, fun h => absurd h hNoOv,
-      fun _ => ⟨hCallsOv, hStepsOv, hWritesOv, hReadsOv⟩⟩
+      fun _ => ⟨hOvPC, hCallsOv, hStepsOv, hWritesOv, hReadsOv⟩⟩
 
 theorem equal : spec.Equal .x86_64 stepBound machine := by
   intro e m a hent ⟨⟨_, hadm, hbound⟩, hfix⟩
@@ -4065,18 +4102,27 @@ theorem equal : spec.Equal .x86_64 stepBound machine := by
   rw [hproj]
   exact ⟨hguar, hret⟩
 
-theorem publicTrace : spec.PublicTrace machine := by
-  intro e1 e2 m1 m2 a f1 f2 r1 r2 hent1 hent2 ⟨⟨_, hadm1, hb1⟩, hfix1⟩ ⟨⟨_, hadm2, hb2⟩, hfix2⟩
-    hpub hpubMem hex1 hex2
-  change SeedEnv at e1 e2
+theorem pairedTrace {e1 e2 : SeedEnv} {m1 m2 : Lantern.Reference.Memory} {a : Args}
+    {f1 f2 : Cpu} {tr1' tr2' : List (Val × Instr)}
+    (hent1 : spec.entry m1 a) (hent2 : spec.entry m2 a)
+    (ha : machine.admissible e1 m1 a) (hb : machine.admissible e2 m2 a)
+    (hbase : e1.base = e2.base) (htext : e1.textSize = e2.textSize)
+    (hentryOffset : e1.entryOffset = e2.entryOffset) (hbd : e1.bound = e2.bound)
+    (hrsp : e1.cpu.regs.get .rsp = e2.cpu.regs.get .rsp)
+    (hshortOffset : e1.shortOffset = e2.shortOffset)
+    (hPubRead : ∀ p, spec.readable m1 a p → m1 p = m2 p)
+    (hr1' : Run e1.fetch e1.cpu tr1' f1) (hc1' : closes 0 tr1' = true)
+    (hr2' : Run e2.fetch e2.cpu tr2' f2) (hc2' : closes 0 tr2' = true) :
+    tr1'.map Prod.fst = tr2'.map Prod.fst ∧
+    (fnProject e1 f1 tr1').reads = (fnProject e2 f2 tr2').reads ∧
+    (fnProject e1 f1 tr1').writes = (fnProject e2 f2 tr2').writes ∧
+    (fnProject e1 f1 tr1').calls = (fnProject e2 f2 tr2').calls := by
+  obtain ⟨⟨_, hadm1, hb1⟩, hfix1⟩ := ha
+  obtain ⟨⟨_, hadm2, hb2⟩, hfix2⟩ := hb
   obtain ⟨tr1, f1', hrun1, hcl1, _, _, hOk1, hOv1⟩ := eval_fn e1 m1 a hent1 hfix1 hadm1 hb1
   obtain ⟨tr2, f2', hrun2, hcl2, _, _, hOk2, hOv2⟩ := eval_fn e2 m2 a hent2 hfix2 hadm2 hb2
-  rcases hex1 with ⟨tr1', hr1', hc1', hp1⟩
-  rcases hex2 with ⟨tr2', hr2', hc2', hp2⟩
   obtain ⟨rfl, rfl⟩ := closes_unique hrun1 hcl1 hr1' hc1'
   obtain ⟨rfl, rfl⟩ := closes_unique hrun2 hcl2 hr2' hc2'
-  rcases hpub with ⟨⟨hbase, htext, hentryOffset, hbd, _, hrsp, _, hargs⟩, hshortOffset⟩
-  have hPubRead : ∀ p, spec.readable m1 a p → m1 p = m2 p := fun p hp => hpubMem p hp id
   have hEpEq : u64At m1 a.epoch = u64At m2 a.epoch :=
     shiftedEpoch_congr m1 m2 a hent1.2.2.2.1 hPubRead
   have hStkEq : ∀ p, stack e1 p ↔ stack e2 p := fun p => by
@@ -4090,14 +4136,13 @@ theorem publicTrace : spec.PublicTrace machine := by
     have hs : decide (stack e1 p) = decide (stack e2 p) := by rw [decide_eq_decide]; exact hStkEq p
     have hc : decide (code e1 p) = decide (code e2 p) := by rw [decide_eq_decide]; exact hCodeEq p
     rw [hs, hc]
-  rw [hp1, hp2]
   by_cases hNoOv : u64At m1 a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64
   · have hNoOv2 : u64At m2 a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64 := by
       rw [← hEpEq]; exact hNoOv
     obtain ⟨sPre1, fSha1, trSha1, hShaAdm1, hShaEnt1, hrunSha1, hclSha1, hpc1, hrsp1, hdf1,
-        hargs1, hmsg1, hcount1, hcalls1, hsteps1, hreads1, hwrites1⟩ := hOk1 hNoOv
+        hargs1, hmsg1, hcount1, hpcs1, hcalls1, hsteps1, hreads1, hwrites1⟩ := hOk1 hNoOv
     obtain ⟨sPre2, fSha2, trSha2, hShaAdm2, hShaEnt2, hrunSha2, hclSha2, hpc2, hrsp2, hdf2,
-        hargs2, hmsg2, hcount2, hcalls2, hsteps2, hreads2, hwrites2⟩ := hOk2 hNoOv2
+        hargs2, hmsg2, hcount2, hpcs2, hcalls2, hsteps2, hreads2, hwrites2⟩ := hOk2 hNoOv2
     let msgAddr := (e1.cpu.regs.get .rsp - 68#64).toNat
     let lenAddr := (e1.cpu.regs.get .rsp - 24#64).toNat
     have hLenAddr_eq : (e2.cpu.regs.get .rsp - 24#64).toNat = lenAddr := by
@@ -4189,20 +4234,30 @@ theorem publicTrace : spec.PublicTrace machine := by
       hSameSha (fun p hp _ => hShaMemPub p hp) ⟨trSha1, hrunSha1, hclSha1, rfl⟩
       ⟨trSha2, hrunSha2, hclSha2, rfl⟩
     rcases hShaPub with ⟨hShaRd, hShaWr, hShaCalls, _, hShaSteps⟩
-    refine ⟨?_, ?_, ?_, rfl, ?_⟩
+    refine ⟨?_,?_,?_,?_⟩
+    · rw [hpcs1,hpcs2]
+      simp only [prePCs,caller,mix,short,crypto,hbase,htext,hentryOffset,hshortOffset,hrsp]
     · rw [hreads1, hreads2, hEpEq, hShaRd, hFiltEq, hFiltEq, hFiltEq, hFiltEq, hFiltEq]
     · rw [hwrites1, hwrites2, hShaWr]
     · rw [hcalls1, hcalls2, hShaCalls]
-    · rw [hsteps1, hsteps2, hShaSteps]
   · have hNoOv2 : ¬(u64At m2 a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64) := by
       rw [← hEpEq]; exact hNoOv
-    obtain ⟨hc1, hs1, hw1, hr1⟩ := hOv1 hNoOv
-    obtain ⟨hc2, hs2, hw2, hr2⟩ := hOv2 hNoOv2
-    refine ⟨?_, ?_, ?_, rfl, ?_⟩
+    obtain ⟨hpcs1, hc1, hs1, hw1, hr1⟩ := hOv1 hNoOv
+    obtain ⟨hpcs2, hc2, hs2, hw2, hr2⟩ := hOv2 hNoOv2
+    refine ⟨?_,?_,?_,?_⟩
+    · rw [hpcs1,hpcs2];simp only [overflowPCs,caller,hbase,hentryOffset]
     · rw [hr1, hr2, hFiltEq]
     · rw [hw1, hw2]
     · rw [hc1, hc2]
-    · rw [hs1, hs2]
+
+theorem publicTrace : spec.PublicTrace machine := by
+  intro e1 e2 m1 m2 a f1 f2 r1 r2 hent1 hent2 ha hb hpub hpubMem hex1 hex2
+  obtain ⟨tr1,r1,c1,rfl⟩ := hex1
+  obtain ⟨tr2,r2,c2,rfl⟩ := hex2
+  obtain ⟨⟨base,text,off,bd,_,sp,_,_⟩,shortEq⟩ := hpub
+  obtain ⟨pc,rd,wr,cl⟩ := pairedTrace hent1 hent2 ha hb base text off bd sp shortEq
+    (fun p hp => hpubMem p hp id) r1 c1 r2 c2
+  exact ⟨rd,wr,cl,rfl,by simpa only [fnProject,List.length_map] using congrArg List.length pc⟩
 
 section Witness
 

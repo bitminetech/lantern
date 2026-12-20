@@ -314,6 +314,16 @@ SPEC_LEAF pubkey_cache_init
 SPEC_END pubkey_cache_init
 
 /* rbx state, rbp epoch pointer, r12 scratch, r13 out, r14 list, r15 cache. Locals: L the key (96). */
+/* On a miss, count directly, stopping once the clamp is saturated. */
+.if TARGET_COMMITTEE_SIZE == 128 && SLOTS_PER_EPOCH == 32
+.set COUNT_DIV_SHIFT, 12
+.elseif TARGET_COMMITTEE_SIZE == 4 && SLOTS_PER_EPOCH == 8
+.set COUNT_DIV_SHIFT, 5
+.else
+.error "unknown committee divisor"
+.endif
+.set COUNT_LO, 2 * SLOTS_PER_EPOCH * TARGET_COMMITTEE_SIZE
+.set COUNT_HI, MAX_COMMITTEES_PER_SLOT * SLOTS_PER_EPOCH * TARGET_COMMITTEE_SIZE
 SPEC_FUNCTION get_committee_count_per_slot
     ENTER 240
     mov     %rdi, %rbx
@@ -348,28 +358,33 @@ SPEC_FUNCTION get_committee_count_per_slot
     mov     CommitteeEntry_count(%rax), %rax
     jmp     2f
 1:  mov     (BeaconState_validators + 8)(%rbx), %rcx
-    mov     (%r12), %rax
-    SCRATCH_LIST %r14, %r12, %rax, 0, %rcx
-    mov     %rbx, %rdi
-    mov     %rbp, %rsi
-    mov     %r14, %rdx
-    call    lantern_get_active_validator_indices
-    test    %rax, %rax
-    jnz     7f
-    mov     LIST_COUNT(%r14), %rax
-2:  shr     $LOG2_SLOTS_PER_EPOCH, %rax
-    xor     %edx, %edx
-    mov     $TARGET_COMMITTEE_SIZE, %ecx
-    div     %rcx
+    mov     $1, %eax
+    cmp     $COUNT_LO, %rcx
+    jb      6f
+    mov     BeaconState_validators(%rbx), %r9
+    add     %rbx, %r9
+    mov     (%rbp), %r8
+    xor     %eax, %eax
+3:  cmp     %r8, Validator_activation_epoch(%r9)
+    ja      4f
+    cmp     Validator_exit_epoch(%r9), %r8
+    jae     4f
+    inc     %rax
+    cmp     $COUNT_HI, %rax
+    jae     2f
+4:  add     $Validator__mem, %r9
+    dec     %rcx
+    jnz     3b
+2:  shr     $COUNT_DIV_SHIFT, %rax
     mov     $MAX_COMMITTEES_PER_SLOT, %ecx
     cmp     %rcx, %rax
     cmovae  %rcx, %rax
     mov     $1, %ecx                        # max(1, ...)
     test    %rax, %rax
     cmovz   %rcx, %rax
-    mov     %rax, (%r13)
+6:  mov     %rax, (%r13)
     xor     %eax, %eax
-7:  LEAVE 240
+    LEAVE 240
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
     LEAVE 240
 SPEC_END get_committee_count_per_slot

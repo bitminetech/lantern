@@ -246,12 +246,12 @@ def mkShaEnv (e : SeedEnv) (sPre : Cpu) : Env :=
     bound := 656
     entryOffset := 0 }
 
-theorem shortHasImage {e : SeedEnv} {p : Preset} (h : HasCalleePreset e p) (s : Cpu) :
-    Lantern.Proofs.X86_64.lantern_sha256_short.HasImage (mkShaEnv e s) := by
+theorem shortImageAt {e : SeedEnv} {p : Preset} (h : HasCalleePreset e p) (s : Cpu) :
+    Lantern.Proofs.X86_64.lantern_sha256_short.ImageAt (mkShaEnv e s) (crypto e) := by
   have hbaseFit := h.layout.fits
   have hshortBeforeSeed := h.layout.shortBeforeSeed
   have hseedBeforeCrypto := h.layout.seedBeforeCrypto
-  refine ⟨rfl, rfl, ?_, crypto e, h.cryptoName, ?_, ?_, h.cryptoCanonicalSpan,
+  refine ⟨rfl, rfl, ?_, h.cryptoName, ?_, ?_, h.cryptoCanonicalSpan,
     h.layout.cryptoRel32, rfl, rfl⟩
   · change (short e).toNat + (e.textSize - e.shortOffset) ≤ 2^64
     rw [h.layout.shortNat]
@@ -264,6 +264,11 @@ theorem shortHasImage {e : SeedEnv} {p : Preset} (h : HasCalleePreset e p) (s : 
     rw [h.layout.shortNat, h.layout.cryptoNat, shaImage_size]
     omega
 
+
+theorem shortHasImage {e : SeedEnv} {p : Preset} (h : HasCalleePreset e p) (s : Cpu) :
+    Lantern.Proofs.X86_64.lantern_sha256_short.HasImage (mkShaEnv e s) := by
+  obtain ⟨he,hv,hf,h⟩ := shortImageAt h s
+  exact ⟨he,hv,hf,crypto e,h⟩
 
 theorem callerInstrAt_lt {p : Preset} {d1 d2 : Val} {n : Nat} {i : Instr}
     (h : instrAt p d1 d2 n = some i) : n < 105 := by

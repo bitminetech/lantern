@@ -4175,6 +4175,7 @@ private theorem eval_ov {e : SeedEnv}
     (hb : ScalarBoard mp) (hag : StateAgrees ramWindowPred mp sp_p) (hpfx : PrefixPost e m a sp_p)
     (hov : u64At m a.epoch + epochsPerHistoricalVector a.preset ≥ 2 ^ 64) :
     ∃ mf f,
+      ScalarBoard mf ∧ StateAgrees ramWindowPred mf f ∧
       SailWalk e.layout mp sp_p mf f (ovTailEvents e.layout.caller (e.cpu.reg 2#5)) ∧
       f.pc = e.cpu.reg 1#5 ∧
       f.reg 10#5 = 4#64 ∧
@@ -4286,7 +4287,7 @@ private theorem eval_ov {e : SeedEnv}
   have hhw6c : expectedHalfAt e.layout a.preset 0x72 = 0x8082#16 := by
     rw [staticHalf e.layout a.preset 0x72 (by decide) (by decide) (by decide)]
     cases a.preset <;> decide
-  obtain ⟨mf, hsf, _, hagf⟩ := step_i_64 hb3 hag3 hcaller hbase8 hs3_load 0x72 hs3_pc (by decide) (by decide)
+  obtain ⟨mf, hsf, hbf, hagf⟩ := step_i_64 hb3 hag3 hcaller hbase8 hs3_load 0x72 hs3_pc (by decide) (by decide)
     hhw6c (by rw [hs3_ra]; exact hadm.raEven)
   obtain ⟨f, hf_eq⟩ : ∃ f, f = cpuStep s3 i_64 := ⟨_, rfl⟩
   rw [← hf_eq] at hagf
@@ -4317,7 +4318,7 @@ private theorem eval_ov {e : SeedEnv}
   have hevs : [mkEvent sp_p i_66, mkEvent s1 i_60, mkEvent s2 i_62, mkEvent s3 i_64] = ovTailEvents e.layout.caller sp0 := by
     rw [hev1, hev2, hev3, hev4]; rfl
   rw [hevs] at w1
-  exact ⟨mf, f, w1, hf_pc, hf_a0, hf_pres, hf_out⟩
+  exact ⟨mf, f, hbf, hagf, w1, hf_pc, hf_a0, hf_pres, hf_out⟩
 
 
 
@@ -6801,6 +6802,7 @@ private theorem eval_epilogue {e : SeedEnv}
     (hbSha : ScalarBoard mSha) (hagSha : StateAgrees ramWindowPred mSha sSha)
     (hsh : ShaExitState e m a sSha) :
     ∃ mf f,
+      ScalarBoard mf ∧ StateAgrees ramWindowPred mf f ∧
       SailWalk e.layout mSha sSha mf f
         (epilogueEvents e.layout.caller (e.cpu.reg 2#5)) ∧
       f.pc = e.cpu.reg 1#5 ∧
@@ -6886,7 +6888,7 @@ private theorem eval_epilogue {e : SeedEnv}
   have hra_even : (s2.reg 1#5).toNat % 2 = 0 := by
     rw [hs2_reg (by decide), hs1_ra]
     exact hadm.raEven
-  obtain ⟨mf, hsf, _, hagf⟩ := step_i_64 hb2 hag2 hcaller hbase8 hs2_load 0x6a hs2_pc (by decide) (by decide)
+  obtain ⟨mf, hsf, hbf, hagf⟩ := step_i_64 hb2 hag2 hcaller hbase8 hs2_load 0x6a hs2_pc (by decide) (by decide)
     hhw64 hra_even
   obtain ⟨f, hf_eq⟩ : ∃ f, f = cpuStep s2 i_64 := ⟨_, rfl⟩
   rw [← hf_eq] at hagf
@@ -6912,7 +6914,7 @@ private theorem eval_epilogue {e : SeedEnv}
   have w1 := SailWalk.step' (by rw [hsh.pc]; exact (hne 0x66 (by decide)).1) (by rw [hsh.pc]; exact (hne 0x66 (by decide)).2)
     hs1 rfl hs1_eq hag1 w2
   rw [hev1, hev2, hev3] at w1
-  refine ⟨mf, f, ?_, hf_pc, hf_a0, hf_pres, ?_, ?_⟩
+  refine ⟨mf, f, hbf, hagf, ?_, hf_pc, hf_a0, hf_pres, ?_, ?_⟩
   · simpa only [epilogueEvents, sp1, sp0] using w1
   · rw [hf_mem]; exact hsh.result
   · intro q hnw hns; rw [hf_mem]; exact hsh.outside q hnw hns
@@ -6961,6 +6963,8 @@ private structure NormalResult (e : SeedEnv)
     shaSetupEvents e.layout (e.cpu.reg 2#5 - 112#64) ++
     evsSha ++
     epilogueEvents e.layout.caller (e.cpu.reg 2#5)
+  board : ScalarBoard mf
+  agrees : StateAgrees ramWindowPred mf f
   hwalk : SailWalk e.layout e.sail e.cpu mf f evs
   hpc : f.pc = e.cpu.reg 1#5
   ha0 : f.reg 10#5 = 0#64
@@ -6985,7 +6989,7 @@ private theorem eval_noOv {e : SeedEnv}
     eval_copy_and_sha_setup hr hbMix hagMix hmixExit
   obtain ⟨mSha, sSha, evsSha, hbSha, hagSha, hWalkSha, hshaExit, hdataSha, hcallsSha, hstkSha, hstepsSha⟩ :=
     sha_step hr hbPreSha hagPreSha hsp hnoOv
-  obtain ⟨mf, f, hepi, hf_pc, hf_a0, hf_pres, hf_res, hf_out⟩ :=
+  obtain ⟨mf, f, hbf, hagf, hepi, hf_pc, hf_a0, hf_pres, hf_res, hf_out⟩ :=
     eval_epilogue hr hbSha hagSha hshaExit
   have hAfterSha : SailWalk e.layout mPreSha sPreSha mf f
       (evsSha ++ epilogueEvents e.layout.caller (e.cpu.reg 2#5)) :=
@@ -7002,7 +7006,7 @@ private theorem eval_noOv {e : SeedEnv}
   have hFull := hpfxWalk mf f _ (hpreMix mf f _ hAfterPreMix)
   refine ⟨⟨m11, s11, hb11, hag11, hpm, mMix, sMix, evsMix, hWalkMix, hdataMix, hcallsMix, hstkMix, hstepsMix,
     mPreSha, sPreSha, hbPreSha, hagPreSha, hsp, mSha, sSha, evsSha, hWalkSha, hdataSha, hcallsSha, hstkSha, hstepsSha,
-    mf, f, _, rfl, ?_, hf_pc, hf_a0, hf_pres, hf_res, hf_out⟩⟩
+    mf, f, _, rfl, hbf, hagf, ?_, hf_pc, hf_a0, hf_pres, hf_res, hf_out⟩⟩
   simpa only [List.append_assoc] using hFull
 
 /-! ## Section 7: Contract Proofs (`stepBound`, `equal`, `publicTrace`, `nonVacuity`) -/
@@ -7362,6 +7366,8 @@ private structure FullSummary (e : SeedEnv)
   walk : SailWalk e.layout e.sail e.cpu mf f evs
   guar : spec.Guarantees .riscv64 stepBound (machine.stack e) m a (project e f evs)
   ret : machine.returned e ⟨mf, f⟩
+  board : ScalarBoard mf
+  agrees : StateAgrees ramWindowPred mf f
   isOv : u64At m a.epoch + epochsPerHistoricalVector a.preset ≥ 2 ^ 64 →
     evs = prefixEvents a.preset e.layout.caller (e.cpu.reg 2#5) (addr a.epoch) ++ ovTailEvents e.layout.caller (e.cpu.reg 2#5)
   noOvNorm : u64At m a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64 →
@@ -7393,7 +7399,7 @@ private theorem exec_full {e : SeedEnv}
   obtain ⟨mp, sp_p, hb, hag, hpfx, hpfxWalk⟩ := run_prefix hr
   obtain ⟨hPreW, hPreR, hPreC, hPreS, hPreL⟩ := pred_dataBytes_prefix e hbound hstkBounds hfitE a.preset
   by_cases hov : u64At m a.epoch + epochsPerHistoricalVector a.preset ≥ 2 ^ 64
-  · obtain ⟨mf, f, hOvWalk, hf_pc, hf_a0, hf_pres, hf_out⟩ := eval_ov hr hb hag hpfx hov
+  · obtain ⟨mf, f, hbf, hagf, hOvWalk, hf_pc, hf_a0, hf_pres, hf_out⟩ := eval_ov hr hb hag hpfx hov
     have hWalk := hpfxWalk mf f _ hOvWalk
     obtain ⟨hOvDB, hOvC, hOvS, hOvL⟩ := pred_ovTail e hbound hstkBounds
     have hGuar : spec.Guarantees .riscv64 stepBound (machine.stack e) m a
@@ -7428,7 +7434,7 @@ private theorem exec_full {e : SeedEnv}
             cases a.preset <;> dsimp only <;> omega
           effects := rfl }
     have hRet : machine.returned e ⟨mf, f⟩ := ⟨hf_pc, hf_pres⟩
-    exact ⟨⟨mf, f, _, hWalk, hGuar, hRet, fun _ => rfl, fun hn => absurd hn (by omega)⟩⟩
+    exact ⟨⟨mf, f, _, hWalk, hGuar, hRet, hbf, hagf, fun _ => rfl, fun hn => absurd hn (by omega)⟩⟩
   · have hnoOv : u64At m a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64 := by omega
     obtain ⟨r⟩ := eval_noOv hr hb hag hpfx hpfxWalk hnoOv
     obtain ⟨hpmW, hpmR, hpmC, hpmS, hpmL⟩ := pred_preMix e hcallee hbound hstkBounds hfitD
@@ -7574,7 +7580,7 @@ private theorem exec_full {e : SeedEnv}
             cases hp : a.preset <;> simp only [hp] at hsm ⊢ <;> omega
           effects := rfl }
     have hRet : machine.returned e ⟨r.mf, r.f⟩ := ⟨r.hpc, r.hpres⟩
-    exact ⟨⟨r.mf, r.f, r.evs, r.hwalk, hGuar, hRet, fun hov => absurd hnoOv (by omega), fun _ => ⟨r, r.hevs⟩⟩⟩
+    exact ⟨⟨r.mf, r.f, r.evs, r.hwalk, hGuar, hRet, r.board, r.agrees, fun hov => absurd hnoOv (by omega), fun _ => ⟨r, r.hevs⟩⟩⟩
 
 theorem equal : spec.Equal .riscv64 stepBound machine := by
   intro e m a hent hadm
@@ -7592,6 +7598,70 @@ theorem equal : spec.Equal .riscv64 stepBound machine := by
     exact ⟨by rw [← hf]; exact hpc, fun r hr => by rw [← hf]; exact hpr r hr⟩
   rw [← hf, ← hevs]
   exact ⟨sum.guar, hret'⟩
+
+/-- A caller can resume on the actual Sail state returned by either seed path. -/
+theorem resume {e : SeedEnv} {m : Lantern.Reference.Memory} {a : Args}
+    {mf : SailMachine} {f : CPU} {evs : List Event}
+    (hent : spec.entry m a) (hadm : machine.admissible e m a)
+    (walk : SailWalk e.layout e.sail e.cpu mf f evs) :
+    ScalarBoard mf ∧ StateAgrees ramWindowPred mf f := by
+  obtain ⟨sum⟩ := exec_full hent hadm
+  have ne : e.layout.mix ≠ e.layout.short :=
+    fun h => (ne_of_lt hadm.1.1.mix_lt_short) (congrArg BitVec.toNat h)
+  obtain ⟨rfl,rfl,_⟩ := SailWalk.unique ne sum.walk walk
+  exact ⟨sum.board,sum.agrees⟩
+
+/- Instruction and memory events are insensitive to unused argument registers. -/
+set_option maxRecDepth 24000 in
+theorem pairedEvents {e₁ e₂ : SeedEnv} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    {u v : SailMachine} {s t : CPU} {l k : List Event}
+    (hent1 : spec.entry m₁ a) (hent2 : spec.entry m₂ a)
+    (hadm1 : machine.admissible e₁ m₁ a) (hadm2 : machine.admissible e₂ m₂ a)
+    (hLayoutEq : e₁.layout = e₂.layout) (hsp_eq : e₁.cpu.reg 2#5 = e₂.cpu.reg 2#5)
+    (hU64Eq : u64At m₁ a.epoch = u64At m₂ a.epoch)
+    (x : SailWalk e₁.layout e₁.sail e₁.cpu u s l)
+    (y : SailWalk e₂.layout e₂.sail e₂.cpu v t k) : l = k := by
+  obtain ⟨s1⟩ := exec_full hent1 hadm1
+  obtain ⟨s2⟩ := exec_full hent2 hadm2
+  have hne1 : e₁.layout.mix ≠ e₁.layout.short :=
+    fun h => (ne_of_lt hadm1.1.1.mix_lt_short) (congrArg BitVec.toNat h)
+  have hne2 : e₂.layout.mix ≠ e₂.layout.short :=
+    fun h => (ne_of_lt hadm2.1.1.mix_lt_short) (congrArg BitVec.toNat h)
+  rw [(SailWalk.unique hne1 x s1.walk).2.2,(SailWalk.unique hne2 y s2.walk).2.2]
+  by_cases hov : u64At m₁ a.epoch + epochsPerHistoricalVector a.preset ≥ 2 ^ 64
+  · rw [s1.isOv hov,s2.isOv (by rw [← hU64Eq]; exact hov),hLayoutEq,hsp_eq]
+  · have hno1 : u64At m₁ a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64 := by omega
+    have hno2 : u64At m₂ a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64 := by rw [← hU64Eq]; exact hno1
+    obtain ⟨nr1, hnevs1⟩ := s1.noOvNorm hno1
+    obtain ⟨nr2, hnevs2⟩ := s2.noOvNorm hno2
+    have hhr1 : RunEnv e₁ m₁ a := ⟨hadm1.1, hadm1.2, hent1⟩
+    have hhr2 : RunEnv e₂ m₂ a := ⟨hadm2.1, hadm2.2, hent2⟩
+    obtain ⟨hMixEnt1, hMixImg1, hMixAdm1⟩ := mixEnv_ready hhr1 nr1.hbPreMix nr1.hagPreMix nr1.hpm
+    obtain ⟨hMixEnt2, hMixImg2, hMixAdm2⟩ := mixEnv_ready hhr2 nr2.hbPreMix nr2.hagPreMix nr2.hpm
+    have hm := Lantern.RISCV64.lantern_get_randao_mix.pairedEvents
+      (e := mkMixEnv e₁ a.preset nr1.mPreMix nr1.sPreMix)
+      (d := mkMixEnv e₂ a.preset nr2.mPreMix nr2.sPreMix)
+      hMixEnt1 (by rw [hsp_eq]; exact hMixEnt2)
+      ⟨hMixImg1,hMixAdm1⟩ (by rw [hsp_eq]; exact ⟨hMixImg2,hMixAdm2⟩)
+      (by simp [mkMixEnv,hLayoutEq])
+      (by dsimp only [mkMixEnv]; rw [nr1.hpm.sp,nr2.hpm.sp,hsp_eq])
+      (by dsimp only [mixArgs]; rw [nr1.hpm.slotEpoch,hsp_eq,nr2.hpm.slotEpoch,hU64Eq])
+      nr1.hMixWalk nr2.hMixWalk
+    obtain ⟨hShaEnt1, hShaFix1, hShaAdm1⟩ := shaEnv_ready hhr1 nr1.hbPreSha nr1.hagPreSha nr1.hsp
+    obtain ⟨hShaEnt2, hShaFix2, hShaAdm2⟩ := shaEnv_ready hhr2 nr2.hbPreSha nr2.hagPreSha nr2.hsp
+    have hs := Lantern.RISCV64.lantern_sha256_short.pairedEvents_atLength
+      (e₁ := mkShaEnv e₁ nr1.mPreSha nr1.sPreSha) (e₂ := mkShaEnv e₂ nr2.mPreSha nr2.sPreSha)
+      (evs1 := nr1.evsSha) (evs2 := nr2.evsSha)
+      (f₁ := ⟨nr1.mSha,nr1.sSha⟩) (f₂ := ⟨nr2.mSha,nr2.sSha⟩)
+      hShaEnt1 (by rw [hsp_eq]; exact hShaEnt2)
+      ⟨hShaFix1,hShaAdm1⟩ (by rw [hsp_eq]; exact ⟨hShaFix2,hShaAdm2⟩)
+      (by simp [mkShaEnv,shortEnv,hLayoutEq]) (by simp [mkShaEnv,shortEnv,hLayoutEq])
+      (by dsimp only [mkShaEnv,shortEnv]; rw [nr1.hsp.sp,nr2.hsp.sp,hsp_eq])
+      (by dsimp only [Lantern.Reference.Sha256Short.Args.byteCount,shaArgs]
+          rw [nr1.hsp.count,hsp_eq,nr2.hsp.count])
+      (by rw [← hShaFix1.2.2.2.2.2.2.2.2.2.2]; exact nr1.hShaWalk)
+      (by rw [← hShaFix2.2.2.2.2.2.2.2.2.2.2]; exact nr2.hShaWalk)
+    rw [hnevs1,hnevs2,hLayoutEq,hsp_eq,hm,hs]
 
 theorem publicTrace : spec.PublicTrace machine := by
   intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ hent1 hent2 hadm1 hadm2 hpub hsame hex1 hex2

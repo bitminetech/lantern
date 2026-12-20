@@ -343,6 +343,16 @@ SPEC_LEAF pubkey_cache_init
 SPEC_END pubkey_cache_init
 
 /* x19 state, x20 epoch pointer, x21 scratch, x22 out, x23 list, x24 cache. Locals: L the key (96). */
+/* On a miss, count directly, stopping once the clamp is saturated. */
+.if TARGET_COMMITTEE_SIZE == 128 && SLOTS_PER_EPOCH == 32
+.set COUNT_DIV_SHIFT, 12
+.elseif TARGET_COMMITTEE_SIZE == 4 && SLOTS_PER_EPOCH == 8
+.set COUNT_DIV_SHIFT, 5
+.else
+.error "unknown committee divisor"
+.endif
+.set COUNT_LO, 2 * SLOTS_PER_EPOCH * TARGET_COMMITTEE_SIZE
+.set COUNT_HI, MAX_COMMITTEES_PER_SLOT * SLOTS_PER_EPOCH * TARGET_COMMITTEE_SIZE
 SPEC_FUNCTION get_committee_count_per_slot
     ENTER 240
     mov     x19, x0
@@ -373,26 +383,33 @@ SPEC_FUNCTION get_committee_count_per_slot
     cbz     x0, 1f
     ldr     x9, [x0, #CommitteeEntry_count]
     b       2f
-1:  LDQ     x9, x19, BeaconState_validators + 8
-    ldr     x10, [x21]
-    SCRATCH_LIST x23, x21, x10, 0, x9
-    mov     x0, x19
-    mov     x1, x20
-    mov     x2, x23
-    bl      lantern_get_active_validator_indices
-    cbnz    x0, 7f
-    ldr     x9, [x23, #LIST_COUNT]
-2:  lsr     x9, x9, #LOG2_SLOTS_PER_EPOCH
-    mov     x10, #TARGET_COMMITTEE_SIZE
-    udiv    x9, x9, x10
+1:  LDQ     x5, x19, BeaconState_validators + 8
+    mov     x9, #1
+    cmp     x5, #COUNT_LO
+    b.lo    6f
+    LDQ     x4, x19, BeaconState_validators
+    add     x4, x19, x4
+    ldr     x3, [x20]
+    mov     x9, #0
+3:  ldr     x10, [x4, #Validator_activation_epoch]
+    ldr     x11, [x4, #Validator_exit_epoch]
+    cmp     x10, x3
+    ccmp    x3, x11, #2, ls
+    cinc    x9, x9, lo
+    cmp     x9, #COUNT_HI
+    b.hs    2f
+    add     x4, x4, #Validator__mem
+    subs    x5, x5, #1
+    b.ne    3b
+2:  lsr     x9, x9, #COUNT_DIV_SHIFT
     mov     x10, #MAX_COMMITTEES_PER_SLOT
     cmp     x9, x10
     csel    x9, x9, x10, lo
     cmp     x9, #1
     csinc   x9, x9, xzr, hs                 /* max(1, ...) */
-    str     x9, [x22]
+6:  str     x9, [x22]
     mov     x0, #LANTERN_OK
-7:  LEAVE 240
+    LEAVE 240
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
     LEAVE 240
 SPEC_END get_committee_count_per_slot

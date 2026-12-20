@@ -4827,28 +4827,34 @@ lantern_get_committee_count_per_slot(state, epoch, cache, scratch, out) -> statu
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the count.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+- `LANTERN_OK` writes the committee count to `out`.
+- `LANTERN_BUFFER_TOO_SMALL` leaves `out` unchanged when the scratch extent is below S(1), including on cache hits.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Supply a valid `BeaconState` with an in-range validator list. Each validator occupies 128 bytes.
+- Align each buffer to eight bytes. Establish its accessible extent independently and set each size header to that extent. Supply at least the eight-byte scratch header.
+- Keep the inputs stable. Reserve `out`, `scratch` and any cache for this call, separate from one another, the inputs, stack and code.
+- Pass zero for no cache, or supply a [CommitteeCache](#type-committeecache) for the same chain. For each matching entry, the shuffled indices must be a permutation of the active validator indices for the epoch.
+- Treat the inputs, cache, size headers, call timing and results as public. The caller controls preparation, invocation and use of the result.
 
 ### Function does
 
-- Before looking up a cache entry, obtain the attester seed with `lantern_get_seed`, then complete the key with [lantern_committee_key](#function-lantern_committee_key). Skip the lookup if either call fails.
-- `cache` is a `CommitteeCache` or 0. The active validators are the `count` of its entry for the epoch, when it holds one (lantern_get_beacon_committee).
+- Checks S(1) before reading any cache entry.
+- For a supplied cache, obtains the attester seed with `lantern_get_seed`, completes the key with [lantern_committee_key](#function-lantern_committee_key) and searches with [lantern_committee_find](#function-lantern_committee_find). A hit supplies the active count.
+- Falls back to the registry when the cache is absent, the seed overflows or the key is missing. Counts validators with activation epoch at most `epoch` and exit epoch greater than `epoch`.
+- Returns one without scanning when even the whole registry would give at most one committee per slot. Stops scanning once the maximum is reached.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Changes the inputs, cache or scratch buffer.
+- Retains a pointer or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 336 bytes on x86-64 (return address included), 336 bytes on ARM64, 336 bytes on RISC-V.
-- Scratch: S(1).
+- The frame uses 336 bytes on all three ISAs, including the x86-64 return address.
+- Including callees, the stack bound is 1,072 bytes on x86-64 and RISC-V and 976 bytes on ARM64.
+- S(1) requires 1,048,600 bytes plus eight bytes per validator. Only the size header is read.
 
 ### ABI
 
@@ -4856,6 +4862,16 @@ lantern_get_committee_count_per_slot(state, epoch, cache, scratch, out) -> statu
 - Symbol: `lantern_<fork>_get_committee_count_per_slot` in the object of every fork, with `_` before it on macOS; `lantern_get_committee_count_per_slot` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `epoch`, `cache`, `scratch`, `out`.
+
+### Reference
+
+- The [Lean contract](../../lean/Reference/LanternReference/GetCommitteeCountPerSlot.lean) uses ETHLIB's `getCommitteeCountPerSlot`. The [registry proof](../../lean/Proofs/LanternProofs/GetCommitteeCountPerSlot/Count.lean) covers both presets and all eight forks.
+- The [agreement proof](../../lean/Proofs/LanternProofs/GetCommitteeCountPerSlot/Agreement.lean) covers the cache invariant and the scan bounds.
+
+### Proofs
+
+- `equal` covers status, result, preservation, access bounds, calls, return registers and termination. The statements also check non-vacuity and two-run equality of the architectural control and public traces on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_get_committee_count_per_slot/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_get_committee_count_per_slot/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_get_committee_count_per_slot/Statement.lean).
+- The [linked-code check](../../tests/runner/check_get_committee_count_per_slot_linked.py) checks caller sites, the count routine and its transitive call targets. The loader preserves the checked bytes and relative placements.
 
 ## Function `lantern_compute_committee`
 

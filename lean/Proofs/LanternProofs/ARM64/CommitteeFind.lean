@@ -172,7 +172,8 @@ private def Runs (e : Env) (m : Lantern.Reference.Memory) (a : Args) (s : State)
     (n : Nat) (log : List Event) : Prop :=
   ∃ f, DWalk e.prog e.mkEvent 0 s f log ∧ machine.returned e f ∧
     (get f 0).toNat = Status.OK ∧ HoldsU64 f.mem.read8 a.out n ∧
-    (∀ p, ¬contract.writable m a p → f.mem.read8 p = m p)
+    (∀ p, ¬contract.writable m a p → f.mem.read8 p = m p) ∧
+    f.mem = e.state.mem.write64 (addr a.out) (addr n)
 
 private theorem apartReg {k j : Nat} (lo : 18 ≤ k) (hi : k ≤ 30) (small : j < 18) :
     BitVec.ofNat 5 k ≠ BitVec.ofNat 5 j := by
@@ -233,7 +234,7 @@ private theorem finish {e : Env} {m : Lantern.Reference.Memory} {a : Args}
   have third : Fragment e c d (quiet e 67) :=
     one (s := c) (i := ⟨67,by decide⟩) ha.1 loaded' h.running pc rfl rfl
       (movZStep e.prog c 0 0) (Event.mk.injEq .. |>.mpr ⟨pc,h.sp,rfl,rfl⟩)
-  refine ⟨f,second _ _ (third _ _ done),⟨⟨rfl,h.sp,?_,?_⟩,h.fp⟩,?_,?_,?_⟩
+  refine ⟨f,second _ _ (third _ _ done),⟨⟨rfl,h.sp,?_,?_⟩,h.fp⟩,?_,?_,?_,rfl⟩
   · intro j lo up
     exact saved j (by omega) (by omega)
   · exact saved 18 (by decide) (by decide)
@@ -1493,12 +1494,23 @@ private theorem access {e : Env} {m : Lantern.Reference.Memory} {a : Args} (he :
   · exact Or.inl (addr_within_sub he.tableFit hd (List.mem_range.mp hj))
   · exact Or.inr (addr_within_sub he.queryFit hd (List.mem_range.mp hj))
 
+/-- The lookup writes just the result word, preserving the caller's mappings. -/
+theorem resume {e : Env} {m : Lantern.Reference.Memory} {a : Args}
+    {f : State} {evs : List Event} (he : Entry m a) (ha : admitted e m a)
+    (walk : DWalk e.prog e.mkEvent 0 e.state f evs) :
+    (∀ p, f.mem.perm p = e.state.mem.perm p) ∧
+    (∀ p, e.state.mem.isLazyFree p = false → f.mem.isLazyFree p = false) := by
+  obtain ⟨_,hw,_,_,_,_,mem⟩ := execution e m a he ha
+  obtain ⟨rfl,_⟩ := DWalk.unique hw walk
+  rw [mem]
+  exact ⟨fun _ => perm_write64 ..,fun _ h => isLazyFree_write64_false _ _ _ _ h⟩
+
 theorem equal : spec.Equal .arm64 stepBound machine := by
   intro e m a he ha
   have hs := safety e m a he
   have runOK := execution e m a he ha
   generalize footprint e m a = l at hs runOK
-  obtain ⟨t,walk,retOk,status,out,frame⟩ := runOK
+  obtain ⟨t,walk,retOk,status,out,frame,_⟩ := runOK
   refine ⟨⟨t, project e t l, l, walk, rfl⟩, ?_⟩
   intro f run ex
   obtain ⟨trace, hw, rfl⟩ := ex
@@ -1512,6 +1524,21 @@ theorem equal : spec.Equal .arm64 stepBound machine := by
     exact (List.not_mem_nil hc).elim
   · exact Nat.le_of_eq (stackUse_eq_zero_of_sp e _ hs.sp)
 
+
+theorem sameFootprintAt {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    (base : e₁.base = e₂.base) (sp : e₁.state.sp = e₂.state.sp)
+    (agree : ∀ i, i < a.count → (hit m₁ a i ↔ hit m₂ a i)) :
+    footprint e₁ m₁ a = footprint e₂ m₂ a := by
+  have aux (k d : Nat) (fit : d+k ≤ a.count) :
+      scan e₁ m₁ a d k = scan e₂ m₂ a d k := by
+    induction k generalizing d with
+    | zero => simp [scan,readLog,quiet,finishLog,pcAt,base,sp]
+    | succ k ih =>
+      have same := ih (d+1) (by omega)
+      have eq := agree d (by omega)
+      simp only [scan,readLog,quiet,finishLog,pcAt,base,sp,eq,same]
+  have all := aux a.count 0 (by omega)
+  simp only [footprint,all,quiet,pcAt,base,sp]
 
 private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
     (he : Entry m₁ a) (hp : SamePublic e₁ e₂)
@@ -1564,16 +1591,7 @@ private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory}
     have k0 := key 0 (by decide)
     simp only [Nat.add_zero] at r0 k0
     rw [r0,k0]
-  have aux (k d : Nat) (fit : d+k ≤ a.count) :
-      scan e₁ m₁ a d k = scan e₂ m₂ a d k := by
-    induction k generalizing d with
-    | zero => simp [scan,readLog,quiet,finishLog,pcAt,hp.1,hp.2.2.2.2.2.1]
-    | succ k ih =>
-      have same := ih (d+1) (by omega)
-      have eq := agree d (by omega)
-      simp only [scan,readLog,quiet,finishLog,pcAt,hp.1,hp.2.2.2.2.2.1,eq,same]
-  have all := aux a.count 0 (by omega)
-  simp only [footprint,all,quiet,pcAt,hp.1,hp.2.2.2.2.2.1]
+  exact sameFootprintAt hp.1 hp.2.2.2.2.2.1 agree
 
 theorem publicTrace : contract.PublicTrace (machine) := by
   intro e₁ e₂ m₁ m₂ a f₁ f₂ run₁ run₂ he₁ he₂ ha₁ ha₂ hp hm ex₁ ex₂

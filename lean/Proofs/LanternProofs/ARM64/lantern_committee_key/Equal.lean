@@ -562,10 +562,15 @@ theorem safety (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : Entry m
   · exact (((((cmp.skip 11).skip 3).skip 2).io 1 false (a.view+48) 8 (fieldCell he 48 (by decide) (by decide)).permit).io 0 false (a.epoch) 8 (epochCell he).permit).raise (by omega)
   · exact ((((test.skip 3).skip 2).io 1 false (a.view+48) 8 (fieldCell he 48 (by decide) (by decide)).permit).io 0 false (a.epoch) 8 (epochCell he).permit).raise (by omega)
 
-private theorem sameLog {e₁ e₂ : Env} {a : Args} (hp : SamePublic e₁ e₂) :
+theorem sameFootprintAt {e₁ e₂ : Env} {a : Args}
+    (base : e₁.base = e₂.base) (sp : e₁.state.sp = e₂.state.sp) :
     footprint e₁ a = footprint e₂ a := by
   simp only [footprint,earlyLog,checkLog,computeLog,compareLog,ageLog,zeroLog,selectedLog,
-    tailLog,saveLog,readLog,writeLog,quiet,pcAt,hp.1,hp.2.2.2.2.2.1]
+    tailLog,saveLog,readLog,writeLog,quiet,pcAt,base,sp]
+
+private theorem sameLog {e₁ e₂ : Env} {a : Args} (hp : SamePublic e₁ e₂) :
+    footprint e₁ a = footprint e₂ a := by
+  exact sameFootprintAt hp.1 hp.2.2.2.2.2.1
 
 private theorem condLo (x y : BitVec 64) :
     ConditionHolds .CC (AddWithCarry64 x (~~~y) true).2 = decide (x.toNat < y.toNat) := by
