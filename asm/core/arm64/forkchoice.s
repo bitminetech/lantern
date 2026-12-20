@@ -724,75 +724,65 @@ END_FUNCTION lantern_is_valid_dependent_root
 .if FORK >= FORK_GLOAS
 
 /*
- * should_apply_proposer_boost after its first two checks: the parent of the boosted node x1 is from the
- * previous slot, and x2 is get_attestation_score of the parent's pending node. x0 = status, x1 = 1 when
- * the boost applies. x19 store, x20 the boosted node, x21 head weight, x22 the parent, x23 threshold.
+ * should_apply_proposer_boost for a parent from the preceding slot.
+ * Borrow the parent in the store's block array. The two-word input holds
+ * the checked committee threshold and the pending score, in that order.
+ * Skip the block scan for a strong head. Publish only on success.
  */
 LOCAL_FUNCTION lantern_boost_applies
-    ENTER 16
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-    NODE    x9, x19, x20
-    ldr     x22, [x9, #BlockNode_parent]
-    add     x0, x19, #Store_balances_total
-    add     x1, x19, #(Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)
-    add     x2, sp, #L
-    bl      lantern_committee_fraction
-    cbnz    x0, 7f
-    ldr     x1, [sp, #L]
-    mov     x23, x1
-    PART    x9, x10, x19, Store_validators  /* the equivocating members of the parent slot's committees */
+    UNWIND_END_PROLOGUE
+    ldr     x8, [x2, #8]
+    ldr     x9, [x0, #Store_validators]
+    add     x9, x9, x0
+    ldr     x10, [x0, #(Store_validators + 8)]
+    mov     x12, #(STORE_BOOST_COMMITTEE | STORE_EQUIVOCATING | STORE_IN_REGISTRY)
 1:  cbz     x10, 3f
-    sub     x10, x10, #1
     ldr     x11, [x9, #StoreValidator_flags]
-    mov     x12, #(STORE_EQUIVOCATING | STORE_BOOST_COMMITTEE)
-    and     x12, x11, x12
-    cmp     x12, #(STORE_EQUIVOCATING | STORE_BOOST_COMMITTEE)
+    and     x11, x11, x12
+    cmp     x11, #(STORE_BOOST_COMMITTEE | STORE_EQUIVOCATING)
+    b.eq    9f
+    cmp     x11, #(STORE_BOOST_COMMITTEE | STORE_EQUIVOCATING | STORE_IN_REGISTRY)
     b.ne    2f
-    tbz     x11, #2, 10f                    /* justified_state.validators[index] does not exist */
-    ldr     x12, [x9, #StoreValidator_effective_balance]
-    adds    x21, x21, x12
-    b.cs    9f
+    ldr     x11, [x9, #StoreValidator_effective_balance]
+    adds    x8, x8, x11
+    b.cs    8f
 2:  add     x9, x9, #StoreValidator__mem
+    sub     x10, x10, #1
     b       1b
-3:  cmp     x21, x23                        /* head_weight < reorg_threshold: weak */
-    b.lo    4f
-    mov     x1, #1                          /* not weak: apply */
+3:  ldr     x11, [x2]
+    cmp     x8, x11
+    b.hs    6f
+    ldr     x2, [x1, #BlockNode_slot]
+    ldr     x8, [x1, #BlockNode_proposer_index]
+    ldr     x9, [x0, #Store_blocks]
+    add     x9, x9, x0
+    ldr     x10, [x0, #(Store_blocks + 8)]
+4:  cbz     x10, 6f
+    cmp     x9, x1
+    b.eq    5f
+    ldr     x11, [x9, #BlockNode_timely]
+    and     x11, x11, #(1 << PTC_TIMELINESS_INDEX)
+    cbz     x11, 5f
+    ldr     x11, [x9, #BlockNode_proposer_index]
+    cmp     x11, x8
+    b.ne    5f
+    ldr     x11, [x9, #BlockNode_slot]
+    cmp     x11, x2
+    b.eq    7f
+5:  add     x9, x9, #BlockNode__mem
+    sub     x10, x10, #1
+    b       4b
+6:  mov     x11, #1
+    str     x11, [x3]
     mov     x0, #LANTERN_OK
-    LEAVE 16
-4:  NODE    x9, x19, x22                    /* weak: apply when no early equivocation */
-    ldr     x13, [x9, #BlockNode_proposer_index]
-    NODE    x10, x19, x20
-    ldr     x14, [x10, #BlockNode_slot]
-    sub     x14, x14, #1                    /* block.slot + 1 == slot */
-    PART    x11, x12, x19, Store_blocks
-    mov     x15, #0
-41: cmp     x15, x12
-    b.hs    5f
-    cmp     x15, x22                        /* root != parent_root */
-    b.eq    42f
-    ldr     x16, [x11, #BlockNode_timely]
-    tbz     x16, #PTC_TIMELINESS_INDEX, 42f
-    ldr     x16, [x11, #BlockNode_proposer_index]
-    cmp     x16, x13
-    b.ne    42f
-    ldr     x16, [x11, #BlockNode_slot]
-    cmp     x16, x14
-    b.ne    42f
-    mov     x1, #0
-    mov     x0, #LANTERN_OK
-    LEAVE 16
-42: add     x11, x11, #BlockNode__mem
-    add     x15, x15, #1
-    b       41b
-5:  mov     x1, #1
-    mov     x0, #LANTERN_OK
-7:  LEAVE 16
-9:  mov     x0, #LANTERN_INVALID_OVERFLOW
-    LEAVE 16
-10: mov     x0, #LANTERN_INVALID_VALIDATOR_INDEX
-    LEAVE 16
+    ret
+7:  mov     x0, #LANTERN_OK
+    str     x0, [x3]
+    ret
+8:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
+9:  mov     x0, #LANTERN_INVALID_VALIDATOR_INDEX
+    ret
 END_FUNCTION lantern_boost_applies
 
 /*
@@ -902,16 +892,25 @@ LOCAL_FUNCTION lantern_weight
     ldr     x13, [x9, #BlockNode_slot]
     cmp     x12, x13                        /* parent.slot + 1 < slot: apply */
     b.lo    3f
+    str     x11, [sp, #(L + 16)]
     mov     x0, x19                         /* else is_head_weak of the parent, with its pending score */
     mov     x1, x10
     mov     x2, #PAYLOAD_STATUS_PENDING
     bl      lantern_attestation_score
     cbnz    x0, 7f
-    mov     x2, x1
+    str     x1, [sp, #(L + 8)]
+    add     x0, x19, #Store_balances_total
+    add     x1, x19, #(Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)
+    add     x2, sp, #L
+    bl      lantern_committee_fraction
+    cbnz    x0, 7f
+    add     x2, sp, #(L + 0)
+    ldr     x1, [sp, #(L + 16)]
+    add     x3, sp, #(L + 24)
     mov     x0, x19
-    mov     x1, x23
     bl      lantern_boost_applies
     cbnz    x0, 7f
+    ldr     x1, [sp, #(L + 24)]
     cbz     x1, 6f
 3:  mov     x0, x19                         /* is_ancestor(store, (proposer_boost_root, PENDING), node) */
     mov     x1, x23
@@ -1371,16 +1370,28 @@ LOCAL_FUNCTION lantern_weights
     mov     x9, #LANTERN_INVALID_OVERFLOW
     str     x9, [sp, #L]
     b       60f
-43: mov     x9, #24
+43: str     x11, [sp, #(L + 24)]
+    mov     x9, #24
     mul     x9, x26, x9
     ldr     x2, [x23, x9]
+    str     x2, [sp, #(L + 16)]
+    add     x0, x19, #Store_balances_total
+    add     x1, x19, #(Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)
+    add     x2, sp, #(L + 8)
+    bl      lantern_committee_fraction
+    cbz     x0, 471f
+    str     x0, [sp, #L]
+    b       60f
+471: add     x2, sp, #(L + 8)
+    ldr     x1, [sp, #(L + 24)]
+    add     x3, sp, #(L + 32)
     mov     x0, x19
-    mov     x1, x25
     bl      lantern_boost_applies
     cbz     x0, 44f
     str     x0, [sp, #L]
     b       60f
-44: cbz     x1, 60f
+44: ldr     x1, [sp, #(L + 32)]
+    cbz     x1, 60f
 45: add     x0, x19, #Store_balances_total
     add     x1, x19, #(Store_config + CONFIG_PROPOSER_SCORE_BOOST)
     add     x2, sp, #(L + 8)

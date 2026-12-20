@@ -591,7 +591,7 @@ lantern_get_weight(store, node, out) -> status
 
 - get_attestation_score: the sum of `effective_balance` over the entries with `STORE_ACTIVE_UNSLASHED`, a latest message, no `STORE_EQUIVOCATING`, and is_ancestor(latest message node, node).
 - Gloas: 0 for an empty or full node of the previous slot (is_previous_slot_payload_decision). A message counts when is_supporting_vote holds: its node, with the payload status of `STORE_PAYLOAD_PRESENT` when its block is before the message's slot (get_supported_node), descends from the node, or is the node's block with the same status or a pending node. A message whose supported node is a removed full node, or below one (gloas optimistic-sync.md), counts for no node.
-- Gloas: the proposer score counts when should_apply_proposer_boost holds and the boosted block's pending node descends from the node: the boosted node is not removed, and its parent is from an earlier slot than the one before it, or the parent is not weak (is_head_weak, with `STORE_BOOST_COMMITTEE`), or no block of the boosted block's proposer and slot came before it.
+- Gloas: the proposer score counts when should_apply_proposer_boost holds and the boosted block's pending node descends from the node: the boosted node is not removed, and its parent is from an earlier slot than the one before it, or the parent is not weak (is_head_weak, with `STORE_BOOST_COMMITTEE`), or no other block by the parent's proposer in the parent's slot met the payload committee deadline.
 - Returns `LANTERN_NEED_JUSTIFIED_STATE`, before any change, when the store's `balances_checkpoint` is not its `justified_checkpoint`; the caller then passes that checkpoint state to lantern_store_justified_checkpoint_state and calls again.
 
 ### Function never
@@ -1781,44 +1781,62 @@ should_apply_proposer_boost after its first two checks: whether the boost applie
 ### Signature
 
 ```
-lantern_boost_applies(store, boosted, parent_score) -> (status, answer)
+lantern_boost_applies(store, parent, scores, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `store` | input | [`Store`](#type-store) |
-| `boosted` | input | u64 in a register: the boosted node |
-| `parent_score` | input | u64 in a register: get_attestation_score of the parent's pending node |
+| `store` | input | Pointer to a well-formed [Store](#type-store) with at least one live block |
+| `parent` | input | Borrowed address of the parent in the store's live block array |
+| `scores` | input | Pointer to two u64 words holding the reorg threshold and the pending score of the parent |
+| `out` | output | Pointer to one u64 word |
+
+### Caller must
+
+- Align every pointer to 8 bytes. Provide the full accessible extent of the store, with the block array starting at byte 2224 and ending at or before the validator array. Both arrays must fit within the store.
+- Keep the output disjoint from the entire store, including the parent, and from the two score words.
+
+All input fields are public. The score words and flags accept all bit patterns.
 
 ### Returns
 
-- `LANTERN_OK`: the second value is 1 when the boost applies, else 0.
-- `LANTERN_INVALID_OVERFLOW`, `LANTERN_INVALID_VALIDATOR_INDEX`, or a failure of calculate_committee_fraction: a spec failure of is_head_weak.
+- `LANTERN_OK` writes 1 when the boost applies and 0 otherwise.
+- `LANTERN_INVALID_VALIDATOR_INDEX` means a counted equivocator has no justified registry entry.
+- `LANTERN_INVALID_OVERFLOW` means the accumulated score would exceed the u64 range.
 
 ### Function does
 
-- Passes the cached total and the applicable configuration percentage by address to `lantern_committee_fraction`. Reads the stack result only on success.
-- is_head_weak of the parent: its score plus the `effective_balance` of each `STORE_BOOST_COMMITTEE` entry with `STORE_EQUIVOCATING`, against REORG_HEAD_WEIGHT_THRESHOLD of the committee fraction. Not weak: 1.
-- Weak: 1 unless a block of the boosted block's proposer, of the slot after the parent's, with another root and the parent's root as parent, came before it (an early equivocation).
+- Starts with the pending score and visits validators in index order. For each row with both `STORE_BOOST_COMMITTEE` and `STORE_EQUIVOCATING`, checks `STORE_IN_REGISTRY` and adds the effective balance. The first failed check determines the error.
+- Applies the boost when the final score reaches the threshold.
+- Below the threshold, suppresses the boost exactly when another block by the parent's proposer in the parent's slot met the payload committee deadline. Root identity follows from the unique live row for each root.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Changes the output on failure or writes outside it.
+- Calls another function, makes an OS call or keeps a pointer after returning.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Executes at most `48 + 16 * validators + 18 * nodes` modeled instructions.
+- Uses 8 bytes of stack on x86-64 for the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_boost_applies`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Argument order: `store`, `boosted`, `parent_score`.
+- Symbol: `lantern_boost_applies`, local to the Gloas object.
+- Uses the core ABI from section 6 with pointers in order `store`, `parent`, `scores`, `out`. Only the status is returned in a register.
+
+### Reference
+
+- The [cached reference](../../lean/Reference/LanternReference/BoostApplies.lean) uses ETHLIB checked addition. The [agreement theorem](../../lean/Reference/LanternReference/BoostApplies/Agreement.lean) proves the previous-slot branch of [ETHLIB shouldApplyProposerBoost](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/ForkChoice/Head.lean#L270) for a nonzero boost root. It allows a permutation of the committee contributions and covers total overflow. The caller supplies the checked fraction, vote score, complete block directory, representable slot successors, registry entries and committee cache. The helper also defines errors for malformed caches independently of this correspondence.
+- The [vectors](../../tests/generator/boost_applies.py) cover mask combinations, threshold equality, timeliness, row identity, registry misses and overflow. The [Lean runner](../../tests/runner/lean/BoostAppliesVectors.lean) checks both presets. The [ABI runner](../../tests/runner/boost_applies.c) checks the linked decisions, preserved registers, stack use and write bounds at guard pages.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_boost_applies/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_boost_applies/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_boost_applies/Statement.lean) cover `equal`, entry witnesses and two-run data and control traces.
+- The [linked checker](../../tests/runner/check_boost_applies_linked.py) binds each body and both caller sequences, including the saved parent, threshold and pending score, output address, status checks and success load. The callers' construction of the caches is a separate obligation.
 
 ## Function `lantern_boost_committee`
 
@@ -2943,6 +2961,7 @@ lantern_weight(store, node, payload_status) -> (status, weight)
 ### Function does
 
 - Passes the cached total and the applicable configuration percentage by address to `lantern_committee_fraction`. Reads the stack result only on success.
+- On Gloas with a parent from the preceding slot, preserves the parent address and pending score across the threshold calculation. Passes the threshold and score together to `lantern_boost_applies`, propagates errors and reads the decision only on success.
 - Adds the proposer score when the proposer boost root is the node or a descendant of it, as get_weight does.
 - Gloas: get_weight of (node, payload_status), as lantern_get_weight describes; should_apply_proposer_boost is lantern_boost_applies.
 
@@ -2990,6 +3009,7 @@ lantern_weights(store, weights, flags) -> status
 ### Function does
 
 - Passes the cached total and the applicable configuration percentage by address to `lantern_committee_fraction`. Reads the stack result only on success.
+- On Gloas with a parent from the preceding slot, preserves the parent address and pending score across the threshold calculation. Passes the threshold and score together to `lantern_boost_applies`, propagates errors and reads the decision only on success.
 - Each weight is get_weight of its node.
 - A sum past 2^64 - 1 sets `F_OVERFLOW` in the flags of the node and of each node above it.
 - Gloas: the weights are get_weight before is_previous_slot_payload_decision, which lantern_head applies; an overflow of the empty or full node's weight sets `F_OVERFLOW_E` or `F_OVERFLOW_F`.

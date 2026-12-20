@@ -74,6 +74,8 @@ import LanternReference.BlockBodyOperationLimits
 import LanternReference.BlockLookup
 import LanternReference.BlockRoom
 import LanternReference.BlockScratch
+import LanternReference.BoostApplies
+import LanternReference.BoostApplies.Agreement
 import LanternReference.BuilderFind
 import LanternReference.BuilderPaymentQuorum
 import LanternReference.CanBuilderCoverBid
@@ -495,6 +497,12 @@ import LanternProofs.BlockRoom.Route
 import LanternProofs.BlockRoom.Run
 import LanternProofs.BlockRoom.Safety
 import LanternProofs.BlockScratchStores
+import LanternProofs.BoostApplies.Access
+import LanternProofs.BoostApplies.Backend
+import LanternProofs.BoostApplies.Frame
+import LanternProofs.BoostApplies.Path
+import LanternProofs.BoostApplies.Run
+import LanternProofs.BoostApplies.Safety
 import LanternProofs.BuilderPaymentsAgreement
 import LanternProofs.BuilderPaymentsArithmetic
 import LanternProofs.BuilderPaymentsMemory

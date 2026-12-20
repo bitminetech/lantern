@@ -28,7 +28,7 @@ def callers(fork):
         "lantern_get_proposer_head": (520, 528),
     }
     if fork == "gloas":
-        result["lantern_boost_applies"] = (520,)
+        result["lantern_weight"] = result["lantern_weights"] = (520, 512)
     return result
 
 
@@ -57,13 +57,16 @@ def adapter(isa, caller, percent, after):
     # The weights pass preserves its status slot at the start of the frame.
     # It jumps over error handling to reload the fraction on success.
     weights = caller == "lantern_weights"
+    # The head threshold starts the two-word boost input. The other
+    # fractions are consumed directly as scalar weights.
+    threshold = percent == 520 and caller in ("lantern_weight", "lantern_weights")
     if isa == "x86_64":
         offset = 40 if weights else 32
         before = bytes.fromhex("488dbb00010000 488db3") + struct.pack("<I", percent) + bytes.fromhex("488d5424") + bytes([offset])
         valid = after[:3] == bytes.fromhex("4885c0")
         if weights:
-            valid &= after[3:5] == bytes.fromhex("7407")
-            delta = 12
+            valid &= after[3:5] == bytes.fromhex("740a" if threshold else "7407")
+            delta = 15 if threshold else 12
         else:
             valid &= after[3] == 0x75 or after[3:5] == bytes.fromhex("0f85")
             delta = 5 if after[3] == 0x75 else 9
@@ -86,6 +89,8 @@ def adapter(isa, caller, percent, after):
             delta = 4 if branch & 3 == 3 else 2
             valid = (branch & 0x01fff07f == 0x51063 if delta == 4 else branch & 0xe383 == 0xe101)
         reload = struct.pack("<H", 0x65a2 if weights else 0x6582)
+    if threshold:
+        reload = before[-{"x86_64": 5, "arm64": 4, "riscv64": 2}[isa]:]
     ac.require(valid and after[delta:delta+len(reload)] == reload, f"{caller}: bad status check or reload")
     return offset, before
 

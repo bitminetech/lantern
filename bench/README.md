@@ -325,3 +325,24 @@ vote lacks room. The ratios ranged from 0.88 to 4.77. Bellatrix and Gloas each
 took about 0.2 ns longer on that early exit. The leaf uses 868 bytes of x86-64
 code and 136 read-only bytes per fork and preset, with no stack frame. The
 measurements describe this CPU and workload only.
+
+### Gloas proposer boost
+
+[boost_applies.c](boost_applies.c) compares scalar Linux x86-64 mainnet code
+from `fdff0d2f0` with the pointer ABI on one pinned AMD EPYC 4345P core.
+Pass the old image and helper address, then the new image, helper address
+and committee fraction address in hexadecimal. Both timings include the
+checked committee fraction. Each pair alternates the order of the two
+implementations and uses 100,000 calls each. The table gives medians over
+15 pairs after one warm-up pair, with 16 block rows.
+
+| Case | Validators | Previous ns | Pointer ABI ns | Median paired speed ratio |
+|---|---:|---:|---:|---:|
+| At threshold | 0 | 2.18 | 1.92 | 1.14 |
+| Strong parent | 128 | 62.11 | 56.14 | 1.11 |
+| Weak, no early equivocation | 128 | 72.06 | 64.35 | 1.12 |
+| Weak, last row equivocates early | 128 | 70.99 | 63.87 | 1.11 |
+
+The caller reuses its frame for two inputs and the decision. The leaf needs
+only the return address on x86-64 and no stack on ARM64 or RISC-V. The
+timings apply to this machine and workload.

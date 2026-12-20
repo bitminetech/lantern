@@ -728,75 +728,66 @@ END_FUNCTION lantern_is_valid_dependent_root
 .if FORK >= FORK_GLOAS
 
 /*
- * should_apply_proposer_boost after its first two checks: the parent of the boosted node rsi is from the
- * previous slot, and rdx is get_attestation_score of the parent's pending node. rax = status, rdx = 1 when
- * the boost applies. rbx store, rbp the boosted node, r12 head weight, r13 the parent, r14 threshold.
+ * should_apply_proposer_boost for a parent from the preceding slot.
+ * Borrow the parent in the store's block array. The two-word input holds
+ * the checked committee threshold and the pending score, in that order.
+ * Skip the block scan for a strong head. Publish only on success.
  */
 LOCAL_FUNCTION lantern_boost_applies
-    ENTER 16
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    NODE    %rax, %rbx, %rbp
-    mov     BlockNode_parent(%rax), %r13
-    lea     Store_balances_total(%rbx), %rdi
-    lea     (Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)(%rbx), %rsi
-    lea     L(%rsp), %rdx
-    call    lantern_committee_fraction
-    test    %rax, %rax
-    jnz     7f
-    mov     L(%rsp), %rdx
-    mov     %rdx, %r14
-    PART    %rcx, %r8, %rbx, Store_validators   # the equivocating members of the parent slot's committees
-1:  test    %r8, %r8
+    UNWIND_END_PROLOGUE
+    mov     8(%rdx), %r8
+    mov     Store_validators(%rdi), %r9
+    add     %rdi, %r9
+    mov     (Store_validators + 8)(%rdi), %r10
+1:  test    %r10, %r10
     jz      3f
-    dec     %r8
-    mov     StoreValidator_flags(%rcx), %rax
-    mov     %eax, %edx
-    and     $(STORE_EQUIVOCATING | STORE_BOOST_COMMITTEE), %edx
-    cmp     $(STORE_EQUIVOCATING | STORE_BOOST_COMMITTEE), %edx
+    mov     StoreValidator_flags(%r9), %rax
+    and     $(STORE_BOOST_COMMITTEE | STORE_EQUIVOCATING | STORE_IN_REGISTRY), %rax
+    cmp     $(STORE_BOOST_COMMITTEE | STORE_EQUIVOCATING), %rax
+    je      9f
+    cmp     $(STORE_BOOST_COMMITTEE | STORE_EQUIVOCATING | STORE_IN_REGISTRY), %rax
     jne     2f
-    test    $STORE_IN_REGISTRY, %al
-    jz      10f                             # justified_state.validators[index] does not exist
-    add     StoreValidator_effective_balance(%rcx), %r12
-    jc      9f
-2:  add     $StoreValidator__mem, %rcx
+    mov     StoreValidator_effective_balance(%r9), %r11
+    add     %r11, %r8
+    jc      8f
+2:  add     $StoreValidator__mem, %r9
+    sub     $1, %r10
     jmp     1b
-3:  cmp     %r14, %r12                      # head_weight < reorg_threshold: weak
-    jb      4f
-    mov     $1, %edx                        # not weak: apply
+3:  mov     (%rdx), %rax
+    cmp     %rax, %r8
+    jae     6f
+    mov     BlockNode_slot(%rsi), %rdx
+    mov     BlockNode_proposer_index(%rsi), %r8
+    mov     Store_blocks(%rdi), %r9
+    add     %rdi, %r9
+    mov     (Store_blocks + 8)(%rdi), %r10
+4:  test    %r10, %r10
+    jz      6f
+    cmp     %rsi, %r9
+    je      5f
+    mov     BlockNode_timely(%r9), %rax
+    and     $(1 << PTC_TIMELINESS_INDEX), %rax
+    jz      5f
+    mov     BlockNode_proposer_index(%r9), %rax
+    cmp     %r8, %rax
+    jne     5f
+    mov     BlockNode_slot(%r9), %rax
+    cmp     %rdx, %rax
+    je      7f
+5:  add     $BlockNode__mem, %r9
+    sub     $1, %r10
+    jmp     4b
+6:  mov     $1, %eax
+    mov     %rax, (%rcx)
     xor     %eax, %eax
-    LEAVE 16
-4:  NODE    %rax, %rbx, %r13                # weak: apply when no early equivocation
-    mov     BlockNode_proposer_index(%rax), %r9
-    NODE    %rax, %rbx, %rbp
-    mov     BlockNode_slot(%rax), %r10
-    dec     %r10                            # block.slot + 1 == slot
-    PART    %rcx, %r8, %rbx, Store_blocks
-    xor     %esi, %esi
-41: cmp     %r8, %rsi
-    jae     5f
-    cmp     %r13, %rsi                      # root != parent_root
-    je      42f
-    testq   $(1 << PTC_TIMELINESS_INDEX), BlockNode_timely(%rcx)
-    jz      42f
-    cmp     %r9, BlockNode_proposer_index(%rcx)
-    jne     42f
-    cmp     %r10, BlockNode_slot(%rcx)
-    jne     42f
-    xor     %edx, %edx
-    xor     %eax, %eax
-    LEAVE 16
-42: add     $BlockNode__mem, %rcx
-    inc     %rsi
-    jmp     41b
-5:  mov     $1, %edx
-    xor     %eax, %eax
-7:  LEAVE 16
-9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
-    LEAVE 16
-10: mov     $LANTERN_INVALID_VALIDATOR_INDEX, %eax
-    LEAVE 16
+    ret
+7:  xor     %eax, %eax
+    mov     %rax, (%rcx)
+    ret
+8:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
+9:  mov     $LANTERN_INVALID_VALIDATOR_INDEX, %eax
+    ret
 END_FUNCTION lantern_boost_applies
 
 /*
@@ -891,16 +882,27 @@ LOCAL_FUNCTION lantern_weight
     inc     %rax
     cmp     BlockNode_slot(%rcx), %rax
     jb      3f                              # parent.slot + 1 < slot: apply
+    mov     %rdx, (L + 16)(%rsp)
     mov     %rbx, %rdi                      # else is_head_weak of the parent, with its pending score
     mov     $PAYLOAD_STATUS_PENDING, %edx
     call    lantern_attestation_score
     test    %rax, %rax
     jnz     7f
+    mov     %rdx, (L + 8)(%rsp)
+    lea     Store_balances_total(%rbx), %rdi
+    lea     (Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)(%rbx), %rsi
+    lea     L(%rsp), %rdx
+    call    lantern_committee_fraction
+    test    %rax, %rax
+    jnz     7f
+    lea     (L + 0)(%rsp), %rdx
+    mov     (L + 16)(%rsp), %rsi
+    lea     (L + 24)(%rsp), %rcx
     mov     %rbx, %rdi
-    mov     %r14, %rsi
     call    lantern_boost_applies
     test    %rax, %rax
     jnz     7f
+    mov     (L + 24)(%rsp), %rdx
     test    %rdx, %rdx
     jz      6f
 3:  mov     %rbx, %rdi                      # is_ancestor(store, (proposer_boost_root, PENDING), node)
@@ -1352,16 +1354,29 @@ LOCAL_FUNCTION lantern_weights
     jz      43f
     movq    $LANTERN_INVALID_OVERFLOW, L(%rsp)
     jmp     60f
-43: imul    $24, %rdx, %rdx
+43: mov     %rsi, (L + 24)(%rsp)
+    imul    $24, %rdx, %rdx
     mov     (%r15,%rdx), %rdx
+    mov     %rdx, (L + 16)(%rsp)
+    lea     Store_balances_total(%rbx), %rdi
+    lea     (Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)(%rbx), %rsi
+    lea     (L + 8)(%rsp), %rdx
+    call    lantern_committee_fraction
+    test    %rax, %rax
+    jz      471f
+    mov     %rax, L(%rsp)
+    jmp     60f
+471: lea     (L + 8)(%rsp), %rdx
+    mov     (L + 24)(%rsp), %rsi
+    lea     (L + 32)(%rsp), %rcx
     mov     %rbx, %rdi
-    mov     S7(%rsp), %rsi
     call    lantern_boost_applies
     test    %rax, %rax
     jz      44f
     mov     %rax, L(%rsp)
     jmp     60f
-44: test    %rdx, %rdx
+44: mov     (L + 32)(%rsp), %rdx
+    test    %rdx, %rdx
     jz      60f
 45: lea     Store_balances_total(%rbx), %rdi
     lea     (Store_config + CONFIG_PROPOSER_SCORE_BOOST)(%rbx), %rsi

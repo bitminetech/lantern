@@ -747,72 +747,63 @@ END_FUNCTION lantern_is_valid_dependent_root
 .if FORK >= FORK_GLOAS
 
 /*
- * should_apply_proposer_boost after its first two checks: the parent of the boosted node a1 is from the
- * previous slot, and a2 is get_attestation_score of the parent's pending node. a0 = status, a1 = 1 when
- * the boost applies. s1 store, s2 the boosted node, s3 head weight, s4 the parent, s5 threshold.
+ * should_apply_proposer_boost for a parent from the preceding slot.
+ * Borrow the parent in the store's block array. The two-word input holds
+ * the checked committee threshold and the pending score, in that order.
+ * Skip the block scan for a strong head. Publish only on success.
  */
 LOCAL_FUNCTION lantern_boost_applies
-    ENTER 16
-    mv      s1, a0
-    mv      s2, a1
-    mv      s3, a2
-    NODE    t0, s1, s2
-    ld      s4, BlockNode_parent(t0)
-    addi    a0, s1, Store_balances_total
-    addi    a1, s1, (Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)
-    addi    a2, sp, L
-    call    lantern_committee_fraction
-    bnez    a0, 7f
-    ld      a1, L(sp)
-    mv      s5, a1
-    PART    t0, t1, s1, Store_validators    # the equivocating members of the parent slot's committees
-1:  beqz    t1, 3f
-    addi    t1, t1, -1
-    ld      t2, StoreValidator_flags(t0)
-    andi    t3, t2, (STORE_EQUIVOCATING | STORE_BOOST_COMMITTEE)
-    li      t4, (STORE_EQUIVOCATING | STORE_BOOST_COMMITTEE)
-    bne     t3, t4, 2f
-    andi    t3, t2, STORE_IN_REGISTRY
-    beqz    t3, 10f                         # justified_state.validators[index] does not exist
-    ld      t3, StoreValidator_effective_balance(t0)
-    add     t4, s3, t3
-    bltu    t4, s3, 9f
-    mv      s3, t4
-2:  addi    t0, t0, StoreValidator__mem
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      a4, 8(a2)
+    ld      a5, Store_validators(a0)
+    add     a5, a5, a0
+    ld      a6, (Store_validators + 8)(a0)
+    li      t0, (STORE_BOOST_COMMITTEE | STORE_EQUIVOCATING)
+    li      t1, (STORE_BOOST_COMMITTEE | STORE_EQUIVOCATING | STORE_IN_REGISTRY)
+1:  beqz    a6, 3f
+    ld      a7, StoreValidator_flags(a5)
+    andi    a7, a7, (STORE_BOOST_COMMITTEE | STORE_EQUIVOCATING | STORE_IN_REGISTRY)
+    beq     a7, t0, 9f
+    bne     a7, t1, 2f
+    ld      a7, StoreValidator_effective_balance(a5)
+    add     a4, a4, a7
+    bltu    a4, a7, 8f
+2:  addi    a5, a5, StoreValidator__mem
+    addi    a6, a6, -1
     j       1b
-3:  bltu    s3, s5, 4f                      # head_weight < reorg_threshold: weak
-    li      a1, 1                           # not weak: apply
+3:  ld      a7, 0(a2)
+    bgeu    a4, a7, 6f
+    ld      a2, BlockNode_slot(a1)
+    ld      a4, BlockNode_proposer_index(a1)
+    ld      a5, Store_blocks(a0)
+    add     a5, a5, a0
+    ld      a6, (Store_blocks + 8)(a0)
+4:  beqz    a6, 6f
+    beq     a5, a1, 5f
+    ld      a7, BlockNode_timely(a5)
+    andi    a7, a7, (1 << PTC_TIMELINESS_INDEX)
+    beqz    a7, 5f
+    ld      a7, BlockNode_proposer_index(a5)
+    bne     a7, a4, 5f
+    ld      a7, BlockNode_slot(a5)
+    beq     a7, a2, 7f
+5:  addi    a5, a5, BlockNode__mem
+    addi    a6, a6, -1
+    j       4b
+6:  li      a7, 1
+    sd      a7, 0(a3)
     li      a0, LANTERN_OK
-    LEAVE 16
-4:  NODE    t0, s1, s4                      # weak: apply when no early equivocation
-    ld      t3, BlockNode_proposer_index(t0)
-    NODE    t1, s1, s2
-    ld      t4, BlockNode_slot(t1)
-    addi    t4, t4, -1                      # block.slot + 1 == slot
-    PART    t1, t2, s1, Store_blocks
-    li      t5, 0
-41: bgeu    t5, t2, 5f
-    beq     t5, s4, 42f                     # root != parent_root
-    ld      t6, BlockNode_timely(t1)
-    andi    t6, t6, (1 << PTC_TIMELINESS_INDEX)
-    beqz    t6, 42f
-    ld      t6, BlockNode_proposer_index(t1)
-    bne     t6, t3, 42f
-    ld      t6, BlockNode_slot(t1)
-    bne     t6, t4, 42f
-    li      a1, 0
-    li      a0, LANTERN_OK
-    LEAVE 16
-42: addi    t1, t1, BlockNode__mem
-    addi    t5, t5, 1
-    j       41b
-5:  li      a1, 1
-    li      a0, LANTERN_OK
-7:  LEAVE 16
-9:  li      a0, LANTERN_INVALID_OVERFLOW
-    LEAVE 16
-10: li      a0, LANTERN_INVALID_VALIDATOR_INDEX
-    LEAVE 16
+    ret
+7:  li      a0, LANTERN_OK
+    sd      a0, 0(a3)
+    ret
+8:  li      a0, LANTERN_INVALID_OVERFLOW
+    ret
+9:  li      a0, LANTERN_INVALID_VALIDATOR_INDEX
+    ret
+    .option pop
 END_FUNCTION lantern_boost_applies
 
 /*
@@ -924,16 +915,25 @@ LOCAL_FUNCTION lantern_weight
     addi    t3, t3, 1
     ld      t4, BlockNode_slot(t0)
     bltu    t3, t4, 3f                      # parent.slot + 1 < slot: apply
+    sd      t2, (L + 16)(sp)
     mv      a0, s1                          # else is_head_weak of the parent, with its pending score
     mv      a1, t1
     li      a2, PAYLOAD_STATUS_PENDING
     call    lantern_attestation_score
     bnez    a0, 7f
-    mv      a2, a1
+    sd      a1, (L + 8)(sp)
+    addi    a0, s1, Store_balances_total
+    addi    a1, s1, (Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)
+    addi    a2, sp, L
+    call    lantern_committee_fraction
+    bnez    a0, 7f
+    addi    a2, sp, (L + 0)
+    ld      a1, (L + 16)(sp)
+    addi    a3, sp, (L + 24)
     mv      a0, s1
-    mv      a1, s5
     call    lantern_boost_applies
     bnez    a0, 7f
+    ld      a1, (L + 24)(sp)
     beqz    a1, 6f
 3:  mv      a0, s1                          # is_ancestor(store, (proposer_boost_root, PENDING), node)
     mv      a1, s5
@@ -1433,17 +1433,29 @@ LOCAL_FUNCTION lantern_weights
     li      t1, LANTERN_INVALID_OVERFLOW
     sd      t1, L(sp)
     j       60f
-43: li      t1, 24
+43: sd      t2, (L + 24)(sp)
+    li      t1, 24
     mul     t1, s8, t1
     add     t1, s5, t1
     ld      a2, 0(t1)
+    sd      a2, (L + 16)(sp)
+    addi    a0, s1, Store_balances_total
+    addi    a1, s1, (Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)
+    addi    a2, sp, (L + 8)
+    call    lantern_committee_fraction
+    beqz    a0, 471f
+    sd      a0, L(sp)
+    j       60f
+471: addi    a2, sp, (L + 8)
+    ld      a1, (L + 24)(sp)
+    addi    a3, sp, (L + 32)
     mv      a0, s1
-    mv      a1, s7
     call    lantern_boost_applies
     beqz    a0, 44f
     sd      a0, L(sp)
     j       60f
-44: beqz    a1, 60f
+44: ld      a1, (L + 32)(sp)
+    beqz    a1, 60f
 45: addi    a0, s1, Store_balances_total
     addi    a1, s1, (Store_config + CONFIG_PROPOSER_SCORE_BOOST)
     addi    a2, sp, (L + 8)
