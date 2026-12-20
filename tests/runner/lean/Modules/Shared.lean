@@ -65,6 +65,9 @@ import LanternReference.AppendPendingDeposit
 import LanternReference.AppendWithdrawal
 import LanternReference.ApplyWithdrawals
 import LanternReference.AttestationSameSlot
+import LanternReference.AttestationScore
+import LanternReference.AttestationScore.Agreement
+import LanternReference.AttestationScore.Ancestry
 import LanternReference.BalanceCall
 import LanternReference.BalanceChurn
 import LanternReference.Base64Url
@@ -487,6 +490,13 @@ import LanternProofs.AppDvDatagram
 import LanternProofs.AppMetObs
 import LanternProofs.ApplyWithdrawals
 import LanternProofs.AttestationSameSlot
+import LanternProofs.AttestationScore.Access
+import LanternProofs.AttestationScore.Backend
+import LanternProofs.AttestationScore.Frame
+import LanternProofs.AttestationScore.Path
+import LanternProofs.AttestationScore.Route
+import LanternProofs.AttestationScore.Run
+import LanternProofs.AttestationScore.Safety
 import LanternProofs.Baseline
 import LanternProofs.BlockRoom.Access
 import LanternProofs.BlockRoom.Backend

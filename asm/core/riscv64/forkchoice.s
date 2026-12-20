@@ -330,137 +330,91 @@ SPEC_END get_checkpoint_block
 
 /* ---------------------------------------------------------------- Weights */
 
-.if FORK >= FORK_GLOAS
 /*
- * a0 = status, a1 = get_attestation_score(store a0, node (a1, payload status a2)) with the store's
- * balances. A leaf; uses a0, a2-a7, t0-t6. An overflow is reported after the sum, as the spec's Gwei does.
- * a3 nodes, a5 the node's slot, t0 entry, t1 entries left, t2 sum, t3 carries, t5 m, t6 its node,
- * a6 the status of the supported node on the way.
+ * get_attestation_score(store, query, out). The query holds the target's
+ * byte offset in the block array and the requested status (3 before Gloas).
+ * Double the number of validators remaining. Bit zero remembers overflow
+ * while later votes are still checked for missing ancestors.
  */
 LOCAL_FUNCTION lantern_attestation_score
     UNWIND_END_PROLOGUE
-    ld      a3, Store_blocks(a0)
-    add     a3, a0, a3                      # the nodes
-    li      a4, BlockNode__mem
-    mul     a5, a1, a4
-    add     a5, a3, a5
-    ld      a5, BlockNode_slot(a5)          # store.blocks[node.root].slot
-    PART    t0, t1, a0, Store_validators
-    li      t2, 0                           # the sum
-    li      t3, 0                           # carries
-1:  beqz    t1, 5f
-    addi    t1, t1, -1
-    ld      t4, StoreValidator_flags(t0)
-    andi    a0, t4, (STORE_ACTIVE_UNSLASHED | STORE_EQUIVOCATING)
-    li      a7, STORE_ACTIVE_UNSLASHED      # unslashed and active, not equivocating
-    bne     a0, a7, 4f
-    ld      t5, StoreValidator_latest_node(t0)
-    li      a7, -1                          # index in store.latest_messages
-    beq     t5, a7, 4f
-    mul     t6, t5, a4
-    add     t6, a3, t6
-    ld      a0, BlockNode_slot(t6)          # get_supported_node: FULL or EMPTY when the block is before the message's slot
-    ld      a7, StoreValidator_latest_epoch(t0)
-    li      a6, PAYLOAD_STATUS_PENDING
-    bgeu    a0, a7, 11f
-    srli    a6, t4, 3                       # STORE_PAYLOAD_PRESENT: FULL, else EMPTY
-    andi    a6, a6, 1
-11: ld      a0, BlockNode_payload_parent(t6)    # optimistic sync: not below a removed full node
-    li      a7, -1
-    beq     a0, a7, 12f
-    mul     a0, a0, a4
-    add     a0, a3, a0
-    ld      a0, BlockNode_payload_status(a0)
-    li      a7, PAYLOAD_STATUS_INVALIDATED
-    beq     a0, a7, 4f
-12: li      a7, PAYLOAD_STATUS_FULL         # nor the full node of an INVALIDATED payload
-    bne     a6, a7, 2f
-    ld      a0, BlockNode_payload_status(t6)
-    li      a7, PAYLOAD_STATUS_INVALIDATED
-    beq     a0, a7, 4f
-2:  ld      a0, BlockNode_slot(t6)          # is_ancestor(supported node, node): get_ancestor to the node's slot
-    bgeu    a5, a0, 3f
-    ld      a6, BlockNode_parent_payload(t6)
-    ld      t5, BlockNode_parent(t6)
-    li      a7, -1
-    beq     t5, a7, 9f
-    mul     t6, t5, a4
-    add     t6, a3, t6
-    j       2b
-3:  bne     t5, a1, 4f                      # the same root, and the same status or a pending node
-    li      a7, PAYLOAD_STATUS_PENDING
-    beq     a2, a7, 31f
-    bne     a6, a2, 4f
-31: ld      a0, StoreValidator_effective_balance(t0)
-    add     a0, t2, a0
-    sltu    a7, a0, t2
-    or      t3, t3, a7
-    mv      t2, a0
-4:  addi    t0, t0, StoreValidator__mem
+    .option push
+    .option norvc
+    ld      a4, Store_blocks(a0)
+    add     a4, a4, a0
+    ld      a5, 0(a1)
+    add     a5, a5, a4
+    ld      a5, BlockNode_slot(a5)
+    ld      a3, Store_validators(a0)
+    add     a3, a3, a0
+    ld      a6, (Store_validators + 8)(a0)
+    add     a6, a6, a6
+    li      a7, 0
+    li      t0, BlockNode__mem
+    li      t1, -1
+    li      t2, 2
+    li      t3, 1
+    li      t4, 3
+1:  bltu    a6, t2, 8f
+    ld      t5, StoreValidator_flags(a3)
+    andi    t5, t5, (STORE_ACTIVE_UNSLASHED | STORE_EQUIVOCATING)
+    bne     t5, t3, 7f
+    ld      t5, StoreValidator_latest_node(a3)
+    beq     t5, t1, 7f
+    mul     t5, t5, t0
+    add     t5, t5, a4
+    ld      t6, 8(a1)
+    beq     t6, t4, 21f
+    ld      t6, BlockNode_payload_parent(t5)
+    beq     t6, t1, 2f
+    mul     t6, t6, t0
+    add     t6, t6, a4
+    ld      t6, BlockNode_payload_status(t6)
+    beq     t6, t3, 7f
+2:  ld      t6, BlockNode_slot(t5)
+    ld      a0, StoreValidator_latest_epoch(a3)
+    bgeu    t6, a0, 3f
+    ld      t6, StoreValidator_flags(a3)
+    andi    t6, t6, STORE_PAYLOAD_PRESENT
+    beqz    t6, 22f
+21: ld      t6, BlockNode_payload_status(t5)
+    beq     t6, t3, 7f
+    li      t6, PAYLOAD_STATUS_FULL
+    j       4f
+22: li      t6, PAYLOAD_STATUS_EMPTY
+    j       4f
+3:  li      t6, PAYLOAD_STATUS_PENDING
+4:  ld      a0, BlockNode_slot(t5)
+    bgeu    a5, a0, 5f
+    ld      t6, BlockNode_parent_payload(t5)
+    ld      t5, BlockNode_parent(t5)
+    beq     t5, t1, 10f
+    mul     t5, t5, t0
+    add     t5, t5, a4
+    j       4b
+5:  sub     t5, t5, a4
+    ld      a0, 0(a1)
+    bne     t5, a0, 7f
+    ld      t5, 8(a1)
+    bgeu    t5, t2, 6f
+    bne     t5, t6, 7f
+6:  ld      t5, StoreValidator_effective_balance(a3)
+    add     a7, a7, t5
+    bgeu    a7, t5, 7f
+    ori     a6, a6, 1
+7:  addi    a3, a3, StoreValidator__mem
+    addi    a6, a6, -2
     j       1b
-5:  bnez    t3, 8f
-    mv      a1, t2
-    li      a0, LANTERN_OK
-    ret
-8:  li      a0, LANTERN_INVALID_OVERFLOW
-    ret
-9:  li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
-    ret
-END_FUNCTION lantern_attestation_score
-.else
-/*
- * a0 = status, a1 = get_attestation_score(store a0, node a1) with the store's balances.
- * A leaf; uses a2-a5, t0-t6. An overflow is reported after the sum, as the spec's Gwei does.
- */
-LOCAL_FUNCTION lantern_attestation_score
-    UNWIND_END_PROLOGUE
-    ld      a2, Store_blocks(a0)
-    add     a2, a0, a2                      # the nodes
-    li      a3, BlockNode__mem
-    mul     a4, a1, a3
-    add     a4, a2, a4
-    ld      a4, BlockNode_slot(a4)          # store.blocks[node.root].slot
-    PART    a5, t0, a0, Store_validators
-    li      t1, 0                           # the sum
-    li      t2, 0                           # carries
-1:  beqz    t0, 5f
-    addi    t0, t0, -1
-    ld      t3, StoreValidator_flags(a5)
-    andi    t3, t3, (STORE_ACTIVE_UNSLASHED | STORE_EQUIVOCATING)
-    li      t4, STORE_ACTIVE_UNSLASHED      # unslashed and active, not equivocating
-    bne     t3, t4, 4f
-    ld      t3, StoreValidator_latest_node(a5)
-    li      t4, -1                          # index in store.latest_messages
-    beq     t3, t4, 4f
-    mul     t5, t3, a3                      # not a vote for an INVALIDATED block (optimistic sync)
-    add     t5, a2, t5
-    ld      t6, BlockNode_payload_status(t5)
-    li      t5, PAYLOAD_STATUS_INVALIDATED
-    beq     t6, t5, 4f
-2:  mul     t5, t3, a3                      # is_ancestor(latest message node, node)
-    add     t5, a2, t5
-    ld      t6, BlockNode_slot(t5)
-    bgeu    a4, t6, 3f
-    ld      t3, BlockNode_parent(t5)
-    bne     t3, t4, 2b
-    li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
-    ret
-3:  bne     t3, a1, 4f
-    ld      t5, StoreValidator_effective_balance(a5)
-    add     t6, t1, t5
-    sltu    t5, t6, t1
-    or      t2, t2, t5
-    mv      t1, t6
-4:  addi    a5, a5, StoreValidator__mem
-    j       1b
-5:  bnez    t2, 9f
-    mv      a1, t1
+8:  bnez    a6, 9f
+    sd      a7, 0(a2)
     li      a0, LANTERN_OK
     ret
 9:  li      a0, LANTERN_INVALID_OVERFLOW
     ret
+10: li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
+    ret
+    .option pop
 END_FUNCTION lantern_attestation_score
-.endif
 
 /* calculate_committee_fraction. Pointers to total balance, percent and output. */
 LOCAL_FUNCTION lantern_committee_fraction
@@ -881,9 +835,15 @@ LOCAL_FUNCTION lantern_weight
     LEAVE (0 + 64)
 1:  mv      a0, s1                          # get_attestation_score(store, node, state)
     mv      a1, s2
-    mv      a2, s3
+    li      t0, BlockNode__mem
+    mul     t0, a1, t0
+    sd      t0, (L + 0)(sp)
+    sd      s3, (L + 8)(sp)
+    addi    a1, sp, (L + 0)
+    addi    a2, sp, (L + 16)
     call    lantern_attestation_score
     bnez    a0, 7f
+    ld      a1, (L + 16)(sp)
     mv      s4, a1
     addi    a1, s1, Store_proposer_boost_root   # should_apply_proposer_boost: a boost root
     ld      t0, 0(a1)
@@ -918,10 +878,15 @@ LOCAL_FUNCTION lantern_weight
     sd      t2, (L + 16)(sp)
     mv      a0, s1                          # else is_head_weak of the parent, with its pending score
     mv      a1, t1
-    li      a2, PAYLOAD_STATUS_PENDING
+    li      t0, BlockNode__mem
+    mul     t0, a1, t0
+    sd      t0, (L + 24)(sp)
+    li      t0, PAYLOAD_STATUS_PENDING
+    sd      t0, (L + 32)(sp)
+    addi    a1, sp, (L + 24)
+    addi    a2, sp, (L + 8)
     call    lantern_attestation_score
     bnez    a0, 7f
-    sd      a1, (L + 8)(sp)
     addi    a0, s1, Store_balances_total
     addi    a1, s1, (Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)
     addi    a2, sp, L
@@ -968,8 +933,16 @@ LOCAL_FUNCTION lantern_weight
     ENTER (0 + 64)
     mv      s1, a0
     mv      s2, a1
+    li      t0, BlockNode__mem
+    mul     t0, a1, t0
+    sd      t0, (L + 0)(sp)
+    li      t0, 3
+    sd      t0, (L + 8)(sp)
+    addi    a1, sp, (L + 0)
+    addi    a2, sp, (L + 16)
     call    lantern_attestation_score
     bnez    a0, 7f
+    ld      a1, (L + 16)(sp)
     mv      s3, a1
     addi    a1, s1, Store_proposer_boost_root
     ld      t0, 0(a1)
@@ -2898,11 +2871,21 @@ SPEC_FUNCTION get_proposer_head
     sd      a1, (L + 32)(sp)
     mv      a0, s1                          # head_weight = get_attestation_score(store, head_node, justified_state)
     mv      a1, s2
+    li      t0, BlockNode__mem
+    mul     t0, a1, t0
+    sd      t0, (L + 0)(sp)
 .if FORK >= FORK_GLOAS
-    li      a2, PAYLOAD_STATUS_PENDING      # gloas: the head's pending node
+    li      t0, PAYLOAD_STATUS_PENDING
+    sd      t0, (L + 8)(sp)
+.else
+    li      t0, 3
+    sd      t0, (L + 8)(sp)
 .endif
+    addi    a1, sp, (L + 0)
+    addi    a2, sp, (L + 16)
     call    lantern_attestation_score
     bnez    a0, 7f
+    ld      a1, (L + 16)(sp)
     mv      s10, a1
     NODE    t0, s1, s2
     ld      t0, BlockNode_slot(t0)
@@ -2969,11 +2952,21 @@ SPEC_FUNCTION get_proposer_head
     mv      s10, a1
     mv      a0, s1
     mv      a1, s7
+    li      t0, BlockNode__mem
+    mul     t0, a1, t0
+    sd      t0, (L + 0)(sp)
 .if FORK >= FORK_GLOAS
-    li      a2, PAYLOAD_STATUS_PENDING      # gloas: the parent's pending node
+    li      t0, PAYLOAD_STATUS_PENDING
+    sd      t0, (L + 8)(sp)
+.else
+    li      t0, 3
+    sd      t0, (L + 8)(sp)
 .endif
+    addi    a1, sp, (L + 0)
+    addi    a2, sp, (L + 16)
     call    lantern_attestation_score
     bnez    a0, 7f
+    ld      a1, (L + 16)(sp)
     bgeu    s10, a1, 62f
     ori     s8, s8, 64
 62: mv      a0, s1                          # is_proposer_equivocation

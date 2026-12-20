@@ -346,3 +346,25 @@ implementations and uses 100,000 calls each. The table gives medians over
 The caller reuses its frame for two inputs and the decision. The leaf needs
 only the return address on x86-64 and no stack on ARM64 or RISC-V. The
 timings apply to this machine and workload.
+
+## Attestation score ABI revision
+
+[attestation_score.c](attestation_score.c) compares the earlier two-register
+return and the three-pointer interface on one pinned AMD EPYC 4345P core.
+Use the scalar Linux x86-64 mainnet image and hexadecimal leaf address for
+each version, followed by 0 for Fulu or 1 for Gloas. The baseline is the
+linked image immediately before the score ABI change. Each measurement uses
+20,000 calls with alternating order. Values are median nanoseconds per call
+over 15 pairs following one warm-up pair.
+
+| Workload on 16 blocks | Fulu previous | Fulu revised | Gloas previous | Gloas revised |
+|---|---:|---:|---:|---:|
+| Empty registry | 1.12 | 0.93 | 1.49 | 0.94 |
+| 128 inactive validators | 47.23 | 61.35 | 47.36 | 62.54 |
+| 128 direct votes | 103.52 | 108.46 | 112.31 | 154.24 |
+| 128 votes crossing 15 edges | 1335.70 | 1293.81 | 1329.97 | 1473.23 |
+
+This contract revision moves the score into caller-owned memory and
+eliminates the Gloas leaf's register-save frame. Short scans cost more on
+this CPU, particularly direct Gloas votes. The numbers exclude caller query
+construction and describe only the two measured images.

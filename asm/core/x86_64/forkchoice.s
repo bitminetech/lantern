@@ -328,133 +328,95 @@ SPEC_END get_checkpoint_block
 
 /* ---------------------------------------------------------------- Weights */
 
-.if FORK >= FORK_GLOAS
 /*
- * rax = status, rdx = get_attestation_score(store rdi, node (rsi, payload status rdx)) with the store's
- * balances. Uses rcx, r8-r10. An overflow is reported after the sum, as the spec's Gwei does.
- * r8 nodes, r9 the node's slot, rcx entry, r13 entries left, r14 sum, r15 carries, rbx flags, rax m,
- * rdx its node, rbp the status of the supported node on the way, r12 the node's status.
- */
-LOCAL_FUNCTION lantern_attestation_score
-    ENTER 0
-    mov     Store_blocks(%rdi), %r8
-    add     %rdi, %r8                       # the nodes
-    imul    $BlockNode__mem, %rsi, %r9
-    mov     BlockNode_slot(%r8,%r9), %r9    # store.blocks[node.root].slot
-    mov     %rdx, %r12
-    PART    %rcx, %r13, %rdi, Store_validators
-    xor     %r14d, %r14d                    # the sum
-    xor     %r15d, %r15d                    # carries
-1:  test    %r13, %r13
-    jz      5f
-    dec     %r13
-    mov     StoreValidator_flags(%rcx), %rbx
-    mov     %ebx, %eax
-    and     $(STORE_ACTIVE_UNSLASHED | STORE_EQUIVOCATING), %eax
-    cmp     $STORE_ACTIVE_UNSLASHED, %eax   # unslashed and active, not equivocating
-    jne     4f
-    mov     StoreValidator_latest_node(%rcx), %rax
-    cmp     $-1, %rax                       # index in store.latest_messages
-    je      4f
-    imul    $BlockNode__mem, %rax, %rdx
-    add     %r8, %rdx
-    mov     $PAYLOAD_STATUS_PENDING, %ebp   # get_supported_node: FULL or EMPTY when the block is before the message's slot
-    mov     StoreValidator_latest_epoch(%rcx), %r10
-    cmp     %r10, BlockNode_slot(%rdx)
-    jae     11f
-    mov     %ebx, %ebp
-    shr     $3, %ebp                        # STORE_PAYLOAD_PRESENT: FULL, else EMPTY
-    and     $1, %ebp
-11: mov     BlockNode_payload_parent(%rdx), %r10    # optimistic sync: not below a removed full node
-    cmp     $-1, %r10
-    je      12f
-    imul    $BlockNode__mem, %r10, %r10
-    cmpq    $PAYLOAD_STATUS_INVALIDATED, BlockNode_payload_status(%r8,%r10)
-    je      4f
-12: cmp     $PAYLOAD_STATUS_FULL, %ebp      # nor the full node of an INVALIDATED payload
-    jne     2f
-    cmpq    $PAYLOAD_STATUS_INVALIDATED, BlockNode_payload_status(%rdx)
-    je      4f
-2:  cmp     %r9, BlockNode_slot(%rdx)       # is_ancestor(supported node, node): get_ancestor to the node's slot
-    jbe     3f
-    mov     BlockNode_parent_payload(%rdx), %rbp
-    mov     BlockNode_parent(%rdx), %rax
-    cmp     $-1, %rax
-    je      9f
-    imul    $BlockNode__mem, %rax, %rdx
-    add     %r8, %rdx
-    jmp     2b
-3:  cmp     %rsi, %rax                      # the same root, and the same status or a pending node
-    jne     4f
-    cmp     $PAYLOAD_STATUS_PENDING, %r12
-    je      31f
-    cmp     %r12, %rbp
-    jne     4f
-31: add     StoreValidator_effective_balance(%rcx), %r14
-    adc     $0, %r15
-4:  add     $StoreValidator__mem, %rcx
-    jmp     1b
-5:  test    %r15, %r15
-    jnz     8f
-    mov     %r14, %rdx
-    xor     %eax, %eax
-    LEAVE 0
-8:  mov     $LANTERN_INVALID_OVERFLOW, %eax
-    LEAVE 0
-9:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
-    LEAVE 0
-END_FUNCTION lantern_attestation_score
-.else
-/*
- * rax = status, rdx = get_attestation_score(store rdi, node rsi) with the store's balances.
- * A leaf; uses rcx, rdi, r8-r11. An overflow is reported after the sum, as the spec's Gwei does.
+ * get_attestation_score(store, query, out). The query holds the target's
+ * byte offset in the block array and the requested status (3 before Gloas).
+ * Double the number of validators remaining. Bit zero remembers overflow
+ * while later votes are still checked for missing ancestors.
  */
 LOCAL_FUNCTION lantern_attestation_score
     UNWIND_END_PROLOGUE
     mov     Store_blocks(%rdi), %r8
-    add     %rdi, %r8                       # the nodes
-    imul    $BlockNode__mem, %rsi, %r9
-    mov     BlockNode_slot(%r8,%r9), %r9    # store.blocks[node.root].slot
-    PART    %rcx, %r10, %rdi, Store_validators
-    xor     %r11d, %r11d                    # the sum
-    xor     %edi, %edi                      # carries
-1:  test    %r10, %r10
-    jz      5f
-    dec     %r10
+    add     %rdi, %r8
+    mov     (%rsi), %r9
+    add     %r8, %r9
+    mov     BlockNode_slot(%r9), %r9
+    mov     Store_validators(%rdi), %rcx
+    add     %rdi, %rcx
+    mov     (Store_validators + 8)(%rdi), %r10
+    add     %r10, %r10
+    mov     $0, %r11d
+1:  cmp     $2, %r10
+    jb      8f
     mov     StoreValidator_flags(%rcx), %rax
-    and     $(STORE_ACTIVE_UNSLASHED | STORE_EQUIVOCATING), %eax
-    cmp     $STORE_ACTIVE_UNSLASHED, %eax   # unslashed and active, not equivocating
-    jne     4f
+    and     $(STORE_ACTIVE_UNSLASHED | STORE_EQUIVOCATING), %rax
+    cmp     $STORE_ACTIVE_UNSLASHED, %rax
+    jne     7f
     mov     StoreValidator_latest_node(%rcx), %rax
-    cmp     $-1, %rax                       # index in store.latest_messages
-    je      4f
-    imul    $BlockNode__mem, %rax, %rdx     # not a vote for an INVALIDATED block (optimistic sync)
-    cmpq    $PAYLOAD_STATUS_INVALIDATED, BlockNode_payload_status(%r8,%rdx)
-    je      4f
-2:  imul    $BlockNode__mem, %rax, %rdx     # is_ancestor(latest message node, node)
-    add     %r8, %rdx
-    cmp     %r9, BlockNode_slot(%rdx)
-    jbe     3f
-    mov     BlockNode_parent(%rdx), %rax
     cmp     $-1, %rax
-    jne     2b
-    mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
-    ret
-3:  cmp     %rsi, %rax
-    jne     4f
-    add     StoreValidator_effective_balance(%rcx), %r11
-    adc     $0, %rdi
-4:  add     $StoreValidator__mem, %rcx
+    je      7f
+    imul    $BlockNode__mem, %rax, %rax
+    add     %r8, %rax
+    mov     8(%rsi), %rdi
+    cmp     $3, %rdi
+    je      21f
+    mov     BlockNode_payload_parent(%rax), %rdi
+    cmp     $-1, %rdi
+    je      2f
+    imul    $BlockNode__mem, %rdi, %rdi
+    add     %r8, %rdi
+    mov     BlockNode_payload_status(%rdi), %rdi
+    cmp     $PAYLOAD_STATUS_INVALIDATED, %rdi
+    je      7f
+2:  mov     BlockNode_slot(%rax), %rdi
+    cmp     StoreValidator_latest_epoch(%rcx), %rdi
+    jae     3f
+    mov     StoreValidator_flags(%rcx), %rdi
+    and     $STORE_PAYLOAD_PRESENT, %rdi
+    cmp     $0, %rdi
+    je      22f
+21: mov     BlockNode_payload_status(%rax), %rdi
+    cmp     $PAYLOAD_STATUS_INVALIDATED, %rdi
+    je      7f
+    mov     $PAYLOAD_STATUS_FULL, %edi
+    jmp     4f
+22: mov     $PAYLOAD_STATUS_EMPTY, %edi
+    jmp     4f
+3:  mov     $PAYLOAD_STATUS_PENDING, %edi
+4:  cmp     BlockNode_slot(%rax), %r9
+    jae     5f
+    mov     BlockNode_parent_payload(%rax), %rdi
+    mov     BlockNode_parent(%rax), %rax
+    cmp     $-1, %rax
+    je      10f
+    imul    $BlockNode__mem, %rax, %rax
+    add     %r8, %rax
+    jmp     4b
+5:  sub     %r8, %rax
+    cmp     (%rsi), %rax
+    jne     7f
+    mov     8(%rsi), %rax
+    cmp     $PAYLOAD_STATUS_PENDING, %rax
+    jae     6f
+    cmp     %rdi, %rax
+    jne     7f
+6:  mov     StoreValidator_effective_balance(%rcx), %rax
+    add     %rax, %r11
+    jnc     7f
+    or      $1, %r10
+7:  add     $StoreValidator__mem, %rcx
+    sub     $2, %r10
     jmp     1b
-5:  test    %rdi, %rdi
+8:  test    %r10, %r10
     jnz     9f
-    mov     %r11, %rdx
+    mov     %r11, (%rdx)
     xor     %eax, %eax
     ret
 9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
     ret
+10: mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
+    ret
 END_FUNCTION lantern_attestation_score
-.endif
 
 /* calculate_committee_fraction. Pointers to total balance, percent and output. */
 LOCAL_FUNCTION lantern_committee_fraction
@@ -851,10 +813,15 @@ LOCAL_FUNCTION lantern_weight
     LEAVE (0 + 64)
 1:  mov     %rbx, %rdi                      # get_attestation_score(store, node, state)
     mov     %rbp, %rsi
-    mov     %r12, %rdx
+    imul    $BlockNode__mem, %rsi, %rax
+    mov     %rax, (L + 0)(%rsp)
+    mov     %r12, (L + 8)(%rsp)
+    lea     (L + 0)(%rsp), %rsi
+    lea     (L + 16)(%rsp), %rdx
     call    lantern_attestation_score
     test    %rax, %rax
     jnz     7f
+    mov     (L + 16)(%rsp), %rdx
     mov     %rdx, %r13
     lea     Store_proposer_boost_root(%rbx), %rsi   # should_apply_proposer_boost: a boost root
     mov     (%rsi), %rax
@@ -884,11 +851,14 @@ LOCAL_FUNCTION lantern_weight
     jb      3f                              # parent.slot + 1 < slot: apply
     mov     %rdx, (L + 16)(%rsp)
     mov     %rbx, %rdi                      # else is_head_weak of the parent, with its pending score
-    mov     $PAYLOAD_STATUS_PENDING, %edx
+    imul    $BlockNode__mem, %rsi, %rax
+    mov     %rax, (L + 24)(%rsp)
+    movq    $PAYLOAD_STATUS_PENDING, (L + 32)(%rsp)
+    lea     (L + 24)(%rsp), %rsi
+    lea     (L + 8)(%rsp), %rdx
     call    lantern_attestation_score
     test    %rax, %rax
     jnz     7f
-    mov     %rdx, (L + 8)(%rsp)
     lea     Store_balances_total(%rbx), %rdi
     lea     (Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)(%rbx), %rsi
     lea     L(%rsp), %rdx
@@ -941,9 +911,15 @@ LOCAL_FUNCTION lantern_weight
     ENTER (0 + 64)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
+    imul    $BlockNode__mem, %rsi, %rax
+    mov     %rax, (L + 0)(%rsp)
+    movq    $3, (L + 8)(%rsp)
+    lea     (L + 0)(%rsp), %rsi
+    lea     (L + 16)(%rsp), %rdx
     call    lantern_attestation_score
     test    %rax, %rax
     jnz     7f
+    mov     (L + 16)(%rsp), %rdx
     mov     %rdx, %r12
     lea     Store_proposer_boost_root(%rbx), %rsi
     mov     (%rsi), %rax
@@ -2781,12 +2757,19 @@ SPEC_FUNCTION get_proposer_head
     mov     %rdx, (L + 32)(%rsp)
     mov     %rbx, %rdi                      # head_weight = get_attestation_score(store, head_node, justified_state)
     mov     %rbp, %rsi
+    imul    $BlockNode__mem, %rsi, %rax
+    mov     %rax, (L + 0)(%rsp)
 .if FORK >= FORK_GLOAS
-    mov     $PAYLOAD_STATUS_PENDING, %edx   # gloas: the head's pending node
+    movq    $PAYLOAD_STATUS_PENDING, (L + 8)(%rsp)
+.else
+    movq    $3, (L + 8)(%rsp)
 .endif
+    lea     (L + 0)(%rsp), %rsi
+    lea     (L + 16)(%rsp), %rdx
     call    lantern_attestation_score
     test    %rax, %rax
     jnz     7f
+    mov     (L + 16)(%rsp), %rdx
     mov     %rdx, S10(%rsp)
     NODE    %rax, %rbx, %rbp
     mov     BlockNode_slot(%rax), %rax
@@ -2858,12 +2841,19 @@ SPEC_FUNCTION get_proposer_head
     mov     %rdx, S10(%rsp)
     mov     %rbx, %rdi
     mov     S7(%rsp), %rsi
+    imul    $BlockNode__mem, %rsi, %rax
+    mov     %rax, (L + 0)(%rsp)
 .if FORK >= FORK_GLOAS
-    mov     $PAYLOAD_STATUS_PENDING, %edx   # gloas: the parent's pending node
+    movq    $PAYLOAD_STATUS_PENDING, (L + 8)(%rsp)
+.else
+    movq    $3, (L + 8)(%rsp)
 .endif
+    lea     (L + 0)(%rsp), %rsi
+    lea     (L + 16)(%rsp), %rdx
     call    lantern_attestation_score
     test    %rax, %rax
     jnz     7f
+    mov     (L + 16)(%rsp), %rdx
     cmp     S10(%rsp), %rdx
     jbe     62f
     orq     $64, S8(%rsp)

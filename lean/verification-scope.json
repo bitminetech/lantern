@@ -13003,6 +13003,42 @@
           ]
         }
       },
+      "lantern_attestation_score": {
+        "contract": "Lantern.Reference.AttestationScore",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_attestation_score.equal",
+          "step_bound": "Lantern.X86_64.lantern_attestation_score.stepBound",
+          "machine": "Lantern.X86_64.lantern_attestation_score.machine",
+          "public_trace": "Lantern.X86_64.lantern_attestation_score.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_attestation_score.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_attestation_score.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_attestation_score.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_attestation_score.equal",
+          "step_bound": "Lantern.ARM64.lantern_attestation_score.stepBound",
+          "machine": "Lantern.ARM64.lantern_attestation_score.machine",
+          "public_trace": "Lantern.ARM64.lantern_attestation_score.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_attestation_score.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_attestation_score.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_attestation_score.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_attestation_score.equal",
+          "step_bound": "Lantern.RISCV64.lantern_attestation_score.stepBound",
+          "machine": "Lantern.RISCV64.lantern_attestation_score.machine",
+          "public_trace": "Lantern.RISCV64.lantern_attestation_score.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_attestation_score.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_attestation_score.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_attestation_score.Equal"
+          ]
+        }
+      },
       "lantern_node_peer_room": {
         "contract": "Lantern.Reference.NodePeerRoom",
         "x86_64": {

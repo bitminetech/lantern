@@ -1357,6 +1357,7 @@ lantern_get_proposer_head(store, head, slot, head_state, scratch, out) -> status
 
 ### Function does
 
+- Builds a stack query for the head and parent. Passes a separate score slot to `lantern_attestation_score` and consumes it only on success.
 - Passes the cached total and the applicable configuration percentage by address to `lantern_committee_fraction`. Reads the stack result only on success.
 - Computes every condition, as the spec does, before it decides; is_head_weak reads the committees of `head_state` and the `effective_balance` of the store's entries.
 - Before fulu: the reorg also needs shuffling_stable: slot % SLOTS_PER_EPOCH != 0.
@@ -1732,47 +1733,61 @@ get_attestation_score of a node, with the store's balances.
 ### Signature
 
 ```
-lantern_attestation_score(store, node, payload_status) -> (status, score)
+lantern_attestation_score(store, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `store` | input | [`Store`](#type-store) |
-| `node` | input | u64 in a register: the index of a ForkChoiceNode |
-| `payload_status` | input | u64 in a register: gloas only, the node's payload status |
+| `store` | input | Pointer to the [Store](#type-store) containing justified balances and the live block directory |
+| `query` | input | Pointer to two u64 words with the target byte offset from the first block and the payload selector |
+| `out` | output | Pointer to one u64 score in Gwei |
+
+The selector is 3 before Gloas. For Gloas, use 0 for empty, 1 for full or 2 for pending.
+All inputs are public. The output is disjoint from both inputs. Every pointer is 8-byte aligned.
+
+### Caller must
+
+- Lend the store's full extent. Its block array starts at byte 2224. Its validator array starts on a word boundary at or after the end of the blocks and fits inside the extent.
+- Select a live block at an exact row boundary. Each parent is missing or strictly earlier in the directory. Latest messages and payload parents refer to live rows or use the missing sentinel. Gloas parent edges encode payload status in the range 0 through 2.
 
 ### Returns
 
-- `LANTERN_OK`: the second value is the score.
-- `LANTERN_INVALID_OVERFLOW`: the sum leaves the u64 range; it is reported after the sum, as the spec's Gwei does.
-- `LANTERN_INVALID_UNKNOWN_BLOCK`: a block on the way is not in the store.
+- `LANTERN_OK` writes the sum of the supporting effective balances to `out`.
+- `LANTERN_INVALID_UNKNOWN_BLOCK` means a counted vote needs a missing ancestor.
+- `LANTERN_INVALID_OVERFLOW` means the final sum exceeds u64. Unknown block takes precedence. Errors preserve the output.
 
 ### Function does
 
-- Reads the balances of the justified checkpoint state from the store.
-- Gloas: counts a latest message when is_supporting_vote holds for (node, payload_status), as lantern_get_weight describes.
+- Skips inactive, slashed and equivocating validators and rows without a latest message. Before Gloas it ignores invalidated blocks.
+- On Gloas it excludes invalidated payload chains and invalid full votes. A message at or before its block slot supports the pending node. A later vote selects the full or empty node by its payload bit.
+- Follows parents down to the target slot. A matching root counts for a pending target or the same payload status. Carries are retained while checking later votes.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Calls another function or makes an OS call.
+- Writes outside the output or keeps a pointer after return.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V; gloas: 96 bytes on x86-64.
+- Stack of its own is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
+- The instruction bound including return is 32 + validators × (64 + 10 × blocks).
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_attestation_score`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64: x0 to x13; gloas: x0 to x17.
-- Argument order: `store`, `node`, `payload_status`.
+- Role L0. The symbol `lantern_attestation_score` is local to each fork object.
+- The section 6 core ABI takes pointers in the order `store`, `query`, `out`. The only register result is status.
+
+### Reference
+
+- The [row reference](../../lean/Reference/LanternReference/AttestationScore.lean) models the optimistic projection. The [ancestry proof](../../lean/Reference/LanternReference/AttestationScore/Ancestry.lean) uses ETHLIB's block lookup and ancestor walk. The [agreement theorem](../../lean/Reference/LanternReference/AttestationScore/Agreement.lean) proves agreement with [ETHLIB getAttestationScore](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/ForkChoice/Head.lean#L200-L215) when the store directory has unique roots and represents the ETHLIB edges, and its projected votes group into the state's tally without a message lookup failure. This cache relation permits reordering votes and summing balances on the same node. Establishing it when constructing the store is a separate obligation.
+- The [vectors](../../tests/generator/attestation_score.py) cover both presets, selectors, eligibility masks, invalidation, ancestor paths, missing blocks and overflow. The [Lean runner](../../tests/runner/lean/AttestationScoreVectors.lean) checks the reference. The [ABI runner](../../tests/runner/attestation_score.c) checks linked executions with guarded inputs and outputs.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_attestation_score/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_attestation_score/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_attestation_score/Statement.lean) cover equality, entry witnesses and two-run data and control traces.
+- The [linked checker](../../tests/runner/check_attestation_score_linked.py) checks every leaf body and the query, score location and status branch at each call from `lantern_weight` and `lantern_get_proposer_head`.
 
 ## Function `lantern_boost_applies`
 
@@ -2960,6 +2975,7 @@ lantern_weight(store, node, payload_status) -> (status, weight)
 
 ### Function does
 
+- Builds a stack query for the node and, when needed on Gloas, its pending boost parent. Passes a separate score slot to `lantern_attestation_score` and consumes it only on success.
 - Passes the cached total and the applicable configuration percentage by address to `lantern_committee_fraction`. Reads the stack result only on success.
 - On Gloas with a parent from the preceding slot, preserves the parent address and pending score across the threshold calculation. Passes the threshold and score together to `lantern_boost_applies`, propagates errors and reads the decision only on success.
 - Adds the proposer score when the proposer boost root is the node or a descendant of it, as get_weight does.

@@ -17,6 +17,7 @@ from check_seen_size_linked import archive_object
 from check_sha256_short_linked import symbol_addresses
 from check_sha256_at_linked import patch_local
 from check_committee_fraction_linked import adapter
+from check_attestation_score_linked import query_setup, status_check
 
 ROOT = "lantern_boost_applies"
 CALLERS = ("lantern_weight", "lantern_weights")
@@ -42,27 +43,27 @@ def image(target, preset, symbol=ROOT):
     return bytes(code)
 
 
-def check_adapter(isa, caller, text, start, leaf, fraction, score, read, off):
+def check_adapter(isa, preset, caller, text, start, leaf, fraction, score, read, off):
     many = caller == "lantern_weights"
     # The first word of the query is the result of the checked fraction.
     # Save the parent before computing its score. In the multiple-weight
     # pass the score is already in the pending column of the weight table.
-    save, tail, setup, reload = {
+    save, setup, reload = {
         "x86_64": (
-            ("48895424304889dfba02000000", "4885c00f85e70000004889542428",
+            ("",
              "488d542420488b742430488d4c24384889df", "488b5424384885d2"),
-            ("4889742438486bd218498b14174889542430", "",
+            ("4889742438486bd218498b14174889542430",
              "488d542428488b742438488d4c24404889df", "488b5424404885d2")),
         "arm64": (
-            ("eb3b00f9e00313aae1030aaa420080d2", "200600b5e13700f9",
+            ("",
              "e2830191e13b40f9e3e30191e00313aa", "e13f40f9"),
-            ("eb3f00f9090380d2497f099be26a69f8e23b00f9", "",
+            ("eb3f00f9090380d2497f099be26a69f8e23b00f9",
              "e2a30191e13f40f9e3030291e00313aa", "e14340f9")),
         "riscv64": (
-            ("1ee826859a850946", "41ed2ee4", "0a86c26534082685", "e265"),
-            ("1eec614333036c0256930336030032e8", "", "3000e26514102685", "8275")),
+            ("", "0a86c26534082685", "e265"),
+            ("1eec614333036c0256930336030032e8", "3000e26514102685", "8275")),
     }[isa][many]
-    save, tail, setup, reload = map(bytes.fromhex, (save, tail, setup, reload))
+    save, setup, reload = map(bytes.fromhex, (save, setup, reload))
     size = slot.CALL_BYTES[isa]
 
     def check_call(i, dest):
@@ -91,9 +92,13 @@ def check_adapter(isa, caller, text, start, leaf, fraction, score, read, off):
     j = i - len(before)
     ac.require(text[j:i] == before, f"{caller}: threshold input")
     if not many:
-        ac.require(text[j-len(tail):j] == tail, f"{caller}: pending score result")
-        j -= len(tail) + size
+        # The pending score is written straight to the boost input.
+        tail = {"x86_64": 9, "arm64": 4, "riscv64": 2}[isa]
+        j -= tail + size
         check_call(j, score)
+        status_check(isa, "weak", text[j+size:])
+        save, out = query_setup(isa, preset, "gloas", "weak")
+        ac.require(out == offset+8, f"{caller}: pending score slot")
     ac.require(j >= len(save) and text[j-len(save):j] == save, f"{caller}: saved parent and score")
     return dict(caller=caller, entry=start, site=start+off, resume=start+off+size,
                 displacement=disp, operand=operand.hex(), query_offset=offset, output_offset=offset+24)
@@ -143,7 +148,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 text = read(start, obj.functions[caller].size)
                 positions = slot.decoded_calls(isa, text, start, leaf)
                 ac.require(len(positions) == 1, f"{path}: wrong {caller} sites {positions}")
-                sites.append(check_adapter(isa, caller, text, start, leaf, address("lantern_committee_fraction"),
+                sites.append(check_adapter(isa, preset, caller, text, start, leaf, address("lantern_committee_fraction"),
                                            address("lantern_attestation_score"), read, positions[0]))
             body = image(target, preset, name)
             ac.require(read(leaf, len(body)) == body, f"{path}: {prefix}{name} bytes differ")
