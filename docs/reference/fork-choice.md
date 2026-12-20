@@ -1469,10 +1469,13 @@ lantern_store_prune(store, scratch) -> status
 
 ### Caller must
 
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Supply exclusive, disjoint, 8-byte-aligned store and [scratch](helpers.md#type-scratch) buffers. Each size header gives the independently established accessible byte count. Scratch has at least the 8-byte size header. Smaller-than-required workspaces are accepted.
+- Use the store layout for the selected preset. Nodes begin at byte 2224. The aligned validator array starts after the live nodes and fits in the store. Each parent is an earlier node or `NODE_NONE`. Each payload parent is a live index or `NODE_NONE`.
+- Treat the graph, counts, votes, roots, capacities, padding and work bytes as public. The caller controls invocation timing and use of the result. No secret data may be placed in these buffers.
 
 ### Function does
 
+- Looks up the finalized root from the end, comparing all 32 bytes. A match at the highest index wins. On an ordered store with unique live roots and a complete parent directory, the retention test agrees with the ETHLIB ancestor lookup at the finalized slot.
 - Keeps the nodes in their order: the finalized node first, with `parent` `NODE_NONE`; each kept node's `parent` and `payload_parent` are new indices, `NODE_NONE` when that node is dropped.
 - A `latest_node` of a dropped node becomes `NODE_NONE`; `latest_epoch` stays, so later messages compare with it as before.
 - The dropped nodes are no descendants of the justified node, so get_head and get_weight give the same results.
@@ -1486,7 +1489,8 @@ lantern_store_prune(store, scratch) -> status
 ### Limits
 
 - Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
-- Scratch: S(1), with n the node count of the store.
+- With `n` live nodes and `v` validators, scratch requires `1048600 + 8*n` bytes. The temporary index table ends at the largest multiple of eight within scratch. Both buffers remain unchanged on failure.
+- Executes at most `128 + 512*n + 16*v` modeled instructions.
 
 ### ABI
 

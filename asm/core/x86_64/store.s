@@ -161,6 +161,7 @@ FUNCTION lantern_store_prune
     lea     (LIST_FIXED + LANTERN_SCRATCH_FIXED)(,%r12,8), %rcx
     cmp     %rcx, %rax
     jb      9f
+    and     $-8, %rax                       # stop at the last complete scratch word
     lea     (%rsi,%rax), %rbp
     mov     %r12, %rcx
     shl     $3, %rcx

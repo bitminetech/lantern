@@ -214,6 +214,7 @@ FUNCTION lantern_store_prune
     add     x11, x11, x12
     cmp     x9, x11
     b.lo    9f
+    and     x9, x9, #-8                     /* stop at the last complete scratch word */
     sub     x9, x9, x10
     add     x20, x1, x9
     LDQ     x23, x19, Store_blocks

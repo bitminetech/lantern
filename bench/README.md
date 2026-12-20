@@ -368,3 +368,22 @@ This contract revision moves the score into caller-owned memory and
 eliminates the Gloas leaf's register-save frame. Short scans cost more on
 this CPU, particularly direct Gloas votes. The numbers exclude caller query
 construction and describe only the two measured images.
+
+## Store pruning scratch alignment
+
+[store_prune.c](store_prune.c) measures pruning a mainnet chain with no
+validators and its first node finalized. Pass the scalar Linux x86-64 Gloas
+image and hexadecimal entry address before the alignment fix, followed by
+the same pair after the fix. The store stays live for repeated calls. Each
+pair alternates measurement order on one pinned AMD EPYC 4345P core.
+The table gives median nanoseconds per call over 15 pairs after warm-up.
+
+| Retained nodes | Previous | Aligned scratch map |
+|---:|---:|---:|
+| 1 | 2.62 | 2.60 |
+| 16 | 21.89 | 24.74 |
+| 256 | 521.26 | 430.73 |
+
+The additional mask keeps word accesses aligned for nonmultiple-of-eight
+capacities. These timings use exact-fit buffers. The 16-node case was
+slower on this CPU and the 256-node case was faster.

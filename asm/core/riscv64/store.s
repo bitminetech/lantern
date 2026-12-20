@@ -217,6 +217,7 @@ FUNCTION lantern_store_prune
     li      t2, LIST_FIXED + LANTERN_SCRATCH_FIXED
     add     t2, t2, t1
     bltu    t0, t2, 9f
+    andi    t0, t0, -8                      # stop at the last complete scratch word
     sub     t0, t0, t1
     add     s2, a1, t0
     LDQ     s5, s1, Store_blocks
